@@ -103,8 +103,8 @@ class TestChainDataLogic:
         orch = ChainOrchestratorService()
         
         # Patch AgentExecutorService to capture input_data
-        # Must patch where it is DEFINED because it is imported locally in the method
-        with patch('shared.services.agent_executor.AgentExecutorService') as MockExecutorCls:
+        # Patch where the orchestrator looks it up (imported at module level there)
+        with patch('shared.services.chain_orchestrator.AgentExecutorService') as MockExecutorCls:
             mock_executor = AsyncMock()
             mock_executor.execute_agent.return_value = MagicMock(output_data={"res": "ok"})
             MockExecutorCls.return_value = mock_executor

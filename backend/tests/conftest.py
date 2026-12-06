@@ -222,6 +222,19 @@ async def async_client(async_engine, async_session):
     app.dependency_overrides.clear()
 
 
+@pytest.fixture(autouse=True)
+def rules_only_guardrails(monkeypatch):
+    """Tests must not call a real safety classifier over the network.
+
+    Agent runs in tests use the rule pre-filter only. Classifier providers are
+    covered with mocked HTTP in tests/unit/test_guardrail_pipeline.py.
+    """
+    from shared.config.settings import get_settings
+    guardrails = get_settings().guardrails
+    monkeypatch.setattr(guardrails, "classifier", "none")
+    monkeypatch.setattr(guardrails, "allow_rules_only", True)
+
+
 @pytest.fixture(scope="function", autouse=True)
 async def mock_db_init(async_engine):
     """Mock database initialization, background services, and session factory."""

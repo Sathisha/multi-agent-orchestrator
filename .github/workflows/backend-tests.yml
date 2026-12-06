@@ -1,0 +1,35 @@
+# Backend unit tests on the locked dependencies (backend/uv.lock).
+# Unit tests use SQLite and mocks: they must not need Postgres, Ollama or any network service.
+name: Backend tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: backend-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    name: Unit tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Install locked dependencies
+        run: uv sync --frozen --python 3.11
+
+      - name: Run unit tests
+        run: uv run --frozen pytest tests/unit -q -p no:cacheprovider

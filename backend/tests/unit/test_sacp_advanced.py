@@ -115,6 +115,7 @@ class TestSACPAdvanced:
             
             # Verify Fallback Structure
             assert output["status"] == "failure"
-            assert output["thought"] == "Failed to parse JSON response" # Matching current implementation
-            assert output["message"] == raw_content
-            assert output["data"] == {}
+            # Fallback schema from docs/specs/agent_communication_protocol.md section 7.2
+            assert output["thought"] == "System Note: LLM failed to provide structured JSON output."
+            assert output["message"] == "The LLM returned an invalid response format."
+            assert output["data"] == {"raw_output": raw_content}
