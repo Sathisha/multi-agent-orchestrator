@@ -9,16 +9,16 @@
     "@monaco-editor/react": "^4.6.0",
     "@mui/icons-material": "^5.15.0",
     "@mui/material": "^5.15.0",
-    "@types/node": "^20.10.0",
+    "@types/node": "^22.10.0",
     "@types/react": "^18.2.45",
     "@types/react-dom": "^18.2.18",
     "allotment": "^1.20.2",
-    "axios": "^1.6.2",
+    "axios": "^1.22.0",
     "jwt-decode": "^4.0.0",
     "react": "^18.2.0",
     "react-dom": "^18.2.0",
     "react-query": "^3.39.3",
-    "react-router-dom": "^6.20.1",
+    "react-router-dom": "^7.18.7",
     "react-markdown": "^9.0.1",
     "reactflow": "^11.10.4",
     "recharts": "^2.10.3",
@@ -26,19 +26,20 @@
     "web-vitals": "^3.5.0"
   },
   "devDependencies": {
-    "@testing-library/jest-dom": "^6.1.5",
-    "@testing-library/react": "^14.1.2",
-    "@typescript-eslint/eslint-plugin": "^6.14.0",
-    "@typescript-eslint/parser": "^6.14.0",
-    "@vitejs/plugin-react": "^4.2.0",
-    "@vitest/ui": "^1.0.0",
-    "eslint": "^8.55.0",
-    "eslint-plugin-react": "^7.33.2",
-    "eslint-plugin-react-hooks": "^4.6.0",
-    "jsdom": "^23.0.1",
-    "vite": "^5.0.8",
-    "vite-tsconfig-paths": "^4.3.1",
-    "vitest": "^1.0.0"
+    "@testing-library/jest-dom": "^6.10.0",
+    "@testing-library/react": "^16.3.3",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "@vitest/ui": "^5.1.2",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react": "^7.37.5",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jsdom": "^31.0.1",
+    "vite": "^8.4.1",
+    "vite-tsconfig-paths": "^6.1.1",
+    "vitest": "^5.1.2",
+    "@testing-library/dom": "^10.4.2"
   },
   "scripts": {
     "dev": "vite",
@@ -63,5 +64,8 @@
       "last 1 firefox version",
       "last 1 safari version"
     ]
+  },
+  "overrides": {
+    "dompurify": "^3.5.1"
   }
 }

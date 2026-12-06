@@ -22,14 +22,14 @@ A VS Code-style React application for managing AI agents, workflows, and tools.
 
 ### Prerequisites
 
-- Node.js 18+
+- Node.js 20.19+ or 22.12+ (required by Vite 8)
 - npm or yarn
 
 ### Local Development
 
 ```bash
-# Install dependencies
-npm install
+# Install the exact versions in package-lock.json
+npm ci
 
 # Start development server
 npm run dev

@@ -22,5 +22,9 @@
         "@types/node": "^20.10.6",
         "typescript": "^5.3.3",
         "ts-node": "^10.9.2"
+    },
+    "overrides": {
+        "minimatch": "^11.0.10",
+        "glob": "^15.0.0"
     }
 }
