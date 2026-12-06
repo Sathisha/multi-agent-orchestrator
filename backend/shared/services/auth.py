@@ -18,7 +18,8 @@ from uuid import UUID, uuid4
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer
 from passlib.context import CryptContext
-from jose import JWTError, jwt
+import jwt
+from jwt import PyJWTError as JWTError
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
 from sqlalchemy.ext.asyncio import AsyncSession

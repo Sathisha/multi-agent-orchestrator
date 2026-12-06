@@ -48,13 +48,24 @@ async def client(app):
         yield c
 
 
+def _api_routes(router, prefix=""):
+    """Yield (full_path, route) for every APIRoute, however deeply included.
+
+    Newer FastAPI keeps each included router as one nested entry in
+    `router.routes` instead of copying its routes up, so walk the tree.
+    """
+    for route in router.routes:
+        if isinstance(route, APIRoute):
+            yield prefix + route.path, route
+        elif hasattr(route, "original_router"):
+            yield from _api_routes(route.original_router, prefix + route.include_context.prefix)
+
+
 def _protected_routes():
-    for route in api_router.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    for path, route in _api_routes(api_router):
         for method in sorted(route.methods):
-            if (method, route.path) not in PUBLIC_ROUTES:
-                yield method, route.path
+            if (method, path) not in PUBLIC_ROUTES:
+                yield method, path
 
 
 def _fill(path: str) -> str:

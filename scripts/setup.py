@@ -51,7 +51,7 @@ def main():
     
     # Install Python dependencies
     print("\n📦 Installing Python dependencies...")
-    if not run_command("pip install -r requirements.txt", str(backend_dir)):
+    if not run_command("uv sync --frozen", str(backend_dir)):
         print("❌ Failed to install Python dependencies")
         sys.exit(1)
     

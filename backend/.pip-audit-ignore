@@ -1,0 +1,10 @@
+# Advisories accepted for now. One per line: <ID>  <reason>. Read by `make audit`
+# and the dependency-audit workflow. Review each entry when its package updates.
+#
+# chromadb: all four affect the Chroma HTTP server (/api/v2 endpoints and its auth
+# providers). This backend only uses the embedded chromadb.PersistentClient, and no
+# Chroma server is started or exposed. No fixed release exists yet (2026-12-06).
+PYSEC-2026-311   chromadb server pre-auth code injection (CVE-2026-45829); server not used
+PYSEC-2026-3813  chromadb server cross-tenant access (CVE-2026-45830); server not used
+PYSEC-2026-3814  chromadb server code injection via model repo (CVE-2026-45833); server not used
+PYSEC-2026-3815  chromadb SimpleRBACAuthorizationProvider (CVE-2026-45831); server not used

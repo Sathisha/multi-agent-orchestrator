@@ -7,7 +7,7 @@ from typing import AsyncGenerator
 from sqlalchemy import create_engine, event, text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 from sqlalchemy.orm import sessionmaker, declarative_base
-from sqlalchemy.pool import QueuePool, NullPool
+from sqlalchemy.pool import AsyncAdaptedQueuePool, QueuePool, NullPool
 
 from shared.config.settings import get_settings
 
@@ -37,7 +37,7 @@ engine = create_engine(DATABASE_URL, **POOL_CONFIG)
 # Async engine configuration
 async_engine = create_async_engine(
     ASYNC_DATABASE_URL,
-    poolclass=QueuePool,
+    poolclass=AsyncAdaptedQueuePool,  # QueuePool is rejected for asyncio engines since SQLAlchemy 2.0.30
     pool_size=settings.database.pool_size,
     max_overflow=settings.database.max_overflow,
     pool_timeout=30,

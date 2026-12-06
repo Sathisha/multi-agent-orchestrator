@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 from sqlalchemy.ext.asyncio import AsyncSession
 from passlib.context import CryptContext
-from jose import jwt
+import jwt
 
 from shared.services.auth import AuthService
 from shared.models.user import User, UserStatus

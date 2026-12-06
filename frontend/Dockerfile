@@ -1,13 +1,13 @@
 # Frontend Dockerfile
-FROM node:18-alpine as builder
+FROM node:22-alpine as builder
 
 WORKDIR /app
 
 # Copy package files
 COPY package*.json ./
 
-# Install dependencies
-RUN npm install --legacy-peer-deps
+# Install exactly what package-lock.json pins (fails if it is out of sync)
+RUN npm ci --no-audit --no-fund
 
 # Copy source code
 COPY . .
@@ -17,6 +17,9 @@ RUN npm run build
 
 # Production stage
 FROM nginx:alpine
+
+# Pick up Alpine security fixes released after the base image was built
+RUN apk upgrade --no-cache
 
 # Copy built assets from builder stage
 COPY --from=builder /app/dist /usr/share/nginx/html

@@ -1,0 +1,118 @@
+# Curated SOUP facts for direct dependencies: why we use each one and its risk class.
+# scripts/deps/soup_register.py merges this with the lock files to write docs/SOUP.md.
+# Every direct dependency needs an entry; the generator lists any that are missing.
+#
+# Risk classes:
+#   high   - security role (auth, crypto, sandboxing), parses untrusted input, or runs code
+#   medium - runtime dependency in the request path without a direct security role
+#   low    - build, test or developer tooling; not shipped in a runtime image
+#
+# `reviewed` is the date someone last checked the entry (version, licence, advisories).
+
+[python]
+fastapi = { purpose = "HTTP API framework", risk = "high", reviewed = "2026-12-06" }
+"uvicorn" = { purpose = "ASGI server", risk = "high", reviewed = "2026-12-06" }
+python-multipart = { purpose = "Multipart form and file upload parsing", risk = "high", reviewed = "2026-12-06" }
+sqlalchemy = { purpose = "ORM and SQL toolkit", risk = "medium", reviewed = "2026-12-06" }
+alembic = { purpose = "Database migrations", risk = "medium", reviewed = "2026-12-06" }
+psycopg2-binary = { purpose = "PostgreSQL driver (sync)", risk = "medium", reviewed = "2026-12-06" }
+asyncpg = { purpose = "PostgreSQL driver (async)", risk = "medium", reviewed = "2026-12-06" }
+aiosqlite = { purpose = "SQLite driver for tests and local runs", risk = "low", reviewed = "2026-12-06" }
+pydantic = { purpose = "Request and config validation", risk = "high", reviewed = "2026-12-06" }
+pydantic-settings = { purpose = "Settings from environment", risk = "medium", reviewed = "2026-12-06" }
+email-validator = { purpose = "EmailStr validation", risk = "medium", reviewed = "2026-12-06" }
+pyjwt = { purpose = "JWT signing and verification (replaces unmaintained python-jose)", risk = "high", reviewed = "2026-12-06" }
+passlib = { purpose = "Password hashing API (argon2)", risk = "high", reviewed = "2026-12-06" }
+argon2-cffi = { purpose = "Argon2 password hashing backend", risk = "high", reviewed = "2026-12-06" }
+redis = { purpose = "Redis client for cache and sessions", risk = "medium", reviewed = "2026-12-06" }
+httpx = { purpose = "HTTP client for LLM providers and tools", risk = "high", reviewed = "2026-12-06" }
+aiohttp = { purpose = "HTTP client for MCP gateway and RAG web fetch", risk = "high", reviewed = "2026-12-06" }
+requests = { purpose = "HTTP client for built-in web tools", risk = "high", reviewed = "2026-12-06" }
+beautifulsoup4 = { purpose = "HTML parsing of fetched web pages", risk = "high", reviewed = "2026-12-06" }
+structlog = { purpose = "Structured logging", risk = "low", reviewed = "2026-12-06" }
+prometheus-client = { purpose = "Metrics endpoint", risk = "medium", reviewed = "2026-12-06" }
+python-json-logger = { purpose = "JSON log formatting", risk = "low", reviewed = "2026-12-06" }
+psutil = { purpose = "Process and system metrics", risk = "low", reviewed = "2026-12-06" }
+python-dotenv = { purpose = ".env loading", risk = "medium", reviewed = "2026-12-06" }
+openai = { purpose = "OpenAI and Azure OpenAI SDK", risk = "medium", reviewed = "2026-12-06" }
+anthropic = { purpose = "Anthropic SDK", risk = "medium", reviewed = "2026-12-06" }
+google-genai = { purpose = "Google Gemini SDK", risk = "medium", reviewed = "2026-12-06" }
+numpy = { purpose = "Vector maths for memory and embeddings", risk = "low", reviewed = "2026-12-06" }
+chromadb = { purpose = "Embedded vector store for memory and RAG", risk = "high", reviewed = "2026-12-06", notes = "Four unfixed advisories in the Chroma HTTP server; only the embedded client is used (see backend/.pip-audit-ignore)" }
+pypdf = { purpose = "PDF text extraction for uploaded documents", risk = "high", reviewed = "2026-12-06" }
+pytz = { purpose = "Time zones for the datetime tool", risk = "low", reviewed = "2026-12-06" }
+jsonschema = { purpose = "Tool input schema validation", risk = "medium", reviewed = "2026-12-06" }
+mcp = { purpose = "Model Context Protocol client", risk = "high", reviewed = "2026-12-06" }
+sentence-transformers = { purpose = "Local embeddings (optional extra, pulls in PyTorch)", risk = "medium", reviewed = "2026-12-06" }
+pytest = { purpose = "Test runner", risk = "low", reviewed = "2026-12-06" }
+pytest-asyncio = { purpose = "Async test support", risk = "low", reviewed = "2026-12-06" }
+pytest-cov = { purpose = "Coverage", risk = "low", reviewed = "2026-12-06" }
+hypothesis = { purpose = "Property-based tests", risk = "low", reviewed = "2026-12-06" }
+black = { purpose = "Formatter", risk = "low", reviewed = "2026-12-06" }
+isort = { purpose = "Import sorting", risk = "low", reviewed = "2026-12-06" }
+flake8 = { purpose = "Linter", risk = "low", reviewed = "2026-12-06" }
+mypy = { purpose = "Type checker", risk = "low", reviewed = "2026-12-06" }
+pip-audit = { purpose = "Vulnerability audit of Python deps", risk = "low", reviewed = "2026-12-06" }
+cyclonedx-bom = { purpose = "CycloneDX SBOM generation", risk = "low", reviewed = "2026-12-06" }
+
+[frontend]
+"@emotion/react" = { purpose = "CSS-in-JS for MUI", risk = "low", reviewed = "2026-12-06" }
+"@emotion/styled" = { purpose = "CSS-in-JS for MUI", risk = "low", reviewed = "2026-12-06" }
+"@monaco-editor/react" = { purpose = "Code editor for tools and prompts", risk = "medium", reviewed = "2026-12-06", notes = "dompurify forced to >=3.5.1 via overrides" }
+"@mui/icons-material" = { purpose = "Icons", risk = "low", reviewed = "2026-12-06" }
+"@mui/material" = { purpose = "UI components", risk = "low", reviewed = "2026-12-06" }
+"@types/node" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+"@types/react" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+"@types/react-dom" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+allotment = { purpose = "Resizable split panes", risk = "low", reviewed = "2026-12-06" }
+axios = { purpose = "HTTP client to the backend API (sends auth tokens)", risk = "high", reviewed = "2026-12-06" }
+jwt-decode = { purpose = "Reads JWT claims client-side (no verification)", risk = "medium", reviewed = "2026-12-06" }
+react = { purpose = "UI framework", risk = "medium", reviewed = "2026-12-06" }
+react-dom = { purpose = "UI framework DOM renderer", risk = "medium", reviewed = "2026-12-06" }
+react-query = { purpose = "Server state caching", risk = "medium", reviewed = "2026-12-06", notes = "v3 is end of life; 4 moderate advisories in its node-only broadcast-channel > rimraf > glob chain, not in the browser bundle. Fix: migrate to @tanstack/react-query v5" }
+react-router-dom = { purpose = "Client-side routing", risk = "high", reviewed = "2026-12-06" }
+react-markdown = { purpose = "Renders LLM output as Markdown", risk = "high", reviewed = "2026-12-06" }
+reactflow = { purpose = "Chain graph editor", risk = "low", reviewed = "2026-12-06" }
+recharts = { purpose = "Charts", risk = "low", reviewed = "2026-12-06" }
+typescript = { purpose = "Type checking and build", risk = "low", reviewed = "2026-12-06" }
+web-vitals = { purpose = "Performance metrics", risk = "low", reviewed = "2026-12-06" }
+"@testing-library/dom" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
+"@testing-library/jest-dom" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
+"@testing-library/react" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
+"@typescript-eslint/eslint-plugin" = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
+"@typescript-eslint/parser" = { purpose = "Lint parser", risk = "low", reviewed = "2026-12-06" }
+"@vitejs/plugin-react" = { purpose = "Vite React plugin", risk = "low", reviewed = "2026-12-06" }
+"@vitest/ui" = { purpose = "Test UI", risk = "low", reviewed = "2026-12-06" }
+eslint = { purpose = "Linter", risk = "low", reviewed = "2026-12-06" }
+eslint-plugin-react = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
+eslint-plugin-react-hooks = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
+jsdom = { purpose = "DOM for tests", risk = "low", reviewed = "2026-12-06" }
+vite = { purpose = "Dev server and bundler", risk = "low", reviewed = "2026-12-06" }
+vite-tsconfig-paths = { purpose = "Path aliases", risk = "low", reviewed = "2026-12-06" }
+vitest = { purpose = "Test runner", risk = "low", reviewed = "2026-12-06" }
+
+[mcp-bridge]
+express = { purpose = "HTTP server for the bridge", risk = "high", reviewed = "2026-12-06" }
+ws = { purpose = "WebSocket transport to MCP clients", risk = "high", reviewed = "2026-12-06" }
+cross-spawn = { purpose = "Spawns stdio MCP server processes", risk = "high", reviewed = "2026-12-06" }
+dotenv = { purpose = ".env loading", risk = "medium", reviewed = "2026-12-06" }
+"@modelcontextprotocol/server-filesystem" = { purpose = "Filesystem MCP server exposed to agents", risk = "high", reviewed = "2026-12-06", notes = "minimatch and glob forced to patched majors via overrides" }
+"@types/express" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+"@types/ws" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+"@types/cross-spawn" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+"@types/node" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+typescript = { purpose = "Type checking", risk = "low", reviewed = "2026-12-06" }
+ts-node = { purpose = "Runs the bridge from TypeScript source (the image's start command)", risk = "medium", reviewed = "2026-12-06" }
+
+[images]
+"python" = { purpose = "Backend runtime base image", risk = "high", reviewed = "2026-12-06" }
+"node" = { purpose = "Frontend build and MCP bridge runtime", risk = "high", reviewed = "2026-12-06" }
+"nginx" = { purpose = "Serves the frontend", risk = "high", reviewed = "2026-12-06" }
+"postgres" = { purpose = "Primary database", risk = "high", reviewed = "2026-12-06" }
+"redis" = { purpose = "Cache and sessions", risk = "medium", reviewed = "2026-12-06" }
+"quay.io/keycloak/keycloak" = { purpose = "Identity provider", risk = "high", reviewed = "2026-12-06" }
+"kong" = { purpose = "API gateway", risk = "high", reviewed = "2026-12-06" }
+"ollama/ollama" = { purpose = "Local model serving", risk = "medium", reviewed = "2026-12-06", notes = "Tag `latest` is not reproducible; pin a version or digest" }
+"prom/prometheus" = { purpose = "Metrics", risk = "low", reviewed = "2026-12-06" }
+"apache/superset" = { purpose = "Dashboards", risk = "medium", reviewed = "2026-12-06", notes = "Ships with admin/admin by default" }
+"fluent/fluentd" = { purpose = "Log shipping", risk = "low", reviewed = "2026-12-06" }

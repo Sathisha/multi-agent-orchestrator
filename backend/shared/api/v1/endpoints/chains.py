@@ -1,7 +1,7 @@
 """API endpoints for Chain Orchestration."""
 
 import logging
-from typing import List, Optional, Union, Dict, Any
+from typing import List, Literal, Optional, Union, Dict, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status, BackgroundTasks
@@ -598,7 +598,7 @@ async def get_chain_executions(
 @router.get("/executions/{execution_id}", response_model=Union[ChainExecutionResponse, Dict[str, Any]])
 async def get_execution(
     execution_id: UUID,
-    view: str = Query("detailed", enum=["detailed", "simple"], description="Response view format"),
+    view: Literal["detailed", "simple"] = Query("detailed", description="Response view format"),
     session: AsyncSession = Depends(get_async_db)
 ):
     """

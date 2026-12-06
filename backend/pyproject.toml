@@ -1,3 +1,81 @@
+[project]
+name = "ai-agent-framework-backend"
+version = "0.1.0"
+description = "Backend for the multi-agent orchestrator"
+license = "Apache-2.0"
+requires-python = ">=3.11,<3.14"
+# Direct dependencies. Exact versions and hashes of everything live in uv.lock,
+# which the Docker images install from. After editing, run `make lock`; to bump
+# one package, `uv lock --upgrade-package <name>`.
+dependencies = [
+    # Core web framework
+    "fastapi>=0.115",
+    "uvicorn[standard]>=0.32",
+    "python-multipart>=0.0.18",
+    # Database and ORM
+    "sqlalchemy>=2.0.36,<2.1",
+    "alembic>=1.14",
+    "psycopg2-binary>=2.9.10",
+    "asyncpg>=0.30",
+    "aiosqlite>=0.20",
+    # Validation and settings
+    "pydantic>=2.11,<3",
+    "pydantic-settings>=2.6",
+    "email-validator>=2.2",
+    # Authentication
+    "pyjwt[crypto]>=2.10",
+    "passlib[argon2]>=1.7.4",
+    "argon2-cffi>=23.1",
+    # Cache
+    "redis>=5.2",
+    # HTTP clients and parsing
+    "httpx>=0.28.1",
+    "aiohttp>=3.12.14",
+    "requests>=2.32.4",
+    "beautifulsoup4>=4.12.3",
+    # Logging and monitoring
+    "structlog>=24.4",
+    "prometheus-client>=0.21",
+    "python-json-logger>=3.2",
+    "psutil>=6.1",
+    "python-dotenv>=1.0.1",
+    # LLM providers
+    "openai>=1.99,<2",
+    "anthropic>=0.60,<1",
+    "google-genai>=1.30,<2",
+    # Memory, RAG and tools
+    "numpy>=1.26",
+    "chromadb>=1.0.15,<2",
+    "pypdf>=6.1",
+    "pytz>=2024.2",
+    "jsonschema>=4.23",
+    "mcp>=1.23,<2",
+]
+
+[project.optional-dependencies]
+# Only needed when MEMORY_EMBEDDING_PROVIDER=local. Pulls in PyTorch (several GB),
+# so the default image leaves it out; build with --build-arg EXTRAS=local-embeddings.
+local-embeddings = [
+    "sentence-transformers>=3.3",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.0.3",
+    "pytest-asyncio>=1.2",
+    "pytest-cov>=6.0",
+    "hypothesis>=6.120",
+    "black>=24.3",
+    "isort>=5.13",
+    "flake8>=7.1",
+    "mypy>=1.13",
+    "pip-audit>=2.7",
+    "cyclonedx-bom>=5.1",
+]
+
+[tool.uv]
+package = false
+
 [tool.black]
 line-length = 88
 target-version = ['py311']

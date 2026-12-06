@@ -11,5 +11,5 @@
 - [ ] Focused on one change
 - [ ] Tests added or updated where behaviour changed
 - [ ] Docs updated (README, docs/, API docs) if needed
-- [ ] New dependencies listed in `3p-dependencies.md` with an Apache-2.0-compatible licence
+- [ ] Dependency changes include the updated lock file, an entry in `scripts/deps/soup-metadata.toml` and a regenerated `docs/SOUP.md`; licence is Apache-2.0-compatible
 - [ ] No secrets, API keys or personal data in the diff
