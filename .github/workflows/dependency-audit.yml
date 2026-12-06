@@ -78,7 +78,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Build image
-        run: docker build -t "mao-${{ matrix.name }}:ci" "${{ matrix.context }}"
+        run: |
+          docker build -t "mao-${{ matrix.name }}:ci" "${{ matrix.context }}"
+          mkdir -p sbom  # sbom-action does not create the output directory
 
       - name: Image SBOM (CycloneDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
