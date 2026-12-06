@@ -28,6 +28,8 @@ import {
 import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon, Refresh as RefreshIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from 'react-query';
 import { getModels, createModel, updateModel, deleteModel, discoverOllamaModels, testLLMModel, getTestStatus, LLMModel, LLMModelCreate, LLMModelUpdate, OllamaModel } from '../api/llmModels';
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 
 const LLMModelsWorkspace: React.FC = () => {
@@ -120,18 +122,20 @@ const LLMModelsWorkspace: React.FC = () => {
             <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="h4">LLM Models</Typography>
                 <Box>
-                    <Button
-                        variant="outlined"
-                        startIcon={ollamaDiscoveryLoading ? <CircularProgress size={20} /> : <RefreshIcon />}
-                        onClick={handleDiscoverOllamaModels}
-                        disabled={ollamaDiscoveryLoading}
-                        sx={{ mr: 2 }}
-                    >
-                        Discover Ollama Models
-                    </Button>
-                    <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
-                        Create Model
-                    </Button>
+                    <PermissionGuard permission={ACCESS.models.manage}>
+                        <Button
+                            variant="outlined"
+                            startIcon={ollamaDiscoveryLoading ? <CircularProgress size={20} /> : <RefreshIcon />}
+                            onClick={handleDiscoverOllamaModels}
+                            disabled={ollamaDiscoveryLoading}
+                            sx={{ mr: 2 }}
+                        >
+                            Discover Ollama Models
+                        </Button>
+                        <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+                            Create Model
+                        </Button>
+                    </PermissionGuard>
                 </Box>
             </Box>
 
@@ -142,9 +146,11 @@ const LLMModelsWorkspace: React.FC = () => {
                         {discoveredOllamaModels.map((ollamaModel) => (
                             <ListItem key={ollamaModel.name}
                                 secondaryAction={
-                                    <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => handleImportOllamaModel(ollamaModel)}>
-                                        Import
-                                    </Button>
+                                    <PermissionGuard permission={ACCESS.models.manage}>
+                                        <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => handleImportOllamaModel(ollamaModel)}>
+                                            Import
+                                        </Button>
+                                    </PermissionGuard>
                                 }
                             >
                                 <ListItemText
@@ -180,9 +186,11 @@ const LLMModelsWorkspace: React.FC = () => {
                                     <TableCell>{model.description}</TableCell>
                                     <TableCell>{model.is_default ? 'Yes' : 'No'}</TableCell>
                                     <TableCell>
-                                        <IconButton onClick={() => openEditDialog(model)}><EditIcon /></IconButton>
-                                        <IconButton onClick={() => handleDeleteModel(model.id)}><DeleteIcon /></IconButton>
-                                        <IconButton onClick={() => openTestDialog(model)}><PlayArrowIcon /></IconButton>
+                                        <PermissionGuard permission={ACCESS.models.manage}>
+                                            <IconButton onClick={() => openEditDialog(model)}><EditIcon /></IconButton>
+                                            <IconButton onClick={() => handleDeleteModel(model.id)}><DeleteIcon /></IconButton>
+                                            <IconButton onClick={() => openTestDialog(model)}><PlayArrowIcon /></IconButton>
+                                        </PermissionGuard>
                                     </TableCell>
                                 </TableRow>
                             ))}

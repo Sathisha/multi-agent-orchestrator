@@ -32,6 +32,9 @@ import {
     Description, ChatBubbleOutline, Visibility, CloudDownload
 } from '@mui/icons-material';
 import { mcpApi, MCPServer, Tool, MCPResource, MCPPrompt } from '../api/mcp';
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
 
 interface TabPanelProps {
@@ -61,6 +64,8 @@ function TabPanel(props: TabPanelProps) {
 const MCPServerDetailWorkspace: React.FC = () => {
     const { serverId } = useParams<{ serverId: string }>();
     const navigate = useNavigate();
+    const { hasPermission } = usePermissions();
+    const canManage = hasPermission(ACCESS.mcp.manage);
     const [server, setServer] = useState<MCPServer | null>(null);
     const [tools, setTools] = useState<Tool[]>([]);
     const [loading, setLoading] = useState(true);
@@ -94,10 +99,13 @@ const MCPServerDetailWorkspace: React.FC = () => {
             setLoading(true);
             const s = await mcpApi.getServer(serverId);
             setServer(s);
-            // If connected, fetch tools. Resources/Prompts are in 's'
-            if (s.status === 'connected') {
+            // If connected, fetch tools. Resources/Prompts are in 's'.
+            // Re-discovery is an admin action; others see the stored list.
+            if (s.status === 'connected' && canManage) {
                 const t = await mcpApi.refreshTools(serverId);
                 setTools(t.tools);
+            } else {
+                setTools(s.tools || []);
             }
         } catch (err: any) {
             setError(err.message || 'Failed to load server details');
@@ -284,9 +292,11 @@ const MCPServerDetailWorkspace: React.FC = () => {
                                 <Paper key={res.uri} variant="outlined" sx={{ mb: 1 }}>
                                     <ListItem
                                         secondaryAction={
-                                            <IconButton edge="end" onClick={() => handleReadResource(res)}>
-                                                <Visibility />
-                                            </IconButton>
+                                            <PermissionGuard permission={ACCESS.mcp.manage}>
+                                                <IconButton edge="end" onClick={() => handleReadResource(res)}>
+                                                    <Visibility />
+                                                </IconButton>
+                                            </PermissionGuard>
                                         }
                                     >
                                         <ListItemIcon><Description /></ListItemIcon>
@@ -318,9 +328,11 @@ const MCPServerDetailWorkspace: React.FC = () => {
                                 <Paper key={prompt.name} variant="outlined" sx={{ mb: 1 }}>
                                     <ListItem
                                         secondaryAction={
-                                            <Button variant="outlined" size="small" onClick={() => { setSelectedPrompt(prompt); setPromptArgs({}); setViewingPromptResult(null); }}>
-                                                Get Prompt
-                                            </Button>
+                                            <PermissionGuard permission={ACCESS.mcp.manage}>
+                                                <Button variant="outlined" size="small" onClick={() => { setSelectedPrompt(prompt); setPromptArgs({}); setViewingPromptResult(null); }}>
+                                                    Get Prompt
+                                                </Button>
+                                            </PermissionGuard>
                                         }
                                     >
                                         <ListItemIcon><ChatBubbleOutline /></ListItemIcon>
@@ -381,15 +393,17 @@ const MCPServerDetailWorkspace: React.FC = () => {
                                                 }}
                                             />
                                         </Box>
-                                        <Button
-                                            variant="contained"
-                                            startIcon={<PlayArrow />}
-                                            onClick={handleTestTool}
-                                            disabled={testing}
-                                            sx={{ mt: 2 }}
-                                        >
-                                            Execute Tool
-                                        </Button>
+                                        <PermissionGuard permission={ACCESS.mcp.manage}>
+                                            <Button
+                                                variant="contained"
+                                                startIcon={<PlayArrow />}
+                                                onClick={handleTestTool}
+                                                disabled={testing}
+                                                sx={{ mt: 2 }}
+                                            >
+                                                Execute Tool
+                                            </Button>
+                                        </PermissionGuard>
                                     </Paper>
 
                                     <Paper sx={{ p: 2, flex: 1, display: 'flex', flexDirection: 'column', bgcolor: 'background.default' }}>

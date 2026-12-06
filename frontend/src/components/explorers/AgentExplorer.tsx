@@ -27,6 +27,8 @@ import {
 import { useQuery } from 'react-query'
 import { getAgents, Agent } from '../../api/agents'
 import { useNavigate, useParams } from 'react-router-dom'
+import PermissionGuard from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 const AgentExplorer: React.FC = () => {
   const navigate = useNavigate()
@@ -95,22 +97,24 @@ const AgentExplorer: React.FC = () => {
               fontWeight: 600
             }}
           />
-          <Tooltip title="Create New Agent">
-            <IconButton
-              size="small"
-              onClick={(e) => { e.stopPropagation(); navigate('/agents') }}
-              sx={{
-                color: '#cccccc',
-                opacity: 0.7,
-                '&:hover': {
-                  opacity: 1,
-                  backgroundColor: '#37373d',
-                },
-              }}
-            >
-              <AddIcon sx={{ fontSize: 14 }} />
-            </IconButton>
-          </Tooltip>
+          <PermissionGuard permission={ACCESS.agents.create}>
+            <Tooltip title="Create New Agent">
+              <IconButton
+                size="small"
+                onClick={(e) => { e.stopPropagation(); navigate('/agents') }}
+                sx={{
+                  color: '#cccccc',
+                  opacity: 0.7,
+                  '&:hover': {
+                    opacity: 1,
+                    backgroundColor: '#37373d',
+                  },
+                }}
+              >
+                <AddIcon sx={{ fontSize: 14 }} />
+              </IconButton>
+            </Tooltip>
+          </PermissionGuard>
         </ListItemButton>
       </ListItem>
 

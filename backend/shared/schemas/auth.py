@@ -189,6 +189,13 @@ class UserResponse(BaseModel):
         from_attributes = True
 
 
+class MyPermissionsResponse(BaseModel):
+    """The current user's roles and effective permissions."""
+    is_system_admin: bool = Field(..., description="Passes every permission check")
+    roles: List[str] = Field(default_factory=list, description="Role names")
+    permissions: List[str] = Field(default_factory=list, description="Permission names, e.g. agent.view")
+
+
 class UserDetailResponse(BaseModel):
     """Schema for detailed user API responses including roles."""
     id: UUID

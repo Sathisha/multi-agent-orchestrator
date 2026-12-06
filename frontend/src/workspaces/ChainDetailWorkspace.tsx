@@ -42,12 +42,17 @@ import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
 import { useNotification } from '../contexts/NotificationContext'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
 const ChainDetailWorkspace: React.FC = () => {
     const { chainId } = useParams<{ chainId: string }>()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const { showError, showSuccess } = useNotification()
+    const { hasPermission } = usePermissions()
+    const canManage = hasPermission(ACCESS.workflows.manage)
 
     const [editMode, setEditMode] = useState(false)
     const [editedName, setEditedName] = useState('')
@@ -380,22 +385,26 @@ const ChainDetailWorkspace: React.FC = () => {
                         </>
                     ) : (
                         <>
-                            <Button variant="outlined" size="small" onClick={() => setEditMode(true)}>
-                                Edit Info
-                            </Button>
+                            <PermissionGuard permission={ACCESS.workflows.manage}>
+                                <Button variant="outlined" size="small" onClick={() => setEditMode(true)}>
+                                    Edit Info
+                                </Button>
+                            </PermissionGuard>
                             <Button variant="outlined" size="small" onClick={handleValidate}>
                                 Validate
                             </Button>
 
-                            <Button
-                                variant="contained"
-                                color="secondary"
-                                size="small"
-                                startIcon={<PlayArrowIcon />}
-                                onClick={() => setIsTestModalOpen(true)}
-                            >
-                                Test Workflow
-                            </Button>
+                            <PermissionGuard permission={ACCESS.workflows.execute}>
+                                <Button
+                                    variant="contained"
+                                    color="secondary"
+                                    size="small"
+                                    startIcon={<PlayArrowIcon />}
+                                    onClick={() => setIsTestModalOpen(true)}
+                                >
+                                    Test Workflow
+                                </Button>
+                            </PermissionGuard>
                             <Button
                                 variant="outlined"
                                 size="small"
@@ -434,8 +443,8 @@ const ChainDetailWorkspace: React.FC = () => {
                         edges={edges}
                         onNodesChange={setNodes}
                         onEdgesChange={setEdges}
-                        onSave={handleSaveCanvas}
-                        onAddNode={() => setAddNodeDialogOpen(true)}
+                        onSave={canManage ? handleSaveCanvas : undefined}
+                        onAddNode={canManage ? () => setAddNodeDialogOpen(true) : undefined}
                         onEdgeClick={handleEdgeClick}
                         onNodeClick={handleNodeClick}
                     />

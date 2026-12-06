@@ -23,6 +23,8 @@ import {
 import { useQuery } from 'react-query'
 import { listChains } from '../../api/chains'
 import { useNavigate, useParams } from 'react-router-dom'
+import PermissionGuard from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 const WorkflowExplorer: React.FC = () => {
   const navigate = useNavigate()
@@ -95,22 +97,24 @@ const WorkflowExplorer: React.FC = () => {
               fontWeight: 600
             }}
           />
-          <Tooltip title="Create New Workflow">
-            <IconButton
-              size="small"
-              onClick={(e) => { e.stopPropagation(); navigate('/chains') }}
-              sx={{
-                color: '#cccccc',
-                opacity: 0.7,
-                '&:hover': {
-                  opacity: 1,
-                  backgroundColor: '#37373d',
-                },
-              }}
-            >
-              <AddIcon sx={{ fontSize: 14 }} />
-            </IconButton>
-          </Tooltip>
+          <PermissionGuard permission={ACCESS.workflows.create}>
+            <Tooltip title="Create New Workflow">
+              <IconButton
+                size="small"
+                onClick={(e) => { e.stopPropagation(); navigate('/chains') }}
+                sx={{
+                  color: '#cccccc',
+                  opacity: 0.7,
+                  '&:hover': {
+                    opacity: 1,
+                    backgroundColor: '#37373d',
+                  },
+                }}
+              >
+                <AddIcon sx={{ fontSize: 14 }} />
+              </IconButton>
+            </Tooltip>
+          </PermissionGuard>
         </ListItemButton>
       </ListItem>
 

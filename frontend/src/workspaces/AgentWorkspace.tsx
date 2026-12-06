@@ -31,6 +31,8 @@ import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/l
 import { useNavigate } from 'react-router-dom'
 import { assignSourceToAgent } from '../api/rag'
 import AgentCreationWizard from '../components/wizards/AgentCreationWizard'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 const AgentWorkspace: React.FC = () => {
   const navigate = useNavigate()
@@ -248,34 +250,36 @@ const AgentWorkspace: React.FC = () => {
                 <RefreshIcon />
               </IconButton>
             </Tooltip>
-            <Button
-              variant="outlined"
-              startIcon={<AgentIcon />}
-              onClick={() => setTemplateDialogOpen(true)}
-              sx={{
-                borderColor: '#569cd6',
-                color: '#569cd6',
-                '&:hover': {
-                  borderColor: '#4a8cc7',
-                  backgroundColor: 'rgba(86, 156, 214, 0.1)',
-                },
-              }}
-            >
-              Templates
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => setWizardOpen(true)}
-              sx={{
-                backgroundColor: '#007acc',
-                '&:hover': {
-                  backgroundColor: '#005a9e',
-                },
-              }}
-            >
-              Create Agent
-            </Button>
+            <PermissionGuard permission={ACCESS.agents.create}>
+              <Button
+                variant="outlined"
+                startIcon={<AgentIcon />}
+                onClick={() => setTemplateDialogOpen(true)}
+                sx={{
+                  borderColor: '#569cd6',
+                  color: '#569cd6',
+                  '&:hover': {
+                    borderColor: '#4a8cc7',
+                    backgroundColor: 'rgba(86, 156, 214, 0.1)',
+                  },
+                }}
+              >
+                Templates
+              </Button>
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => setWizardOpen(true)}
+                sx={{
+                  backgroundColor: '#007acc',
+                  '&:hover': {
+                    backgroundColor: '#005a9e',
+                  },
+                }}
+              >
+                Create Agent
+              </Button>
+            </PermissionGuard>
           </Box>
         </Box>
 
@@ -483,15 +487,17 @@ const AgentWorkspace: React.FC = () => {
                         }}
                       />
                       <Box sx={{ display: 'flex', gap: 0.5 }}>
-                        <Tooltip title={agent.status === 'active' ? 'Stop' : 'Start'}>
-                          <IconButton
-                            size="small"
-                            onClick={(e) => handleToggleStatus(agent, e)}
-                            sx={{ color: agent.status === 'active' ? '#4ec9b0' : '#969696' }}
-                          >
-                            {agent.status === 'active' ? <StopIcon fontSize="small" /> : <PlayIcon fontSize="small" />}
-                          </IconButton>
-                        </Tooltip>
+                        <PermissionGuard permission={ACCESS.agents.manage}>
+                          <Tooltip title={agent.status === 'active' ? 'Stop' : 'Start'}>
+                            <IconButton
+                              size="small"
+                              onClick={(e) => handleToggleStatus(agent, e)}
+                              sx={{ color: agent.status === 'active' ? '#4ec9b0' : '#969696' }}
+                            >
+                              {agent.status === 'active' ? <StopIcon fontSize="small" /> : <PlayIcon fontSize="small" />}
+                            </IconButton>
+                          </Tooltip>
+                        </PermissionGuard>
                         <Tooltip title="Edit">
                           <IconButton
                             size="small"
@@ -521,14 +527,16 @@ const AgentWorkspace: React.FC = () => {
                     {searchQuery ? 'Try adjusting your search or filters' : 'Create your first agent to get started'}
                   </Typography>
                   {!searchQuery && (
-                    <Button
-                      variant="contained"
-                      startIcon={<AddIcon />}
-                      onClick={() => setWizardOpen(true)}
-                      sx={{ backgroundColor: '#007acc' }}
-                    >
-                      Create Agent
-                    </Button>
+                    <PermissionGuard permission={ACCESS.agents.create}>
+                      <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={() => setWizardOpen(true)}
+                        sx={{ backgroundColor: '#007acc' }}
+                      >
+                        Create Agent
+                      </Button>
+                    </PermissionGuard>
                   )}
                 </Paper>
               </Grid>
@@ -604,19 +612,23 @@ const AgentWorkspace: React.FC = () => {
           <EditIcon fontSize="small" sx={{ mr: 1 }} />
           Edit
         </MenuItem>
-        <MenuItem onClick={() => selectedAgent && handleDuplicate(selectedAgent)}>
-          <CopyIcon fontSize="small" sx={{ mr: 1 }} />
-          Duplicate
-        </MenuItem>
-        <MenuItem onClick={() => selectedAgent && handleToggleStatus(selectedAgent)}>
-          {selectedAgent?.status === 'active' ? <StopIcon fontSize="small" sx={{ mr: 1 }} /> : <PlayIcon fontSize="small" sx={{ mr: 1 }} />}
-          {selectedAgent?.status === 'active' ? 'Deactivate' : 'Activate'}
-        </MenuItem>
-        <Divider />
-        <MenuItem onClick={() => selectedAgent && handleDelete(selectedAgent.id)} sx={{ color: '#f48771' }}>
-          <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
-          Delete
-        </MenuItem>
+        <PermissionGuard permission={ACCESS.agents.create}>
+          <MenuItem onClick={() => selectedAgent && handleDuplicate(selectedAgent)}>
+            <CopyIcon fontSize="small" sx={{ mr: 1 }} />
+            Duplicate
+          </MenuItem>
+        </PermissionGuard>
+        <PermissionGuard permission={ACCESS.agents.manage}>
+          <MenuItem onClick={() => selectedAgent && handleToggleStatus(selectedAgent)}>
+            {selectedAgent?.status === 'active' ? <StopIcon fontSize="small" sx={{ mr: 1 }} /> : <PlayIcon fontSize="small" sx={{ mr: 1 }} />}
+            {selectedAgent?.status === 'active' ? 'Deactivate' : 'Activate'}
+          </MenuItem>
+          <Divider />
+          <MenuItem onClick={() => selectedAgent && handleDelete(selectedAgent.id)} sx={{ color: '#f48771' }}>
+            <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
+            Delete
+          </MenuItem>
+        </PermissionGuard>
       </Menu>
 
       {/* Agent Creation Wizard */}

@@ -262,3 +262,66 @@ def test_masked_value_in_update_keeps_stored_secret():
     assert merge_masked_secrets(stored, {"type": "api_key", "api_key": "new"})["api_key"] == "new"
     # A masked value for a key that was never stored is dropped, not saved.
     assert merge_masked_secrets({}, {"TOKEN": SECRET_MASK}) == {}
+
+
+# --- Current user's permissions (used by the frontend to hide pages) ---------
+
+def _role(name, *permissions, deleted=()):
+    return SimpleNamespace(
+        name=name,
+        permissions=[
+            SimpleNamespace(name=p, is_deleted=p in deleted) for p in permissions
+        ],
+    )
+
+
+@pytest.fixture
+def signed_in(monkeypatch):
+    user = SimpleNamespace(id=uuid.uuid4(), is_system_admin=False, is_active=True)
+    roles = []
+
+    async def user_roles(self, user_id):
+        assert user_id == user.id
+        return roles
+
+    app_ = FastAPI()
+    app_.include_router(api_router)
+    app_.dependency_overrides[get_async_db] = _no_db
+    app_.dependency_overrides[auth_api.get_current_user] = lambda: user
+    monkeypatch.setattr(RBACService, "get_user_roles", user_roles)
+    return app_, user, roles
+
+
+async def _my_permissions(app_, headers=None):
+    transport = httpx.ASGITransport(app=app_)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as c:
+        return await c.get("/auth/me/permissions", headers=headers)
+
+
+async def test_my_permissions_lists_roles_and_permissions(signed_in):
+    app_, _, roles = signed_in
+    roles.append(_role("view_user", "agent.view", "workflow.view"))
+    roles.append(_role("standard_user", "agent.view", "agent.execute", "old.perm", deleted={"old.perm"}))
+
+    response = await _my_permissions(app_, {"Authorization": "Bearer t"})
+
+    assert response.status_code == 200
+    assert response.json() == {
+        "is_system_admin": False,
+        "roles": ["standard_user", "view_user"],
+        "permissions": ["agent.execute", "agent.view", "workflow.view"],
+    }
+
+
+async def test_my_permissions_flags_system_admin(signed_in):
+    app_, user, _ = signed_in
+    user.is_system_admin = True
+
+    response = await _my_permissions(app_, {"Authorization": "Bearer t"})
+
+    assert response.json() == {"is_system_admin": True, "roles": [], "permissions": []}
+
+
+async def test_my_permissions_needs_login(app):
+    response = await _my_permissions(app)
+    assert response.status_code in (401, 403)

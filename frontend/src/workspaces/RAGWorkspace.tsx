@@ -24,6 +24,8 @@ import {
     RAGSource, updateSourceVisibility, getSourceRoles, assignRoleToSource, removeRoleFromSource, SourceRoleResponse
 } from '../api/rag'
 import { getRoles, Role } from '../api/roles'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 interface TabPanelProps {
     children?: React.ReactNode;
@@ -200,14 +202,16 @@ const RAGWorkspace: React.FC = () => {
                 <Typography variant="h4" sx={{ color: '#cccccc' }}>
                     Knowledge Base (RAG)
                 </Typography>
-                <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={() => setAddDialogOpen(true)}
-                    sx={{ bgcolor: '#007acc' }}
-                >
-                    Add Source
-                </Button>
+                <PermissionGuard permission={ACCESS.knowledge.manage}>
+                    <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={() => setAddDialogOpen(true)}
+                        sx={{ bgcolor: '#007acc' }}
+                    >
+                        Add Source
+                    </Button>
+                </PermissionGuard>
             </Box>
 
             <Grid container spacing={3}>
@@ -234,9 +238,11 @@ const RAGWorkspace: React.FC = () => {
                                                         {source.name}
                                                     </Typography>
                                                 </Box>
-                                                <IconButton size="small" onClick={() => handleDelete(source.id)} sx={{ color: '#f48771' }}>
-                                                    <DeleteIcon />
-                                                </IconButton>
+                                                <PermissionGuard permission={ACCESS.knowledge.manage}>
+                                                    <IconButton size="small" onClick={() => handleDelete(source.id)} sx={{ color: '#f48771' }}>
+                                                        <DeleteIcon />
+                                                    </IconButton>
+                                                </PermissionGuard>
                                             </Box>
                                             <Typography variant="body2" sx={{ color: '#969696', mt: 1, wordBreak: 'break-all' }}>
                                                 {source.content_source}
@@ -284,9 +290,11 @@ const RAGWorkspace: React.FC = () => {
                                 onChange={(e) => setTestQuery(e.target.value)}
                                 onKeyPress={(e) => e.key === 'Enter' && handleTestQuery()}
                             />
-                            <IconButton onClick={handleTestQuery} disabled={queryMutation.isLoading} sx={{ color: '#007acc' }}>
-                                <SearchIcon />
-                            </IconButton>
+                            <PermissionGuard permission={ACCESS.agents.execute}>
+                                <IconButton onClick={handleTestQuery} disabled={queryMutation.isLoading} sx={{ color: '#007acc' }}>
+                                    <SearchIcon />
+                                </IconButton>
+                            </PermissionGuard>
                         </Box>
 
                         {queryMutation.isLoading && <CircularProgress size={20} />}

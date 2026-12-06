@@ -33,6 +33,9 @@ import { getRAGSources, getAgentSources, assignSourceToAgent, removeSourceFromAg
 import Editor from '@monaco-editor/react'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { isBlockedStatus } from '../utils/guardrails'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -53,6 +56,8 @@ const AgentDetailWorkspace: React.FC = () => {
     const { agentId } = useParams<{ agentId: string }>()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
+    const { hasPermission } = usePermissions()
+    const canExecute = hasPermission(ACCESS.agents.execute)
     const chatEndRef = useRef<HTMLDivElement>(null)
 
     const [activeTab, setActiveTab] = useState(0)
@@ -540,23 +545,25 @@ const AgentDetailWorkspace: React.FC = () => {
                             </Box>
                         </Fade>
                     )}
-                    <Button
-                        variant="contained"
-                        startIcon={updateMutation.isLoading ? <CircularProgress size={16} color="inherit" /> : <Save />}
-                        onClick={handleSave}
-                        disabled={!hasUnsavedChanges || updateMutation.isLoading}
-                        sx={{
-                            backgroundColor: '#007acc',
-                            '&:hover': { backgroundColor: '#0062a3' },
-                            textTransform: 'none',
-                            fontWeight: 600,
-                            px: 3,
-                            borderRadius: '6px',
-                            boxShadow: '0 4px 14px 0 rgba(0, 122, 204, 0.2)'
-                        }}
-                    >
-                        {updateMutation.isLoading ? 'Saving...' : 'Save Agent'}
-                    </Button>
+                    <PermissionGuard permission={ACCESS.agents.manage}>
+                        <Button
+                            variant="contained"
+                            startIcon={updateMutation.isLoading ? <CircularProgress size={16} color="inherit" /> : <Save />}
+                            onClick={handleSave}
+                            disabled={!hasUnsavedChanges || updateMutation.isLoading}
+                            sx={{
+                                backgroundColor: '#007acc',
+                                '&:hover': { backgroundColor: '#0062a3' },
+                                textTransform: 'none',
+                                fontWeight: 600,
+                                px: 3,
+                                borderRadius: '6px',
+                                boxShadow: '0 4px 14px 0 rgba(0, 122, 204, 0.2)'
+                            }}
+                        >
+                            {updateMutation.isLoading ? 'Saving...' : 'Save Agent'}
+                        </Button>
+                    </PermissionGuard>
                     <IconButton size="small" sx={{ color: '#888' }}>
                         <MoreVert />
                     </IconButton>
@@ -903,7 +910,8 @@ const AgentDetailWorkspace: React.FC = () => {
                                         <InputAdornment position="end">
                                             <IconButton
                                                 onClick={handleSendMessage}
-                                                disabled={!chatInput.trim() || isExecuting}
+                                                disabled={!canExecute || !chatInput.trim() || isExecuting}
+                                                title={canExecute ? undefined : 'Your roles do not allow running agents'}
                                                 sx={{
                                                     color: '#007acc',
                                                     '&.Mui-disabled': { color: '#444' }
@@ -1127,13 +1135,15 @@ const AgentDetailWorkspace: React.FC = () => {
                                                 primaryTypographyProps={{ color: '#ccc' }}
                                                 secondaryTypographyProps={{ color: '#888' }}
                                             />
-                                            <IconButton
-                                                onClick={() => revokeRoleMutation.mutate(ar.role_id)}
-                                                disabled={revokeRoleMutation.isLoading}
-                                                sx={{ color: '#f44336' }}
-                                            >
-                                                <Delete />
-                                            </IconButton>
+                                            <PermissionGuard permission={ACCESS.agents.manage}>
+                                                <IconButton
+                                                    onClick={() => revokeRoleMutation.mutate(ar.role_id)}
+                                                    disabled={revokeRoleMutation.isLoading}
+                                                    sx={{ color: '#f44336' }}
+                                                >
+                                                    <Delete />
+                                                </IconButton>
+                                            </PermissionGuard>
                                         </ListItem>
                                     ))}
                                 </List>
@@ -1143,14 +1153,16 @@ const AgentDetailWorkspace: React.FC = () => {
                                 </Box>
                             )}
                             <Box sx={{ p: 2, bgcolor: 'rgba(0,0,0,0.1)', borderTop: '1px solid #2d2d30' }}>
-                                <Button
-                                    startIcon={<AddIcon />}
-                                    onClick={() => setAssignRoleDialogOpen(true)}
-                                    variant="contained"
-                                    sx={{ bgcolor: '#007acc' }}
-                                >
-                                    Assign Role
-                                </Button>
+                                <PermissionGuard permission={ACCESS.agents.manage}>
+                                    <Button
+                                        startIcon={<AddIcon />}
+                                        onClick={() => setAssignRoleDialogOpen(true)}
+                                        variant="contained"
+                                        sx={{ bgcolor: '#007acc' }}
+                                    >
+                                        Assign Role
+                                    </Button>
+                                </PermissionGuard>
                             </Box>
                         </Paper>
 
