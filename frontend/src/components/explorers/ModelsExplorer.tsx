@@ -16,13 +16,15 @@ import {
     Dns as LLMIcon,
     Add as AddIcon,
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getModels } from '../../api/llmModels'
 import { useNavigate } from 'react-router-dom'
+import PermissionGuard from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 const ModelsExplorer: React.FC = () => {
     const navigate = useNavigate()
-    const { data: models, isLoading } = useQuery('llm_models', getModels)
+    const { data: models, isLoading } = useQuery({ queryKey: ['llm_models'], queryFn: getModels })
 
     return (
         <Box sx={{ p: 1, userSelect: 'none' }}>
@@ -45,22 +47,24 @@ const ModelsExplorer: React.FC = () => {
                     >
                         CONFIGURED MODELS
                     </Typography>
-                    <Tooltip title="Create New Model">
-                        <IconButton
-                            size="small"
-                            onClick={() => navigate('/models')}
-                            sx={{
-                                color: '#cccccc',
-                                opacity: 0.7,
-                                '&:hover': {
-                                    opacity: 1,
-                                    backgroundColor: '#37373d',
-                                },
-                            }}
-                        >
-                            <AddIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                    </Tooltip>
+                    <PermissionGuard permission={ACCESS.models.manage}>
+                        <Tooltip title="Create New Model">
+                            <IconButton
+                                size="small"
+                                onClick={() => navigate('/models')}
+                                sx={{
+                                    color: '#cccccc',
+                                    opacity: 0.7,
+                                    '&:hover': {
+                                        opacity: 1,
+                                        backgroundColor: '#37373d',
+                                    },
+                                }}
+                            >
+                                <AddIcon sx={{ fontSize: 14 }} />
+                            </IconButton>
+                        </Tooltip>
+                    </PermissionGuard>
                 </Box>
             </ListItem>
 

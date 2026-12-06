@@ -64,12 +64,12 @@ cyclonedx-bom = { purpose = "CycloneDX SBOM generation", risk = "low", reviewed 
 "@types/node" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
 "@types/react" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
 "@types/react-dom" = { purpose = "Type definitions", risk = "low", reviewed = "2026-12-06" }
+"@tanstack/react-query" = { purpose = "Server state caching", risk = "medium", reviewed = "2026-12-06", notes = "v5; replaced end-of-life react-query v3 and its 4 moderate advisories" }
 allotment = { purpose = "Resizable split panes", risk = "low", reviewed = "2026-12-06" }
 axios = { purpose = "HTTP client to the backend API (sends auth tokens)", risk = "high", reviewed = "2026-12-06" }
 jwt-decode = { purpose = "Reads JWT claims client-side (no verification)", risk = "medium", reviewed = "2026-12-06" }
 react = { purpose = "UI framework", risk = "medium", reviewed = "2026-12-06" }
 react-dom = { purpose = "UI framework DOM renderer", risk = "medium", reviewed = "2026-12-06" }
-react-query = { purpose = "Server state caching", risk = "medium", reviewed = "2026-12-06", notes = "v3 is end of life; 4 moderate advisories in its node-only broadcast-channel > rimraf > glob chain, not in the browser bundle. Fix: migrate to @tanstack/react-query v5" }
 react-router-dom = { purpose = "Client-side routing", risk = "high", reviewed = "2026-12-06" }
 react-markdown = { purpose = "Renders LLM output as Markdown", risk = "high", reviewed = "2026-12-06" }
 reactflow = { purpose = "Chain graph editor", risk = "low", reviewed = "2026-12-06" }

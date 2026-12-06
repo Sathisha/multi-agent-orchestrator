@@ -18,6 +18,8 @@ import ChatWorkspace from './workspaces/ChatWorkspace'
 import RAGWorkspace from './workspaces/RAGWorkspace'
 import LoginPage from './components/auth/LoginPage'
 import ProtectedRoute from './routes/ProtectedRoute'
+import RequirePermission from './routes/RequirePermission'
+import { ACCESS } from './auth/permissions'
 
 function App() {
   return (
@@ -29,22 +31,43 @@ function App() {
       <Route element={<ProtectedRoute />}>
         <Route element={<VSCodeLayout />}>
           <Route path="/" element={<Navigate to="/agents" replace />} />
-          <Route path="/agents" element={<AgentWorkspace />} />
-          <Route path="/agents/:agentId" element={<AgentDetailWorkspace />} />
+          <Route element={<RequirePermission permission={ACCESS.agents.view} />}>
+            <Route path="/agents" element={<AgentWorkspace />} />
+            <Route path="/agents/:agentId" element={<AgentDetailWorkspace />} />
+          </Route>
           {/* <Route path="/workflows" element={<WorkflowWorkspace />} />
           <Route path="/workflows/:workflowId" element={<WorkflowDetailWorkspace />} /> */}
-          <Route path="/chains" element={<ChainWorkspace />} />
-          <Route path="/chains/:chainId" element={<ChainDetailWorkspace />} />
-          <Route path="/tools" element={<ToolsWorkspace />} />
-          <Route path="/tools/:toolId" element={<ToolDetailWorkspace />} />
-          <Route path="/monitoring" element={<MonitoringWorkspace />} />
-          <Route path="/models" element={<LLMModelsWorkspace />} />
-          <Route path="/vision-test" element={<VisionTestWorkspace />} />
-          <Route path="/mcp" element={<MCPServerListWorkspace />} />
-          <Route path="/mcp/:serverId" element={<MCPServerDetailWorkspace />} />
-          <Route path="/chat" element={<ChatWorkspace />} />
-          <Route path="/knowledge" element={<RAGWorkspace />} />
-          <Route path="/users" element={<UserManagementWorkspace />} />
+          <Route element={<RequirePermission permission={ACCESS.workflows.view} />}>
+            <Route path="/chains" element={<ChainWorkspace />} />
+            <Route path="/chains/:chainId" element={<ChainDetailWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.tools.view} />}>
+            <Route path="/tools" element={<ToolsWorkspace />} />
+            <Route path="/tools/:toolId" element={<ToolDetailWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.monitoring.view} />}>
+            <Route path="/monitoring" element={<MonitoringWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.models.view} />}>
+            <Route path="/models" element={<LLMModelsWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.visionTest.view} />}>
+            <Route path="/vision-test" element={<VisionTestWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.mcp.view} />}>
+            <Route path="/mcp" element={<MCPServerListWorkspace />} />
+            <Route path="/mcp/:serverId" element={<MCPServerDetailWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.chat.view} />}>
+            <Route path="/chat" element={<ChatWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.knowledge.view} />}>
+            <Route path="/knowledge" element={<RAGWorkspace />} />
+          </Route>
+          {/* User and role management checks for a system admin on the server. */}
+          <Route element={<RequirePermission requireSuperAdmin />}>
+            <Route path="/users" element={<UserManagementWorkspace />} />
+          </Route>
         </Route>
       </Route>
 

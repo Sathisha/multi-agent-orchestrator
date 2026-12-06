@@ -1,6 +1,7 @@
 import React, { createContext, useState, useEffect, useContext, useRef, useCallback } from 'react'
 import { jwtDecode } from 'jwt-decode'
-import { User, LoginRequest, RegisterRequest, login as apiLogin, register as apiRegister, getCurrentUser, logout as apiLogout, refreshAccessToken } from '../api/auth'
+import { User, LoginRequest, RegisterRequest, login as apiLogin, register as apiRegister, getCurrentUser, getMyPermissions, logout as apiLogout, refreshAccessToken } from '../api/auth'
+import { allows, UserAccess } from '../auth/permissions'
 
 interface Role {
     id: string
@@ -22,6 +23,8 @@ interface AuthContextType {
     isAuthenticated: boolean
     isLoading: boolean
     jwtPayload: JWTPayload | null
+    /** Roles and permissions from GET /auth/me/permissions (falls back to the token's claims). */
+    access: UserAccess | null
     login: (data: LoginRequest) => Promise<void>
     register: (data: RegisterRequest) => Promise<void>
     logout: () => Promise<void>
@@ -29,6 +32,8 @@ interface AuthContextType {
     hasPermission: (permission: string) => boolean
     hasRole: (roleName: string) => boolean
     isSuperAdmin: () => boolean
+    /** Re-read roles and permissions, e.g. after an admin changes them. */
+    reloadAccess: () => Promise<void>
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
@@ -36,8 +41,25 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined)
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
     const [user, setUser] = useState<User | null>(null)
     const [jwtPayload, setJwtPayload] = useState<JWTPayload | null>(null)
+    const [serverAccess, setServerAccess] = useState<UserAccess | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const refreshTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+
+    // Roles and permissions as the backend checks them. The token's claims
+    // are a snapshot from login, so the server's answer wins when we have it.
+    const reloadAccess = useCallback(async () => {
+        try {
+            const result = await getMyPermissions()
+            setServerAccess({
+                isSystemAdmin: result.is_system_admin,
+                roles: result.roles,
+                permissions: result.permissions,
+            })
+        } catch (error) {
+            console.error('[AuthContext] Failed to load permissions', error)
+            setServerAccess(null)
+        }
+    }, [])
 
     // Token refresh function
     const refreshToken = useCallback(async () => {
@@ -58,6 +80,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             const decoded = jwtDecode<JWTPayload>(response.access_token)
             setJwtPayload(decoded)
+            await reloadAccess()
 
             console.log('[AuthContext] Token refreshed successfully')
             scheduleTokenRefresh(decoded.exp)
@@ -68,8 +91,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             localStorage.removeItem('refreshToken')
             setUser(null)
             setJwtPayload(null)
+            setServerAccess(null)
         }
-    }, [])
+    }, [reloadAccess])
 
     // Schedule automatic token refresh before expiration
     const scheduleTokenRefresh = useCallback((expirationTime: number) => {
@@ -111,6 +135,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                         // Fetch full user details
                         const userData = await getCurrentUser()
                         console.log('[AuthContext] User loaded:', userData.email)
+                        await reloadAccess()
                         setUser(userData)
 
                         // Schedule automatic refresh
@@ -136,7 +161,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
                 clearTimeout(refreshTimeoutRef.current)
             }
         }
-    }, [refreshToken, scheduleTokenRefresh])
+    }, [refreshToken, scheduleTokenRefresh, reloadAccess])
 
     const login = async (data: LoginRequest) => {
         setIsLoading(true)
@@ -151,6 +176,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
             // Fetch user details immediately after login
             const userData = await getCurrentUser()
+            await reloadAccess()
             setUser(userData)
 
             // Schedule automatic token refresh
@@ -192,24 +218,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             localStorage.removeItem('refreshToken')
             setUser(null)
             setJwtPayload(null)
+            setServerAccess(null)
         }
     }
 
-    const hasPermission = (permission: string): boolean => {
-        if (!jwtPayload) return false
-        if (jwtPayload.is_superuser) return true
-        return jwtPayload.permissions.includes(permission)
-    }
+    const access: UserAccess | null = serverAccess ?? (jwtPayload ? {
+        isSystemAdmin: jwtPayload.is_superuser || jwtPayload.roles.some(r => r.name === 'super_admin'),
+        roles: jwtPayload.roles.map(r => r.name),
+        permissions: jwtPayload.permissions,
+    } : null)
 
-    const hasRole = (roleName: string): boolean => {
-        if (!jwtPayload) return false
-        return jwtPayload.roles.some(r => r.name === roleName)
-    }
+    const hasPermission = (permission: string): boolean => allows(access, permission)
 
-    const isSuperAdmin = (): boolean => {
-        if (!jwtPayload) return false
-        return jwtPayload.is_superuser || hasRole('super_admin')
-    }
+    const hasRole = (roleName: string): boolean => !!access?.roles.includes(roleName)
+
+    const isSuperAdmin = (): boolean => !!access?.isSystemAdmin
 
     return (
         <AuthContext.Provider value={{
@@ -217,13 +240,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             isAuthenticated: !!user,
             isLoading,
             jwtPayload,
+            access,
             login,
             register,
             logout,
             refreshToken,
             hasPermission,
             hasRole,
-            isSuperAdmin
+            isSuperAdmin,
+            reloadAccess
         }}>
             {children}
         </AuthContext.Provider>

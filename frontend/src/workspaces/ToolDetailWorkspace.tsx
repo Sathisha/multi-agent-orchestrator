@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
     Box,
@@ -24,9 +24,11 @@ import {
     Save as SaveIcon,
     Cancel as CancelIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTool, executeTool, updateTool, Tool, CreateToolRequest } from '../api/tools'
 import ToolAccessSettings, { AccessDraft, accessRequest, draftFromTool } from '../components/tools/ToolAccessSettings'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -59,28 +61,28 @@ const ToolDetailWorkspace: React.FC = () => {
     const [testError, setTestError] = useState<string | null>(null)
     const [isExecuting, setIsExecuting] = useState(false)
 
-    const { data: tool, isLoading } = useQuery(
-        ['tool', toolId],
-        () => getTool(toolId!),
-        {
-            enabled: !!toolId,
-            onSuccess: (data) => {
-                setEditedTool(data)
-                setAccessDraft(draftFromTool(data))
-            }
-        }
-    )
+    const { data: tool, isLoading } = useQuery({
+        queryKey: ['tool', toolId],
+        queryFn: () => getTool(toolId!),
+        enabled: !!toolId,
+    })
 
-    const updateMutation = useMutation(
-        (data: { id: string; tool_request: Partial<CreateToolRequest> }) =>
-            updateTool(data.id, data.tool_request),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['tool', toolId])
-                setIsEditing(false)
-            }
+    // Sync local state when the query data changes (v5 removed query onSuccess)
+    useEffect(() => {
+        if (tool) {
+            setEditedTool(tool)
+            setAccessDraft(draftFromTool(tool))
         }
-    )
+    }, [tool])
+
+    const updateMutation = useMutation({
+        mutationFn: (data: { id: string; tool_request: Partial<CreateToolRequest> }) =>
+            updateTool(data.id, data.tool_request),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['tool', toolId] })
+            setIsEditing(false)
+        },
+    })
 
     const handleExecuteTest = async () => {
         if (!tool) return
@@ -214,7 +216,7 @@ const ToolDetailWorkspace: React.FC = () => {
                                     variant="contained"
                                     startIcon={<SaveIcon />}
                                     onClick={handleSave}
-                                    disabled={updateMutation.isLoading || accessRequest(accessDraft).problems.length > 0}
+                                    disabled={updateMutation.isPending || accessRequest(accessDraft).problems.length > 0}
                                     sx={{
                                         backgroundColor: '#007acc',
                                         '&:hover': {
@@ -226,17 +228,19 @@ const ToolDetailWorkspace: React.FC = () => {
                                 </Button>
                             </>
                         ) : (
-                            <Button
-                                variant="outlined"
-                                startIcon={<EditIcon />}
-                                onClick={() => setIsEditing(true)}
-                                sx={{
-                                    borderColor: '#007acc',
-                                    color: '#007acc',
-                                }}
-                            >
-                                Edit Tool
-                            </Button>
+                            <PermissionGuard permission={ACCESS.tools.manage}>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<EditIcon />}
+                                    onClick={() => setIsEditing(true)}
+                                    sx={{
+                                        borderColor: '#007acc',
+                                        color: '#007acc',
+                                    }}
+                                >
+                                    Edit Tool
+                                </Button>
+                            </PermissionGuard>
                         )}
                     </Box>
                 </Box>
@@ -524,20 +528,22 @@ const ToolDetailWorkspace: React.FC = () => {
                                 placeholder='{"user_id": "123", "session_id": "abc"}'
                             />
 
-                            <Button
-                                variant="contained"
-                                startIcon={isExecuting ? <CircularProgress size={20} /> : <PlayArrowIcon />}
-                                onClick={handleExecuteTest}
-                                disabled={isExecuting}
-                                sx={{
-                                    backgroundColor: '#007acc',
-                                    '&:hover': {
-                                        backgroundColor: '#005a9e',
-                                    },
-                                }}
-                            >
-                                {isExecuting ? 'Executing...' : 'Execute Test'}
-                            </Button>
+                            <PermissionGuard permission={ACCESS.tools.execute}>
+                                <Button
+                                    variant="contained"
+                                    startIcon={isExecuting ? <CircularProgress size={20} /> : <PlayArrowIcon />}
+                                    onClick={handleExecuteTest}
+                                    disabled={isExecuting}
+                                    sx={{
+                                        backgroundColor: '#007acc',
+                                        '&:hover': {
+                                            backgroundColor: '#005a9e',
+                                        },
+                                    }}
+                                >
+                                    {isExecuting ? 'Executing...' : 'Execute Test'}
+                                </Button>
+                            </PermissionGuard>
                         </CardContent>
                     </Card>
 

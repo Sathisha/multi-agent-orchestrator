@@ -23,15 +23,17 @@ import {
     Language as WebIcon,
     MenuBook,
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getRAGSources } from '../../api/rag'
 import { useNavigate } from 'react-router-dom'
+import PermissionGuard from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 const RAGExplorer: React.FC = () => {
     const navigate = useNavigate()
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['sources']))
 
-    const { data: sources, isLoading } = useQuery('rag-sources', getRAGSources)
+    const { data: sources, isLoading } = useQuery({ queryKey: ['rag-sources'], queryFn: getRAGSources })
 
     const toggleFolder = (folderId: string) => {
         const newExpanded = new Set(expandedFolders)
@@ -90,22 +92,24 @@ const RAGExplorer: React.FC = () => {
                             fontWeight: 600
                         }}
                     />
-                    <Tooltip title="Add New Source">
-                        <IconButton
-                            size="small"
-                            onClick={(e) => { e.stopPropagation(); navigate('/knowledge') }}
-                            sx={{
-                                color: '#cccccc',
-                                opacity: 0.7,
-                                '&:hover': {
-                                    opacity: 1,
-                                    backgroundColor: '#37373d',
-                                },
-                            }}
-                        >
-                            <AddIcon sx={{ fontSize: 14 }} />
-                        </IconButton>
-                    </Tooltip>
+                    <PermissionGuard permission={ACCESS.knowledge.manage}>
+                        <Tooltip title="Add New Source">
+                            <IconButton
+                                size="small"
+                                onClick={(e) => { e.stopPropagation(); navigate('/knowledge') }}
+                                sx={{
+                                    color: '#cccccc',
+                                    opacity: 0.7,
+                                    '&:hover': {
+                                        opacity: 1,
+                                        backgroundColor: '#37373d',
+                                    },
+                                }}
+                            >
+                                <AddIcon sx={{ fontSize: 14 }} />
+                            </IconButton>
+                        </Tooltip>
+                    </PermissionGuard>
                 </ListItemButton>
             </ListItem>
 

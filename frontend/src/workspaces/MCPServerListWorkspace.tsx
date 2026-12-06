@@ -30,6 +30,8 @@ import { useMCP } from '../contexts/MCPContext';
 import { MCPServer, mcpApi, MCPProtocol } from '../api/mcp';
 import { mcpBridgeApi, BridgeServer } from '../api/mcpBridge';
 import { useNavigate } from 'react-router-dom';
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 const MCPServerList: React.FC = () => {
     const { servers, isLoading, error, refreshServers, connectServer, deleteServer } = useMCP();
@@ -164,13 +166,15 @@ const MCPServerList: React.FC = () => {
                     >
                         Refresh
                     </Button>
-                    <Button
-                        variant="contained"
-                        startIcon={<Add />}
-                        onClick={() => setOpenAdd(true)}
-                    >
-                        Add Server
-                    </Button>
+                    <PermissionGuard permission={ACCESS.mcp.manage}>
+                        <Button
+                            variant="contained"
+                            startIcon={<Add />}
+                            onClick={() => setOpenAdd(true)}
+                        >
+                            Add Server
+                        </Button>
+                    </PermissionGuard>
                 </Box>
             </Box>
 
@@ -216,22 +220,24 @@ const MCPServerList: React.FC = () => {
                                     Manage
                                 </Button>
                                 <Box>
-                                    <IconButton
-                                        size="small"
-                                        color="primary"
-                                        title="Re-Introspect"
-                                        onClick={() => connectServer(server.id)}
-                                    >
-                                        <Refresh />
-                                    </IconButton>
-                                    <IconButton
-                                        size="small"
-                                        color="error"
-                                        title="Delete"
-                                        onClick={() => { if (window.confirm('Delete this server?')) deleteServer(server.id) }}
-                                    >
-                                        <Delete />
-                                    </IconButton>
+                                    <PermissionGuard permission={ACCESS.mcp.manage}>
+                                        <IconButton
+                                            size="small"
+                                            color="primary"
+                                            title="Re-Introspect"
+                                            onClick={() => connectServer(server.id)}
+                                        >
+                                            <Refresh />
+                                        </IconButton>
+                                        <IconButton
+                                            size="small"
+                                            color="error"
+                                            title="Delete"
+                                            onClick={() => { if (window.confirm('Delete this server?')) deleteServer(server.id) }}
+                                        >
+                                            <Delete />
+                                        </IconButton>
+                                    </PermissionGuard>
                                 </Box>
                             </CardActions>
                         </Card>

@@ -25,12 +25,14 @@ import {
   Error as ErrorIcon,
   Schedule as ScheduleIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getAgents, createAgent, deleteAgent, updateAgent, CreateAgentRequest, UpdateAgentRequest, Agent, getAgentTemplates, AgentTemplate } from '../api/agents'
 import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
 import { useNavigate } from 'react-router-dom'
 import { assignSourceToAgent } from '../api/rag'
 import AgentCreationWizard from '../components/wizards/AgentCreationWizard'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 const AgentWorkspace: React.FC = () => {
   const navigate = useNavigate()
@@ -50,14 +52,15 @@ const AgentWorkspace: React.FC = () => {
   const [ollamaDiscoveryLoading, setOllamaDiscoveryLoading] = useState(false)
   const [discoveredOllamaModels, setDiscoveredOllamaModels] = useState<OllamaModel[]>([])
 
-  const { data: agents, isLoading, refetch } = useQuery('agents', getAgents)
-  const { data: agentTemplates, isLoading: templatesLoading } = useQuery('agentTemplates', getAgentTemplates)
-  const { data: configuredLLMModels, isLoading: llmModelsLoading } = useQuery('llmModels', getModels)
+  const { data: agents, isLoading, refetch } = useQuery({ queryKey: ['agents'], queryFn: getAgents })
+  const { data: agentTemplates, isLoading: templatesLoading } = useQuery({ queryKey: ['agentTemplates'], queryFn: getAgentTemplates })
+  const { data: configuredLLMModels, isLoading: llmModelsLoading } = useQuery({ queryKey: ['llmModels'], queryFn: getModels })
 
 
-  const createMutation = useMutation(createAgent, {
+  const createMutation = useMutation({
+    mutationFn: createAgent,
     onSuccess: () => {
-      queryClient.invalidateQueries('agents')
+      queryClient.invalidateQueries({ queryKey: ['agents'] })
       setWizardOpen(false)
       setTemplateDialogOpen(false)
     },
@@ -103,20 +106,19 @@ const AgentWorkspace: React.FC = () => {
 
 
 
-  const deleteMutation = useMutation(deleteAgent, {
+  const deleteMutation = useMutation({
+    mutationFn: deleteAgent,
     onSuccess: () => {
-      queryClient.invalidateQueries('agents')
-    }
+      queryClient.invalidateQueries({ queryKey: ['agents'] })
+    },
   })
 
-  const updateMutation = useMutation(
-    ({ id, data }: { id: string; data: Partial<UpdateAgentRequest> }) => updateAgent(id, data),
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries('agents')
-      }
-    }
-  )
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<UpdateAgentRequest> }) => updateAgent(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['agents'] })
+    },
+  })
 
   // Filter and search logic
   const filteredAgents = useMemo(() => {
@@ -248,34 +250,36 @@ const AgentWorkspace: React.FC = () => {
                 <RefreshIcon />
               </IconButton>
             </Tooltip>
-            <Button
-              variant="outlined"
-              startIcon={<AgentIcon />}
-              onClick={() => setTemplateDialogOpen(true)}
-              sx={{
-                borderColor: '#569cd6',
-                color: '#569cd6',
-                '&:hover': {
-                  borderColor: '#4a8cc7',
-                  backgroundColor: 'rgba(86, 156, 214, 0.1)',
-                },
-              }}
-            >
-              Templates
-            </Button>
-            <Button
-              variant="contained"
-              startIcon={<AddIcon />}
-              onClick={() => setWizardOpen(true)}
-              sx={{
-                backgroundColor: '#007acc',
-                '&:hover': {
-                  backgroundColor: '#005a9e',
-                },
-              }}
-            >
-              Create Agent
-            </Button>
+            <PermissionGuard permission={ACCESS.agents.create}>
+              <Button
+                variant="outlined"
+                startIcon={<AgentIcon />}
+                onClick={() => setTemplateDialogOpen(true)}
+                sx={{
+                  borderColor: '#569cd6',
+                  color: '#569cd6',
+                  '&:hover': {
+                    borderColor: '#4a8cc7',
+                    backgroundColor: 'rgba(86, 156, 214, 0.1)',
+                  },
+                }}
+              >
+                Templates
+              </Button>
+              <Button
+                variant="contained"
+                startIcon={<AddIcon />}
+                onClick={() => setWizardOpen(true)}
+                sx={{
+                  backgroundColor: '#007acc',
+                  '&:hover': {
+                    backgroundColor: '#005a9e',
+                  },
+                }}
+              >
+                Create Agent
+              </Button>
+            </PermissionGuard>
           </Box>
         </Box>
 
@@ -483,15 +487,17 @@ const AgentWorkspace: React.FC = () => {
                         }}
                       />
                       <Box sx={{ display: 'flex', gap: 0.5 }}>
-                        <Tooltip title={agent.status === 'active' ? 'Stop' : 'Start'}>
-                          <IconButton
-                            size="small"
-                            onClick={(e) => handleToggleStatus(agent, e)}
-                            sx={{ color: agent.status === 'active' ? '#4ec9b0' : '#969696' }}
-                          >
-                            {agent.status === 'active' ? <StopIcon fontSize="small" /> : <PlayIcon fontSize="small" />}
-                          </IconButton>
-                        </Tooltip>
+                        <PermissionGuard permission={ACCESS.agents.manage}>
+                          <Tooltip title={agent.status === 'active' ? 'Stop' : 'Start'}>
+                            <IconButton
+                              size="small"
+                              onClick={(e) => handleToggleStatus(agent, e)}
+                              sx={{ color: agent.status === 'active' ? '#4ec9b0' : '#969696' }}
+                            >
+                              {agent.status === 'active' ? <StopIcon fontSize="small" /> : <PlayIcon fontSize="small" />}
+                            </IconButton>
+                          </Tooltip>
+                        </PermissionGuard>
                         <Tooltip title="Edit">
                           <IconButton
                             size="small"
@@ -521,14 +527,16 @@ const AgentWorkspace: React.FC = () => {
                     {searchQuery ? 'Try adjusting your search or filters' : 'Create your first agent to get started'}
                   </Typography>
                   {!searchQuery && (
-                    <Button
-                      variant="contained"
-                      startIcon={<AddIcon />}
-                      onClick={() => setWizardOpen(true)}
-                      sx={{ backgroundColor: '#007acc' }}
-                    >
-                      Create Agent
-                    </Button>
+                    <PermissionGuard permission={ACCESS.agents.create}>
+                      <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={() => setWizardOpen(true)}
+                        sx={{ backgroundColor: '#007acc' }}
+                      >
+                        Create Agent
+                      </Button>
+                    </PermissionGuard>
                   )}
                 </Paper>
               </Grid>
@@ -604,19 +612,23 @@ const AgentWorkspace: React.FC = () => {
           <EditIcon fontSize="small" sx={{ mr: 1 }} />
           Edit
         </MenuItem>
-        <MenuItem onClick={() => selectedAgent && handleDuplicate(selectedAgent)}>
-          <CopyIcon fontSize="small" sx={{ mr: 1 }} />
-          Duplicate
-        </MenuItem>
-        <MenuItem onClick={() => selectedAgent && handleToggleStatus(selectedAgent)}>
-          {selectedAgent?.status === 'active' ? <StopIcon fontSize="small" sx={{ mr: 1 }} /> : <PlayIcon fontSize="small" sx={{ mr: 1 }} />}
-          {selectedAgent?.status === 'active' ? 'Deactivate' : 'Activate'}
-        </MenuItem>
-        <Divider />
-        <MenuItem onClick={() => selectedAgent && handleDelete(selectedAgent.id)} sx={{ color: '#f48771' }}>
-          <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
-          Delete
-        </MenuItem>
+        <PermissionGuard permission={ACCESS.agents.create}>
+          <MenuItem onClick={() => selectedAgent && handleDuplicate(selectedAgent)}>
+            <CopyIcon fontSize="small" sx={{ mr: 1 }} />
+            Duplicate
+          </MenuItem>
+        </PermissionGuard>
+        <PermissionGuard permission={ACCESS.agents.manage}>
+          <MenuItem onClick={() => selectedAgent && handleToggleStatus(selectedAgent)}>
+            {selectedAgent?.status === 'active' ? <StopIcon fontSize="small" sx={{ mr: 1 }} /> : <PlayIcon fontSize="small" sx={{ mr: 1 }} />}
+            {selectedAgent?.status === 'active' ? 'Deactivate' : 'Activate'}
+          </MenuItem>
+          <Divider />
+          <MenuItem onClick={() => selectedAgent && handleDelete(selectedAgent.id)} sx={{ color: '#f48771' }}>
+            <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
+            Delete
+          </MenuItem>
+        </PermissionGuard>
       </Menu>
 
       {/* Agent Creation Wizard */}
@@ -624,7 +636,7 @@ const AgentWorkspace: React.FC = () => {
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
         onCreate={handleWizardCreate}
-        isLoading={createMutation.isLoading}
+        isLoading={createMutation.isPending}
       />
 
       {/* Template Dialog */}

@@ -13,6 +13,7 @@ from .base import (
     LLMAuthenticationError,
     LLMValidationError
 )
+from .tools import ToolCall, ToolDefinition
 from .ollama_provider import OllamaProvider
 from .openai_provider import OpenAIProvider
 from .anthropic_provider import AnthropicProvider
@@ -32,6 +33,8 @@ __all__ = [
     "LLMRateLimitError",
     "LLMAuthenticationError",
     "LLMValidationError",
+    "ToolCall",
+    "ToolDefinition",
     "OllamaProvider",
     "OpenAIProvider", 
     "AnthropicProvider",

@@ -10,20 +10,19 @@ interface PermissionGuardProps {
 }
 
 /**
- * PermissionGuard - Component that conditionally renders children based on user permissions
- * 
+ * PermissionGuard - renders children only when the current user may use them.
+ *
  * Usage:
- * <PermissionGuard permission="agent.create">
+ * <PermissionGuard permission={ACCESS.agents.create}>
  *   <Button>Create Agent</Button>
  * </PermissionGuard>
- * 
- * <PermissionGuard role="super_admin">
- *   <MenuItem>Admin Settings</MenuItem>
- * </PermissionGuard>
- * 
+ *
  * <PermissionGuard requireSuperAdmin fallback={<AccessDenied />}>
  *   <AdminPanel />
  * </PermissionGuard>
+ *
+ * System admins pass every check. The backend enforces the same rules; this
+ * only hides what the user would be refused.
  */
 export const PermissionGuard: React.FC<PermissionGuardProps> = ({
     permission,
@@ -34,27 +33,11 @@ export const PermissionGuard: React.FC<PermissionGuardProps> = ({
 }) => {
     const { hasPermission, hasRole, isSuperAdmin, isAuthenticated } = useAuth()
 
-    // If not authenticated, show fallback
-    if (!isAuthenticated) {
-        return <>{fallback}</>
-    }
+    if (!isAuthenticated) return <>{fallback}</>
+    if (requireSuperAdmin && !isSuperAdmin()) return <>{fallback}</>
+    if (permission && !hasPermission(permission)) return <>{fallback}</>
+    if (role && !hasRole(role) && !isSuperAdmin()) return <>{fallback}</>
 
-    // Check super admin requirement
-    if (requireSuperAdmin && !isSuperAdmin()) {
-        return <>{fallback}</>
-    }
-
-    // Check specific permission
-    if (permission && !hasPermission(permission)) {
-        return <>{fallback}</>
-    }
-
-    // Check specific role
-    if (role && !hasRole(role)) {
-        return <>{fallback}</>
-    }
-
-    // All checks passed, render children
     return <>{children}</>
 }
 

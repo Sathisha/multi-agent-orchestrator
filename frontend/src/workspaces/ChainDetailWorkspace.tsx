@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { Node, Edge } from 'reactflow'
 import {
     Box,
@@ -42,12 +42,17 @@ import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
 import { useNotification } from '../contexts/NotificationContext'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
 const ChainDetailWorkspace: React.FC = () => {
     const { chainId } = useParams<{ chainId: string }>()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
     const { showError, showSuccess } = useNotification()
+    const { hasPermission } = usePermissions()
+    const canManage = hasPermission(ACCESS.workflows.manage)
 
     const [editMode, setEditMode] = useState(false)
     const [editedName, setEditedName] = useState('')
@@ -76,131 +81,135 @@ const ChainDetailWorkspace: React.FC = () => {
     const [edges, setEdges] = useState<Edge[]>([])
 
     // Fetch chain
-    const { data: chain, isLoading, error } = useQuery<Chain>(
-        ['chain', chainId],
-        () => getChain(chainId!),
-        {
-            enabled: !!chainId,
-            onSuccess: (data) => {
-                setEditedName(data.name)
-                setEditedDescription(data.description || '')
+    const { data: chain, isLoading, error } = useQuery<Chain>({
+        queryKey: ['chain', chainId],
+        queryFn: () => getChain(chainId!),
+        enabled: !!chainId,
+    })
 
-                // Convert chain nodes to React Flow nodes
-                const flowNodes: Node[] = data.nodes.map((node) => ({
-                    id: node.node_id,
-                    type: 'agentNode',
-                    position: { x: node.position_x, y: node.position_y },
-                    data: {
-                        label: node.label,
-                        agentId: node.agent_id,
-                        nodeType: node.node_type,
-                    },
-                }))
-                setNodes(flowNodes)
+    // Sync local state when the query data changes (v5 removed query onSuccess)
+    useEffect(() => {
+        if (!chain) return
+        const data = chain
+        setEditedName(data.name)
+        setEditedDescription(data.description || '')
 
-                // Convert chain edges to React Flow edges
-                const flowEdges: Edge[] = data.edges.map((edge) => ({
-                    id: edge.edge_id,
-                    source: edge.source_node_id,
-                    target: edge.target_node_id,
-                    label: edge.label,
-                    animated: true,
-                    style: edge.condition && Object.keys(edge.condition || {}).length > 0
-                        ? { stroke: '#ff9800', strokeDasharray: '5,5', strokeWidth: 2 }
-                        : { stroke: '#007acc', strokeWidth: 2 },
-                }))
-                setEdges(flowEdges)
+        // Convert chain nodes to React Flow nodes
+        const flowNodes: Node[] = data.nodes.map((node) => ({
+            id: node.node_id,
+            type: 'agentNode',
+            position: { x: node.position_x, y: node.position_y },
+            data: {
+                label: node.label,
+                agentId: node.agent_id,
+                nodeType: node.node_type,
             },
-        }
-    )
+        }))
+        setNodes(flowNodes)
+
+        // Convert chain edges to React Flow edges
+        const flowEdges: Edge[] = data.edges.map((edge) => ({
+            id: edge.edge_id,
+            source: edge.source_node_id,
+            target: edge.target_node_id,
+            label: edge.label,
+            animated: true,
+            style: edge.condition && Object.keys(edge.condition || {}).length > 0
+                ? { stroke: '#ff9800', strokeDasharray: '5,5', strokeWidth: 2 }
+                : { stroke: '#007acc', strokeWidth: 2 },
+        }))
+        setEdges(flowEdges)
+    }, [chain])
 
     // Fetch agents for the add node dialog
-    const { data: agents = [] } = useQuery<Agent[]>('agents', getAgents)
+    const { data: agents = [] } = useQuery<Agent[]>({ queryKey: ['agents'], queryFn: getAgents })
 
     // Fetch executions
-    const { data: executions = [], refetch: refetchExecutions, isLoading: isLoadingExecutions } = useQuery<ChainExecutionListItem[]>(
-        ['chainExecutions', chainId],
-        () => getChainExecutions(chainId!),
-        { enabled: !!chainId }
-    )
+    const { data: executions = [], refetch: refetchExecutions, isLoading: isLoadingExecutions } = useQuery<ChainExecutionListItem[]>({
+        queryKey: ['chainExecutions', chainId],
+        queryFn: () => getChainExecutions(chainId!),
+        enabled: !!chainId,
+    })
 
     // Poll execution status if selected and running
-    const { data: executionStatus } = useQuery<ChainExecutionStatusResponse>(
-        ['executionStatus', selectedExecutionId],
-        () => getExecutionStatus(selectedExecutionId!),
-        {
-            enabled: !!selectedExecutionId,
-            refetchInterval: (data) => (data?.status === 'running' || data?.status === 'pending' ? 1000 : false),
-            onSuccess: (data) => {
-                // Update node statuses based on execution progress
-                if (nodes.length > 0) {
-                    setNodes(currentNodes => currentNodes.map(node => {
-                        let status: NodeRunStatus | undefined = undefined;
+    const { data: executionStatus } = useQuery<ChainExecutionStatusResponse>({
+        queryKey: ['executionStatus', selectedExecutionId],
+        queryFn: () => getExecutionStatus(selectedExecutionId!),
+        enabled: !!selectedExecutionId,
+        refetchInterval: (query) => {
+            const s = query.state.data?.status
+            return s === 'running' || s === 'pending' ? 1000 : false
+        },
+    })
 
-                        if (data.node_states && data.node_states[node.id]) {
-                            const backendStatus = data.node_states[node.id].toLowerCase();
-                            if (['pending', 'running', 'completed', 'failed', 'blocked', 'skipped'].includes(backendStatus)) {
-                                status = backendStatus as NodeRunStatus;
-                            }
-                        }
+    // Sync node statuses when the execution status changes (v5 removed query onSuccess).
+    // nodes.length is a dependency so statuses apply once the chain graph has loaded.
+    useEffect(() => {
+        if (!executionStatus) return
+        const data = executionStatus
+        // Update node statuses based on execution progress
+        if (nodes.length > 0) {
+            setNodes(currentNodes => currentNodes.map(node => {
+                let status: NodeRunStatus | undefined = undefined;
 
-                        if (!status) {
-                            if (data.completed_nodes?.includes(node.id)) {
-                                status = 'completed'
-                            } else if (data.current_node_id === node.id) {
-                                // A finished run that stopped here failed or was blocked at this node
-                                status = data.status === 'failed' ? 'failed'
-                                    : data.status === 'blocked' ? 'blocked'
-                                        : 'running'
-                            }
-                        }
-
-                        const errorMessage = status === 'failed' || status === 'blocked'
-                            ? data.error_message || undefined
-                            : undefined
-
-                        if (status && (status !== node.data.status || errorMessage !== node.data.errorMessage)) {
-                            return {
-                                ...node,
-                                data: {
-                                    ...node.data,
-                                    status,
-                                    errorMessage
-                                }
-                            }
-                        }
-                        return node
-                    }))
+                if (data.node_states && data.node_states[node.id]) {
+                    const backendStatus = data.node_states[node.id].toLowerCase();
+                    if (['pending', 'running', 'completed', 'failed', 'blocked', 'skipped'].includes(backendStatus)) {
+                        status = backendStatus as NodeRunStatus;
+                    }
                 }
-            }
+
+                if (!status) {
+                    if (data.completed_nodes?.includes(node.id)) {
+                        status = 'completed'
+                    } else if (data.current_node_id === node.id) {
+                        // A finished run that stopped here failed or was blocked at this node
+                        status = data.status === 'failed' ? 'failed'
+                            : data.status === 'blocked' ? 'blocked'
+                                : 'running'
+                    }
+                }
+
+                const errorMessage = status === 'failed' || status === 'blocked'
+                    ? data.error_message || undefined
+                    : undefined
+
+                if (status && (status !== node.data.status || errorMessage !== node.data.errorMessage)) {
+                    return {
+                        ...node,
+                        data: {
+                            ...node.data,
+                            status,
+                            errorMessage
+                        }
+                    }
+                }
+                return node
+            }))
         }
-    )
+    }, [executionStatus, nodes.length])
 
     // Update chain mutation
-    const updateMutation = useMutation(
-        () => updateChain(chainId!, {
+    const updateMutation = useMutation({
+        mutationFn: () => updateChain(chainId!, {
             name: editedName,
             description: editedDescription,
         }),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['chain', chainId])
-                setEditMode(false)
-            },
-        }
-    )
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['chain', chainId] })
+            setEditMode(false)
+        },
+    })
 
     // Save chain structure mutation
-    const saveChainMutation = useMutation(
-        (data: { nodes: ChainNodeRequest[]; edges: ChainEdgeRequest[] }) =>
+    const saveChainMutation = useMutation({
+        mutationFn: (data: { nodes: ChainNodeRequest[]; edges: ChainEdgeRequest[] }) =>
             updateChain(chainId!, data),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['chain', chainId])
-                alert('Chain saved successfully!')
-            },
-        }
-    )
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['chain', chainId] })
+            alert('Chain saved successfully!')
+        },
+    })
 
 
 
@@ -373,29 +382,33 @@ const ChainDetailWorkspace: React.FC = () => {
                                 size="small"
                                 startIcon={<SaveIcon />}
                                 onClick={() => updateMutation.mutate()}
-                                disabled={updateMutation.isLoading}
+                                disabled={updateMutation.isPending}
                             >
                                 Save
                             </Button>
                         </>
                     ) : (
                         <>
-                            <Button variant="outlined" size="small" onClick={() => setEditMode(true)}>
-                                Edit Info
-                            </Button>
+                            <PermissionGuard permission={ACCESS.workflows.manage}>
+                                <Button variant="outlined" size="small" onClick={() => setEditMode(true)}>
+                                    Edit Info
+                                </Button>
+                            </PermissionGuard>
                             <Button variant="outlined" size="small" onClick={handleValidate}>
                                 Validate
                             </Button>
 
-                            <Button
-                                variant="contained"
-                                color="secondary"
-                                size="small"
-                                startIcon={<PlayArrowIcon />}
-                                onClick={() => setIsTestModalOpen(true)}
-                            >
-                                Test Workflow
-                            </Button>
+                            <PermissionGuard permission={ACCESS.workflows.execute}>
+                                <Button
+                                    variant="contained"
+                                    color="secondary"
+                                    size="small"
+                                    startIcon={<PlayArrowIcon />}
+                                    onClick={() => setIsTestModalOpen(true)}
+                                >
+                                    Test Workflow
+                                </Button>
+                            </PermissionGuard>
                             <Button
                                 variant="outlined"
                                 size="small"
@@ -434,8 +447,8 @@ const ChainDetailWorkspace: React.FC = () => {
                         edges={edges}
                         onNodesChange={setNodes}
                         onEdgesChange={setEdges}
-                        onSave={handleSaveCanvas}
-                        onAddNode={() => setAddNodeDialogOpen(true)}
+                        onSave={canManage ? handleSaveCanvas : undefined}
+                        onAddNode={canManage ? () => setAddNodeDialogOpen(true) : undefined}
                         onEdgeClick={handleEdgeClick}
                         onNodeClick={handleNodeClick}
                     />

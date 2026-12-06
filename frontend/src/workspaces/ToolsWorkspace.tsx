@@ -8,9 +8,11 @@ import {
   Edit as EditIcon,
   PlayArrow as PlayArrowIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTools, createTool, deleteTool, updateTool, getToolTemplates, executeTool, Tool, CreateToolRequest } from '../api/tools'
 import { useNavigate } from 'react-router-dom'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 const ToolsWorkspace: React.FC = () => {
   const navigate = useNavigate()
@@ -28,12 +30,13 @@ const ToolsWorkspace: React.FC = () => {
   const [newToolEntryPoint, setNewToolEntryPoint] = useState('execute')
   const [newToolTimeout, setNewToolTimeout] = useState(60)
 
-  const { data: tools, isLoading } = useQuery('tools', getTools)
-  const { data: templates } = useQuery('tool-templates', getToolTemplates)
+  const { data: tools, isLoading } = useQuery({ queryKey: ['tools'], queryFn: getTools })
+  const { data: templates } = useQuery({ queryKey: ['tool-templates'], queryFn: getToolTemplates })
 
-  const createMutation = useMutation(createTool, {
+  const createMutation = useMutation({
+    mutationFn: createTool,
     onSuccess: () => {
-      queryClient.invalidateQueries('tools')
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
       setCreateDialogOpen(false)
       setNewToolName('')
       setNewToolDesc('')
@@ -45,21 +48,20 @@ const ToolsWorkspace: React.FC = () => {
     },
   })
 
-  const deleteMutation = useMutation(deleteTool, {
+  const deleteMutation = useMutation({
+    mutationFn: deleteTool,
     onSuccess: () => {
-      queryClient.invalidateQueries('tools')
-    }
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
+    },
   })
 
-  const updateMutation = useMutation(
-    (data: { id: string; tool_request: Partial<CreateToolRequest> }) => updateTool(data.id, data.tool_request),
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries('tools')
-        setEditDialogOpen(false)
-      }
-    }
-  )
+  const updateMutation = useMutation({
+    mutationFn: (data: { id: string; tool_request: Partial<CreateToolRequest> }) => updateTool(data.id, data.tool_request),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
+      setEditDialogOpen(false)
+    },
+  })
 
   const handleCreate = () => {
     // Use first template as default or empty values
@@ -104,19 +106,21 @@ const ToolsWorkspace: React.FC = () => {
             Create custom tools and integrate MCP servers to extend agent capabilities
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => setCreateDialogOpen(true)}
-          sx={{
-            backgroundColor: '#007acc',
-            '&:hover': {
-              backgroundColor: '#005a9e',
-            },
-          }}
-        >
-          Create Tool
-        </Button>
+        <PermissionGuard permission={ACCESS.tools.manage}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setCreateDialogOpen(true)}
+            sx={{
+              backgroundColor: '#007acc',
+              '&:hover': {
+                backgroundColor: '#005a9e',
+              },
+            }}
+          >
+            Create Tool
+          </Button>
+        </PermissionGuard>
       </Box>
 
       {/* Tool Development Section */}
@@ -148,20 +152,22 @@ const ToolsWorkspace: React.FC = () => {
                 <Typography variant="body2" sx={{ color: '#969696', mb: 2 }}>
                   Write custom Python functions with built-in templates and testing
                 </Typography>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  sx={{
-                    borderColor: '#007acc',
-                    color: '#007acc',
-                    '&:hover': {
-                      borderColor: '#005a9e',
-                      backgroundColor: 'rgba(0, 122, 204, 0.1)',
-                    },
-                  }}
-                >
-                  Open Editor
-                </Button>
+                <PermissionGuard permission={ACCESS.tools.manage}>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    sx={{
+                      borderColor: '#007acc',
+                      color: '#007acc',
+                      '&:hover': {
+                        borderColor: '#005a9e',
+                        backgroundColor: 'rgba(0, 122, 204, 0.1)',
+                      },
+                    }}
+                  >
+                    Open Editor
+                  </Button>
+                </PermissionGuard>
               </CardContent>
             </Card>
           </Grid>
@@ -245,15 +251,21 @@ const ToolsWorkspace: React.FC = () => {
                             mr: 1
                           }}
                         />
-                        <IconButton size="small" onClick={(e) => openEditDialog(tool)}>
-                            <EditIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" onClick={(e) => openTestDialog(tool)}>
-                            <PlayArrowIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" onClick={(e) => handleDelete(tool.id, e)}>
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
+                        <PermissionGuard permission={ACCESS.tools.manage}>
+                          <IconButton size="small" onClick={(e) => openEditDialog(tool)}>
+                              <EditIcon fontSize="small" />
+                          </IconButton>
+                        </PermissionGuard>
+                        <PermissionGuard permission={ACCESS.tools.execute}>
+                          <IconButton size="small" onClick={(e) => openTestDialog(tool)}>
+                              <PlayArrowIcon fontSize="small" />
+                          </IconButton>
+                        </PermissionGuard>
+                        <PermissionGuard permission={ACCESS.tools.manage}>
+                          <IconButton size="small" onClick={(e) => handleDelete(tool.id, e)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </PermissionGuard>
                       </Box>
                     </Box>
 
@@ -360,7 +372,7 @@ const ToolsWorkspace: React.FC = () => {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleCreate} disabled={!newToolName || createMutation.isLoading}>Create</Button>
+          <Button onClick={handleCreate} disabled={!newToolName || createMutation.isPending}>Create</Button>
         </DialogActions>
       </Dialog>
 
@@ -467,7 +479,7 @@ const ToolsWorkspace: React.FC = () => {
                   })
                 }
               }}
-              disabled={updateMutation.isLoading}
+              disabled={updateMutation.isPending}
             >
               Save
             </Button>
@@ -537,15 +549,17 @@ const ToolTestDialog: React.FC<ToolTestDialogProps> = ({ tool, onClose }) => {
           onChange={(e) => setContext(e.target.value)}
           sx={{ mb: 2 }}
         />
-        <Button
-          variant="contained"
-          onClick={handleExecuteTest}
-          disabled={loading}
-          startIcon={loading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
-          sx={{ mb: 2 }}
-        >
-          Execute Test
-        </Button>
+        <PermissionGuard permission={ACCESS.tools.execute}>
+          <Button
+            variant="contained"
+            onClick={handleExecuteTest}
+            disabled={loading}
+            startIcon={loading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
+            sx={{ mb: 2 }}
+          >
+            Execute Test
+          </Button>
+        </PermissionGuard>
 
         {loading && <CircularProgress size={24} sx={{ mt: 2 }} />}
 

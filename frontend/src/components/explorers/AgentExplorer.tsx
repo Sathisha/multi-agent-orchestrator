@@ -24,16 +24,18 @@ import {
   Bolt,
   Description
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getAgents, Agent } from '../../api/agents'
 import { useNavigate, useParams } from 'react-router-dom'
+import PermissionGuard from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 const AgentExplorer: React.FC = () => {
   const navigate = useNavigate()
   const { agentId: currentAgentId } = useParams<{ agentId: string }>()
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['agents']))
 
-  const { data: agents, isLoading } = useQuery('agents', getAgents)
+  const { data: agents, isLoading } = useQuery({ queryKey: ['agents'], queryFn: getAgents })
 
   const toggleFolder = (folderId: string) => {
     const newExpanded = new Set(expandedFolders)
@@ -95,22 +97,24 @@ const AgentExplorer: React.FC = () => {
               fontWeight: 600
             }}
           />
-          <Tooltip title="Create New Agent">
-            <IconButton
-              size="small"
-              onClick={(e) => { e.stopPropagation(); navigate('/agents') }}
-              sx={{
-                color: '#cccccc',
-                opacity: 0.7,
-                '&:hover': {
-                  opacity: 1,
-                  backgroundColor: '#37373d',
-                },
-              }}
-            >
-              <AddIcon sx={{ fontSize: 14 }} />
-            </IconButton>
-          </Tooltip>
+          <PermissionGuard permission={ACCESS.agents.create}>
+            <Tooltip title="Create New Agent">
+              <IconButton
+                size="small"
+                onClick={(e) => { e.stopPropagation(); navigate('/agents') }}
+                sx={{
+                  color: '#cccccc',
+                  opacity: 0.7,
+                  '&:hover': {
+                    opacity: 1,
+                    backgroundColor: '#37373d',
+                  },
+                }}
+              >
+                <AddIcon sx={{ fontSize: 14 }} />
+              </IconButton>
+            </Tooltip>
+          </PermissionGuard>
         </ListItemButton>
       </ListItem>
 

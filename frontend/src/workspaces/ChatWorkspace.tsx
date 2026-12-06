@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useNavigate, useSearchParams } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     Box,
     Typography,
@@ -45,11 +45,16 @@ import { ChatSession, ChatMessage } from '../types/chat'
 import { ChainListItem } from '../types/chain'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { isBlockedRecord } from '../utils/guardrails'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
 const ChatWorkspace: React.FC = () => {
     const theme = useTheme()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
+    const { hasPermission } = usePermissions()
+    const canExecute = hasPermission(ACCESS.chat.execute)
     const [searchParams, setSearchParams] = useSearchParams()
 
     // State
@@ -64,69 +69,63 @@ const ChatWorkspace: React.FC = () => {
     const inputRef = useRef<HTMLInputElement>(null)
 
     // Queries
-    const { data: sessions = [], isLoading: isLoadingSessions } = useQuery(
-        'chatSessions',
-        () => listSessions()
-    )
+    const { data: sessions = [], isLoading: isLoadingSessions } = useQuery({
+        queryKey: ['chatSessions'],
+        queryFn: () => listSessions(),
+    })
 
-    const { data: chains = [] } = useQuery(
-        'chains',
-        () => listChains()
-    )
+    const { data: chains = [] } = useQuery({
+        queryKey: ['chains'],
+        queryFn: () => listChains(),
+    })
 
-    const { data: llmModels = [] } = useQuery(
-        'llmModels',
-        getModels
-    )
+    const { data: llmModels = [] } = useQuery({
+        queryKey: ['llmModels'],
+        queryFn: getModels,
+    })
 
-    const { data: currentSession, isLoading: isLoadingSession } = useQuery(
-        ['chatSession', selectedSessionId],
-        () => selectedSessionId ? getSession(selectedSessionId) : Promise.resolve(null),
-        {
-            enabled: !!selectedSessionId,
-            refetchInterval: false // Disable polling - we'll refetch on mutation success
-        }
-    )
+    const { data: currentSession, isLoading: isLoadingSession } = useQuery({
+        queryKey: ['chatSession', selectedSessionId],
+        queryFn: () => selectedSessionId ? getSession(selectedSessionId) : Promise.resolve(null),
+        enabled: !!selectedSessionId,
+        refetchInterval: false, // Disable polling - we'll refetch on mutation success
+    })
 
     // Mutations
-    const createSessionMutation = useMutation(
-        (payload: any) => createSession(payload),
-        {
-            onSuccess: (newSession) => {
-                queryClient.invalidateQueries('chatSessions')
-                setSelectedSessionId(newSession.id)
-                setCreateDialogOpen(false)
-            }
-        }
-    )
+    const createSessionMutation = useMutation({
+        mutationFn: (payload: any) => createSession(payload),
+        onSuccess: (newSession) => {
+            queryClient.invalidateQueries({ queryKey: ['chatSessions'] })
+            setSelectedSessionId(newSession.id)
+            setCreateDialogOpen(false)
+        },
+    })
 
-    const sendMessageMutation = useMutation(
-        (content: string) => sendMessage(selectedSessionId!, { content, role: 'user' }), // Valid role
-        {
-            onSuccess: (newMessage) => {
-                queryClient.invalidateQueries(['chatSession', selectedSessionId])
-                setOptimisticMessage(null) // Clear optimistic message
-            },
-            onError: () => {
-                setOptimisticMessage(null) // Clear on error too
-            }
-        }
-    )
+    const sendMessageMutation = useMutation({
+        mutationFn: (content: string) => sendMessage(selectedSessionId!, { content, role: 'user' }), // Valid role
+        onSuccess: (newMessage) => {
+            queryClient.invalidateQueries({ queryKey: ['chatSession', selectedSessionId] })
+            setOptimisticMessage(null) // Clear optimistic message
+        },
+        onError: () => {
+            setOptimisticMessage(null) // Clear on error too
+        },
+    })
 
     // Effect to scroll to bottom
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' })
-    }, [currentSession?.messages, sendMessageMutation.isLoading])
+    }, [currentSession?.messages, sendMessageMutation.isPending])
 
     // Effect to refocus input after sending
     useEffect(() => {
-        if (!sendMessageMutation.isLoading && inputRef.current) {
+        if (!sendMessageMutation.isPending && inputRef.current) {
             // Small timeout to ensure the disabled state is removed before focusing
             setTimeout(() => {
                 inputRef.current?.focus()
             }, 50)
         }
-    }, [sendMessageMutation.isLoading])
+    }, [sendMessageMutation.isPending])
 
     // Effect to check URL param
     useEffect(() => {
@@ -202,9 +201,11 @@ const ChatWorkspace: React.FC = () => {
             >
                 <Box sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Typography variant="h6" fontWeight="bold">Chats</Typography>
-                    <IconButton size="small" onClick={() => setCreateDialogOpen(true)} color="primary">
-                        <AddIcon />
-                    </IconButton>
+                    <PermissionGuard permission={ACCESS.chat.execute}>
+                        <IconButton size="small" onClick={() => setCreateDialogOpen(true)} color="primary">
+                            <AddIcon />
+                        </IconButton>
+                    </PermissionGuard>
                 </Box>
                 <Divider />
 
@@ -320,7 +321,7 @@ const ChatWorkspace: React.FC = () => {
                         )}
 
                         {/* Loading State */}
-                        {sendMessageMutation.isLoading && (
+                        {sendMessageMutation.isPending && (
                             <Box sx={{ display: 'flex', justifyContent: 'flex-start', gap: 1 }}>
                                 <Avatar sx={{ bgcolor: theme.palette.primary.main, width: 32, height: 32 }}>
                                     <BotIcon fontSize="small" />
@@ -354,7 +355,7 @@ const ChatWorkspace: React.FC = () => {
                                 value={inputMessage}
                                 onChange={(e) => setInputMessage(e.target.value)}
                                 onKeyDown={handleKeyPress}
-                                disabled={sendMessageMutation.isLoading}
+                                disabled={sendMessageMutation.isPending}
                                 multiline
                                 maxRows={4}
                             />
@@ -362,7 +363,8 @@ const ChatWorkspace: React.FC = () => {
                                 variant="contained"
                                 color="primary"
                                 onClick={handleSendMessage}
-                                disabled={!inputMessage.trim() || sendMessageMutation.isLoading}
+                                disabled={!canExecute || !inputMessage.trim() || sendMessageMutation.isPending}
+                                title={canExecute ? undefined : 'Your roles do not allow running agents'}
                                 sx={{ minWidth: 'auto', px: 3 }}
                             >
                                 <SendIcon />
@@ -417,7 +419,7 @@ const ChatWorkspace: React.FC = () => {
                     <Button
                         onClick={handleCreateSession}
                         variant="contained"
-                        disabled={!selectedChainId || createSessionMutation.isLoading}
+                        disabled={!selectedChainId || createSessionMutation.isPending}
                     >
                         Start Chat
                     </Button>

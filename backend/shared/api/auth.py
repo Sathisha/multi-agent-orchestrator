@@ -27,7 +27,7 @@ from ..schemas.auth import (
     UserRegister, UserLogin, UserResponse, TokenResponse,
     PasswordChange, PasswordReset, UserUpdate, UserCreate,
     UserUpdateAdmin, UserDetailResponse, RoleResponse,
-    RoleCreate, RoleUpdate, PermissionResponse
+    RoleCreate, RoleUpdate, PermissionResponse, MyPermissionsResponse
 )
 from ..services.api_key import APIKeyService
 from ..models.api_key import APIKey
@@ -276,6 +276,32 @@ async def get_current_user_profile(
     Returns the authenticated user's profile data.
     """
     return UserResponse.from_orm(current_user)
+
+
+@router.get("/me/permissions", response_model=MyPermissionsResponse)
+async def get_my_permissions(
+    current_user = Depends(get_current_user),
+    db: AsyncSession = Depends(get_async_db)
+):
+    """
+    The current user's roles and effective permissions.
+
+    Read from the database with the same lookup the API's permission checks
+    use (RBACService), so the frontend can hide pages and actions the user
+    would be refused. A system admin passes every check.
+    """
+    roles = await RBACService(db).get_user_roles(current_user.id)
+    permissions = {
+        permission.name
+        for role in roles
+        for permission in role.permissions
+        if not permission.is_deleted
+    }
+    return MyPermissionsResponse(
+        is_system_admin=bool(getattr(current_user, "is_system_admin", False)),
+        roles=sorted({role.name for role in roles}),
+        permissions=sorted(permissions),
+    )
 
 
 @router.put("/me", response_model=UserResponse)

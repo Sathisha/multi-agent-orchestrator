@@ -26,8 +26,10 @@ import {
     ListItemText
 } from '@mui/material';
 import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon, Refresh as RefreshIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material';
-import { useQuery, useMutation, useQueryClient } from 'react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getModels, createModel, updateModel, deleteModel, discoverOllamaModels, testLLMModel, getTestStatus, LLMModel, LLMModelCreate, LLMModelUpdate, OllamaModel } from '../api/llmModels';
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 
 const LLMModelsWorkspace: React.FC = () => {
@@ -39,25 +41,28 @@ const LLMModelsWorkspace: React.FC = () => {
     const [discoveredOllamaModels, setDiscoveredOllamaModels] = useState<OllamaModel[]>([]);
     const [ollamaDiscoveryLoading, setOllamaDiscoveryLoading] = useState(false);
 
-    const { data: models, isLoading } = useQuery('llm_models', getModels);
+    const { data: models, isLoading } = useQuery({ queryKey: ['llm_models'], queryFn: getModels });
 
-    const createMutation = useMutation((newData: LLMModelCreate) => createModel(newData), {
+    const createMutation = useMutation({
+        mutationFn: (newData: LLMModelCreate) => createModel(newData),
         onSuccess: () => {
-            queryClient.invalidateQueries('llm_models');
+            queryClient.invalidateQueries({ queryKey: ['llm_models'] });
             setCreateDialogOpen(false);
         },
     });
 
-    const updateMutation = useMutation((updateData: LLMModelUpdate) => updateModel(selectedModel!.id, updateData), {
+    const updateMutation = useMutation({
+        mutationFn: (updateData: LLMModelUpdate) => updateModel(selectedModel!.id, updateData),
         onSuccess: () => {
-            queryClient.invalidateQueries('llm_models');
+            queryClient.invalidateQueries({ queryKey: ['llm_models'] });
             setEditDialogOpen(false);
         },
     });
 
-    const deleteMutation = useMutation(deleteModel, {
+    const deleteMutation = useMutation({
+        mutationFn: deleteModel,
         onSuccess: () => {
-            queryClient.invalidateQueries('llm_models');
+            queryClient.invalidateQueries({ queryKey: ['llm_models'] });
         },
     });
 
@@ -120,18 +125,20 @@ const LLMModelsWorkspace: React.FC = () => {
             <Box sx={{ mb: 3, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                 <Typography variant="h4">LLM Models</Typography>
                 <Box>
-                    <Button
-                        variant="outlined"
-                        startIcon={ollamaDiscoveryLoading ? <CircularProgress size={20} /> : <RefreshIcon />}
-                        onClick={handleDiscoverOllamaModels}
-                        disabled={ollamaDiscoveryLoading}
-                        sx={{ mr: 2 }}
-                    >
-                        Discover Ollama Models
-                    </Button>
-                    <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
-                        Create Model
-                    </Button>
+                    <PermissionGuard permission={ACCESS.models.manage}>
+                        <Button
+                            variant="outlined"
+                            startIcon={ollamaDiscoveryLoading ? <CircularProgress size={20} /> : <RefreshIcon />}
+                            onClick={handleDiscoverOllamaModels}
+                            disabled={ollamaDiscoveryLoading}
+                            sx={{ mr: 2 }}
+                        >
+                            Discover Ollama Models
+                        </Button>
+                        <Button variant="contained" startIcon={<AddIcon />} onClick={openCreateDialog}>
+                            Create Model
+                        </Button>
+                    </PermissionGuard>
                 </Box>
             </Box>
 
@@ -142,9 +149,11 @@ const LLMModelsWorkspace: React.FC = () => {
                         {discoveredOllamaModels.map((ollamaModel) => (
                             <ListItem key={ollamaModel.name}
                                 secondaryAction={
-                                    <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => handleImportOllamaModel(ollamaModel)}>
-                                        Import
-                                    </Button>
+                                    <PermissionGuard permission={ACCESS.models.manage}>
+                                        <Button size="small" variant="outlined" startIcon={<AddIcon />} onClick={() => handleImportOllamaModel(ollamaModel)}>
+                                            Import
+                                        </Button>
+                                    </PermissionGuard>
                                 }
                             >
                                 <ListItemText
@@ -180,9 +189,11 @@ const LLMModelsWorkspace: React.FC = () => {
                                     <TableCell>{model.description}</TableCell>
                                     <TableCell>{model.is_default ? 'Yes' : 'No'}</TableCell>
                                     <TableCell>
-                                        <IconButton onClick={() => openEditDialog(model)}><EditIcon /></IconButton>
-                                        <IconButton onClick={() => handleDeleteModel(model.id)}><DeleteIcon /></IconButton>
-                                        <IconButton onClick={() => openTestDialog(model)}><PlayArrowIcon /></IconButton>
+                                        <PermissionGuard permission={ACCESS.models.manage}>
+                                            <IconButton onClick={() => openEditDialog(model)}><EditIcon /></IconButton>
+                                            <IconButton onClick={() => handleDeleteModel(model.id)}><DeleteIcon /></IconButton>
+                                            <IconButton onClick={() => openTestDialog(model)}><PlayArrowIcon /></IconButton>
+                                        </PermissionGuard>
                                     </TableCell>
                                 </TableRow>
                             ))}

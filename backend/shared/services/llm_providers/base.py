@@ -4,8 +4,10 @@ from abc import ABC, abstractmethod
 from datetime import datetime
 from enum import Enum
 from typing import Dict, List, Optional, Any, Union
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 import logging
+
+from .tools import ToolCall, ToolChoice, ToolDefinition, normalize_tools
 
 logger = logging.getLogger(__name__)
 
@@ -24,10 +26,12 @@ class LLMProviderType(str, Enum):
 class LLMMessage(BaseModel):
     """LLM message model."""
     
-    role: str = Field(..., description="Message role (system, user, assistant)")
-    content: str = Field(..., description="Message content")
+    role: str = Field(..., description="Message role (system, user, assistant, tool)")
+    content: str = Field("", description="Message content")
     images: Optional[List[str]] = Field(None, description="List of base64 encoded images")
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Additional metadata")
+    tool_calls: Optional[List[ToolCall]] = Field(None, description="Tool calls made by the assistant in this turn")
+    tool_call_id: Optional[str] = Field(None, description="For role 'tool': the id of the call this result answers")
 
 
 class LLMRequest(BaseModel):
@@ -41,8 +45,15 @@ class LLMRequest(BaseModel):
     top_k: Optional[int] = Field(None, ge=1, description="Top-k sampling parameter")
     stop_sequences: Optional[List[str]] = Field(None, description="Stop sequences for generation")
     stream: bool = Field(False, description="Enable streaming response")
-    tools: Optional[List[Dict[str, Any]]] = Field(None, description="Available tools")
+    tools: Optional[List[ToolDefinition]] = Field(None, description="Tools the model may call")
+    tool_choice: Optional[ToolChoice] = Field(None, description="auto, none or required; provider default if unset")
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Request metadata")
+
+    @field_validator("tools", mode="before")
+    @classmethod
+    def _normalize_tools(cls, value):
+        # Also accepts OpenAI- and Anthropic-style tool dicts.
+        return normalize_tools(value)
 
 
 class LLMUsage(BaseModel):
@@ -63,6 +74,7 @@ class LLMResponse(BaseModel):
     finish_reason: str = Field(..., description="Completion reason")
     response_time_ms: int = Field(..., description="Response time in milliseconds")
     provider: str = Field(..., description="Provider name")
+    tool_calls: List[ToolCall] = Field(default_factory=list, description="Tool calls requested by the model")
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Response metadata")
     created_at: datetime = Field(default_factory=datetime.utcnow, description="Response timestamp")
 

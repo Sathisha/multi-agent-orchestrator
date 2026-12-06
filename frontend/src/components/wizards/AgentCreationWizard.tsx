@@ -15,7 +15,7 @@ import {
     NavigateNext as NextIcon,
     Save as SaveIcon
 } from '@mui/icons-material'
-import { useMutation, useQuery } from 'react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { getModels, LLMModel } from '../../api/llmModels'
 import apiClient from '../../api/client'
 import { getRAGSources, RAGSource } from '../../api/rag'
@@ -87,8 +87,8 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
     // RAG Sources
     const [selectedRagSources, setSelectedRagSources] = useState<string[]>([])
 
-    const { data: models } = useQuery('llmModels', getModels)
-    const { data: ragSources } = useQuery('ragSources', getRAGSources)
+    const { data: models } = useQuery({ queryKey: ['llmModels'], queryFn: getModels })
+    const { data: ragSources } = useQuery({ queryKey: ['ragSources'], queryFn: getRAGSources })
 
     const availableTools = ['calculator', 'web_search', 'code_executor'] // TODO: Load from API
 

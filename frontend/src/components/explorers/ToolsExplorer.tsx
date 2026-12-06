@@ -23,6 +23,8 @@ import {
   Refresh as RefreshIcon,
 } from '@mui/icons-material'
 import { getTools, getMCPServers, Tool, MCPServer } from '../../api/tools'
+import PermissionGuard from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 const ToolsExplorer: React.FC = () => {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['custom-tools', 'mcp-servers']))
@@ -126,19 +128,21 @@ const ToolsExplorer: React.FC = () => {
               color: '#cccccc',
             }}
           />
-          <IconButton
-            size="small"
-            sx={{
-              color: '#cccccc',
-              opacity: 0.7,
-              '&:hover': {
-                opacity: 1,
-                backgroundColor: '#2a2d2e',
-              },
-            }}
-          >
-            <AddIcon sx={{ fontSize: 14 }} />
-          </IconButton>
+          <PermissionGuard permission={ACCESS.tools.manage}>
+            <IconButton
+              size="small"
+              sx={{
+                color: '#cccccc',
+                opacity: 0.7,
+                '&:hover': {
+                  opacity: 1,
+                  backgroundColor: '#2a2d2e',
+                },
+              }}
+            >
+              <AddIcon sx={{ fontSize: 14 }} />
+            </IconButton>
+          </PermissionGuard>
         </ListItemButton>
       </ListItem>
 
@@ -234,19 +238,21 @@ const ToolsExplorer: React.FC = () => {
               color: '#cccccc',
             }}
           />
-          <IconButton
-            size="small"
-            sx={{
-              color: '#cccccc',
-              opacity: 0.7,
-              '&:hover': {
-                opacity: 1,
-                backgroundColor: '#2a2d2e',
-              },
-            }}
-          >
-            <AddIcon sx={{ fontSize: 14 }} />
-          </IconButton>
+          <PermissionGuard permission={ACCESS.tools.manage}>
+            <IconButton
+              size="small"
+              sx={{
+                color: '#cccccc',
+                opacity: 0.7,
+                '&:hover': {
+                  opacity: 1,
+                  backgroundColor: '#2a2d2e',
+                },
+              }}
+            >
+              <AddIcon sx={{ fontSize: 14 }} />
+            </IconButton>
+          </PermissionGuard>
         </ListItemButton>
       </ListItem>
 

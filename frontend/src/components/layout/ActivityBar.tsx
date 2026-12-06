@@ -17,6 +17,7 @@ import {
   LibraryBooks as KnowledgeIcon,
 } from '@mui/icons-material'
 import { PermissionGuard } from '../PermissionGuard'
+import { ACCESS } from '../../auth/permissions'
 
 interface ActivityBarProps {
   onViewChange: (view: string) => void
@@ -41,15 +42,15 @@ const ActivityBar: React.FC<ActivityBarProps> = ({
   const location = useLocation()
 
   const menuItems: MenuItem[] = [
-    { id: 'agents', icon: AgentIcon, label: 'Agents', path: '/agents' },
-    { id: 'workflows', icon: WorkflowIcon, label: 'Workflows', path: '/chains' },
-    { id: 'tools', icon: ToolsIcon, label: 'Tools', path: '/tools' },
-    { id: 'models', icon: LLMIcon, label: 'LLM Models', path: '/models' },
-    { id: 'mcp', icon: MCPIcon, label: 'MCP Servers', path: '/mcp' },
-    { id: 'rag', icon: KnowledgeIcon, label: 'Knowledge Base', path: '/knowledge' },
-    { id: 'chat', icon: ChatIcon, label: 'Chat', path: '/chat' },
-    { id: 'vision-test', icon: VisionIcon, label: 'Vision Test', path: '/vision-test', role: 'standard_user' },
-    { id: 'monitoring', icon: MonitoringIcon, label: 'Monitoring', path: '/monitoring', role: 'standard_user' },
+    { id: 'agents', icon: AgentIcon, label: 'Agents', path: '/agents', permission: ACCESS.agents.view },
+    { id: 'workflows', icon: WorkflowIcon, label: 'Workflows', path: '/chains', permission: ACCESS.workflows.view },
+    { id: 'tools', icon: ToolsIcon, label: 'Tools', path: '/tools', permission: ACCESS.tools.view },
+    { id: 'models', icon: LLMIcon, label: 'LLM Models', path: '/models', permission: ACCESS.models.view },
+    { id: 'mcp', icon: MCPIcon, label: 'MCP Servers', path: '/mcp', permission: ACCESS.mcp.view },
+    { id: 'rag', icon: KnowledgeIcon, label: 'Knowledge Base', path: '/knowledge', permission: ACCESS.knowledge.view },
+    { id: 'chat', icon: ChatIcon, label: 'Chat', path: '/chat', permission: ACCESS.chat.view },
+    { id: 'vision-test', icon: VisionIcon, label: 'Vision Test', path: '/vision-test', permission: ACCESS.visionTest.view },
+    { id: 'monitoring', icon: MonitoringIcon, label: 'Monitoring', path: '/monitoring', permission: ACCESS.monitoring.view },
     { id: 'users', icon: PeopleIcon, label: 'Users', path: '/users', requireSuperAdmin: true },
   ]
 
