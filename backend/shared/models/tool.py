@@ -2,12 +2,13 @@ from enum import Enum
 from typing import Optional, List, Dict, Any
 from uuid import UUID
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from sqlalchemy import String, Text, ForeignKey, text, Integer, Float, DateTime
 from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from shared.models.base import BaseEntity
+from shared.models.tool_egress import normalize_allowed_hosts
 
 class ToolType(str, Enum):
     CUSTOM = "custom"
@@ -66,6 +67,20 @@ class Tool(BaseEntity):
             **(self.tool_config_metadata or {}),
             "network_access": bool(value),
         }
+
+    # Hosts a networked tool may reach, enforced by the egress proxy (see
+    # shared/models/tool_egress.py). Also stored in tool_metadata.
+    @property
+    def allowed_hosts(self) -> List[str]:
+        hosts = (self.tool_config_metadata or {}).get("allowed_hosts")
+        return list(hosts) if isinstance(hosts, list) else []
+
+    @allowed_hosts.setter
+    def allowed_hosts(self, value: Optional[List[str]]) -> None:
+        self.tool_config_metadata = {
+            **(self.tool_config_metadata or {}),
+            "allowed_hosts": list(value or []),
+        }
     
     # Relations
     # For now assuming MCP server relation is optional or stubbed if MCP model missing
@@ -90,6 +105,22 @@ class ToolRequest(BaseModel):
     capabilities: Optional[List[str]] = []
     timeout_seconds: Optional[int] = 30
     network_access: bool = False
+    # Needed when network_access is true. "*" means any public host.
+    allowed_hosts: List[str] = Field(default_factory=list)
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _normalize_hosts(cls, value):
+        return normalize_allowed_hosts(value)
+
+    @model_validator(mode="after")
+    def _network_needs_hosts(self):
+        if self.network_access and not self.allowed_hosts:
+            raise ValueError(
+                "allowed_hosts must list the hosts this tool may reach when "
+                "network_access is true (use [\"*\"] for any public host)"
+            )
+        return self
 
 class ToolResponse(BaseModel):
     id: UUID
@@ -109,6 +140,7 @@ class ToolResponse(BaseModel):
     last_validated_at: Optional[Any] # datetime
     validation_errors: List[str]
     network_access: bool = False
+    allowed_hosts: List[str] = []
     created_at: Any
     updated_at: Any
 

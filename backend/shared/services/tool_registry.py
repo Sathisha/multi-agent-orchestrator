@@ -28,6 +28,7 @@ from .custom_tool_sandbox import (
     ensure_execution_allowed,
     execute_tool_code,
     resolve_timeout,
+    tool_allowed_hosts,
     tool_needs_network,
 )
 # from ..services.rbac import RBACService # RBAC Disabled for single-tenant simplified
@@ -408,6 +409,9 @@ class ToolRegistryService(BaseService):
                 timeout=timeout,
                 entry_point=getattr(tool, "entry_point", None) or "execute",
                 network=tool_needs_network(
+                    tool.code, getattr(tool, "tool_config_metadata", None)
+                ),
+                allowed_hosts=tool_allowed_hosts(
                     tool.code, getattr(tool, "tool_config_metadata", None)
                 ),
             )

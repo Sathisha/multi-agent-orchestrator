@@ -90,6 +90,7 @@ class TestParseRequest:
             "entry_point": "execute",
             "timeout": 30,
             "network": False,
+            "allowed_hosts": [],
         }
 
     @pytest.mark.parametrize(
@@ -103,6 +104,10 @@ class TestParseRequest:
             b'{"code": "x", "timeout": "10"}',
             b'{"code": "x", "timeout": true}',
             b'{"code": "x", "network": "yes"}',
+            b'{"code": "x", "network": true}',
+            b'{"code": "x", "network": true, "allowed_hosts": []}',
+            b'{"code": "x", "network": true, "allowed_hosts": ["localhost"]}',
+            b'{"code": "x", "network": true, "allowed_hosts": "a.com"}',
         ],
     )
     def test_invalid(self, body):
@@ -160,11 +165,13 @@ class TestServer:
 
     def test_success(self, server):
         url, calls = server
-        assert _post(url, {"code": "x", "network": True}) == (
+        body = {"code": "x", "network": True, "allowed_hosts": ["API.example.com"]}
+        assert _post(url, body) == (
             200,
             {"status": "success", "result": {"ok": True}},
         )
         assert calls[0]["network"] is True
+        assert calls[0]["allowed_hosts"] == ["api.example.com"]
 
     def test_tool_error(self, server):
         url, _ = server

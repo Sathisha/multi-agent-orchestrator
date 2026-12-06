@@ -149,15 +149,19 @@ class TestBackends:
     async def test_runner_backend_is_used_when_configured(self, monkeypatch):
         calls = []
 
-        async def fake_runner(*args):
-            calls.append(args)
+        async def fake_runner(*args, **kwargs):
+            calls.append((args, kwargs))
             return "from runner"
 
         monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "runner")
         monkeypatch.setattr(sandbox, "_run_in_runner", fake_runner)
-        result = await sandbox.execute_tool_code(USER_CODE, {"a": 1}, network=True)
+        result = await sandbox.execute_tool_code(
+            USER_CODE, {"a": 1}, network=True, allowed_hosts=["api.example.com"]
+        )
         assert result == "from runner"
-        assert calls[0][-1] is True  # network flag passed through
+        args, kwargs = calls[0]
+        assert args[-1] is True  # network flag passed through
+        assert kwargs["allowed_hosts"] == ["api.example.com"]
 
     async def test_local_backend_runs_in_process(self, monkeypatch):
         monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "local")
@@ -210,6 +214,7 @@ class TestRunnerClient:
             "context": {},
             "timeout": 5,
             "network": False,
+            "allowed_hosts": [],
         }
 
     async def test_missing_token_fails_closed(self, monkeypatch):
@@ -248,19 +253,116 @@ class TestRunnerClient:
             )
 
 
+class TestAllowedHosts:
+    def test_shipped_tools_may_reach_any_public_host(self):
+        from shared.services import builtin_tools
+
+        shipped = builtin_tools.get_tool_by_name("http_fetch")["code"]
+        assert sandbox.tool_allowed_hosts(shipped, None) == ["*"]
+
+    def test_user_tools_get_their_list_only(self):
+        assert sandbox.tool_allowed_hosts(USER_CODE, None) == []
+        assert sandbox.tool_allowed_hosts(USER_CODE, {"allowed_hosts": "a.com"}) == []
+        assert sandbox.tool_allowed_hosts(
+            USER_CODE, {"allowed_hosts": ["a.com", 3]}
+        ) == ["a.com"]
+
+    async def test_runner_request_carries_hosts(self, monkeypatch):
+        import httpx
+
+        seen = {}
+
+        def handler(request):
+            import json as _json
+
+            seen.update(_json.loads(request.content))
+            return httpx.Response(200, json={"status": "success", "result": 1})
+
+        monkeypatch.setenv(sandbox.RUNNER_TOKEN_ENV_VAR, "t" * 40)
+        transport = httpx.MockTransport(handler)
+        await sandbox._run_in_runner(
+            USER_CODE, {}, None, 5, "execute", True, transport, allowed_hosts=["a.com"]
+        )
+        assert seen["network"] is True and seen["allowed_hosts"] == ["a.com"]
+        await sandbox._run_in_runner(
+            USER_CODE, {}, None, 5, "execute", False, transport, allowed_hosts=["a.com"]
+        )
+        assert seen["allowed_hosts"] == []
+
+
 class TestToolModel:
     def test_network_access_round_trips_through_metadata(self):
         from shared.models.tool import Tool, ToolRequest, ToolResponse
 
         tool = Tool(
-            **ToolRequest(name="t", code=USER_CODE, network_access=True).model_dump()
+            **ToolRequest(
+                name="t", code=USER_CODE, network_access=True, allowed_hosts=["A.com"]
+            ).model_dump()
         )
-        assert tool.tool_config_metadata == {"network_access": True}
+        assert tool.tool_config_metadata == {
+            "network_access": True,
+            "allowed_hosts": ["a.com"],
+        }
         assert tool.network_access is True
+        assert tool.allowed_hosts == ["a.com"]
         tool.network_access = False
-        assert tool.tool_config_metadata == {"network_access": False}
+        assert tool.tool_config_metadata["network_access"] is False
         assert "network_access" in ToolResponse.model_fields
+        assert "allowed_hosts" in ToolResponse.model_fields
         assert Tool(name="u").network_access is False
+        assert Tool(name="u").allowed_hosts == []
+
+    def test_network_access_needs_hosts(self):
+        from pydantic import ValidationError
+
+        from shared.models.tool import ToolRequest
+
+        with pytest.raises(ValidationError, match="allowed_hosts"):
+            ToolRequest(name="t", network_access=True)
+        assert ToolRequest(name="t", network_access=True, allowed_hosts=["*"])
+
+    @pytest.mark.parametrize(
+        "hosts",
+        [["localhost"], ["10.0.0.1"], ["169.254.169.254"], ["http://a.com"], ["a.com:0"]],
+    )
+    def test_bad_hosts_rejected(self, hosts):
+        from pydantic import ValidationError
+
+        from shared.models.tool import ToolRequest
+
+        with pytest.raises(ValidationError):
+            ToolRequest(name="t", network_access=True, allowed_hosts=hosts)
+
+    def test_host_rules_match_the_runner(self):
+        """The API's validation must agree with the runner's (tool-runner/runner/egress.py)."""
+        import importlib.util
+
+        path = BACKEND.parent / "tool-runner" / "runner" / "egress.py"
+        if not path.exists():
+            pytest.skip("tool-runner not in this checkout")
+        spec = importlib.util.spec_from_file_location("runner_egress", path)
+        runner_egress = importlib.util.module_from_spec(spec)
+        sys.modules["runner_egress"] = runner_egress  # dataclasses need it
+        try:
+            spec.loader.exec_module(runner_egress)
+        finally:
+            del sys.modules["runner_egress"]
+        from shared.models import tool_egress
+
+        cases = [
+            "*", "API.example.com.", "*.example.com", "a.com:8443", "8.8.8.8",
+            "[2606:4700::1111]:443", "2606:4700::1111", "localhost", "10.0.0.1",
+            "169.254.169.254", "[::1]", "a.com:99999", "http://a.com", "*a.com",
+            "", "a.com/x", "100.64.0.1", "::ffff:10.0.0.1",
+        ]  # fmt: skip
+        for case in cases:
+            results = []
+            for mod in (tool_egress, runner_egress):
+                try:
+                    results.append(mod.normalize_host_pattern(case))
+                except ValueError:
+                    results.append("invalid")
+            assert results[0] == results[1], case
 
 
 class TestRunnerNotConfigured:

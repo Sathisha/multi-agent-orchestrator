@@ -127,6 +127,9 @@ services:
       # Set to runsc to run tools under gVisor (Linux hosts with gVisor installed).
       - TOOL_SANDBOX_RUNTIME=${TOOL_SANDBOX_RUNTIME:-}
       - TOOL_SANDBOX_EGRESS_NETWORK=tool-egress
+      - TOOL_EGRESS_PROXY_URL=http://tool-egress-proxy:3128
+      # Signs each call's allow-list. Defaults to TOOL_RUNNER_TOKEN; set your own in .env if you like.
+      - TOOL_EGRESS_PROXY_KEY=${TOOL_EGRESS_PROXY_KEY:-${TOOL_RUNNER_TOKEN:-}}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
     depends_on:
@@ -134,6 +137,31 @@ services:
         condition: service_completed_successfully
     networks:
       - tool-runner-net
+    restart: unless-stopped
+
+  # The only way out of the tool-egress network. Lets each tool call reach just
+  # the hosts on its allow-list and never private, link-local or metadata
+  # addresses. Same image as tool-runner, but no Docker socket and no token.
+  tool-egress-proxy:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-sathisha}/multi-agent-orchestrator-tool-runner:latest
+    container_name: ai-agent-framework-tool-egress-proxy
+    entrypoint: ["python3", "-m", "runner.egress_proxy"]
+    environment:
+      - TOOL_EGRESS_PROXY_KEY=${TOOL_EGRESS_PROXY_KEY:-${TOOL_RUNNER_TOKEN:-}}
+      # Extra ranges to refuse, comma separated (for example the host's public IP).
+      - TOOL_EGRESS_DENY_CIDRS=${TOOL_EGRESS_DENY_CIDRS:-}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    user: "65534:65534"
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import socket; socket.create_connection(('127.0.0.1', 3128), 3)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+    networks:
+      - tool-egress
+      - tool-egress-out
     restart: unless-stopped
 
   # Frontend Application
@@ -275,8 +303,13 @@ networks:
   tool-runner-net:
     driver: bridge
     internal: true
-  # Internet access for sandboxed tools that need it. Nothing else is attached,
-  # so tools cannot reach Postgres, Redis, Ollama or Keycloak by name.
+  # Sandboxed tools with network access. Internal: the egress proxy is the only
+  # way out, and nothing else is attached, so Postgres, Redis, Ollama or the
+  # host's published ports are unreachable.
   tool-egress:
     name: tool-egress
+    driver: bridge
+    internal: true
+  # The egress proxy's route to the internet.
+  tool-egress-out:
     driver: bridge

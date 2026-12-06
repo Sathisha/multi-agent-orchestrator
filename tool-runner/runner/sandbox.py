@@ -17,12 +17,15 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
+from .egress import mint_credentials, normalize_allowed_hosts
+
 logger = logging.getLogger("tool_runner.sandbox")
 
 HARNESS_PATH = "/opt/tool-harness/harness.py"
 STARTUP_GRACE_SECONDS = 10
 MAX_STDOUT_BYTES = 1_000_000
 MAX_STDERR_BYTES = 64_000
+MIN_EGRESS_KEY_LENGTH = 32
 
 _MEMORY_RE = re.compile(r"^\d+[kmg]?$", re.IGNORECASE)
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
@@ -37,6 +40,8 @@ class SandboxConfig:
     image: str = "multi-agent-orchestrator-tool-sandbox:local"
     runtime: str = ""  # "runsc" for gVisor; empty uses the engine default (runc)
     egress_network: str = "tool-egress"
+    egress_proxy_url: str = "http://tool-egress-proxy:3128"
+    egress_key: bytes | None = field(default=None, repr=False)
     memory: str = "256m"
     cpus: str = "0.5"
     pids_limit: int = 64
@@ -52,6 +57,8 @@ class SandboxConfig:
             image=env.get("TOOL_SANDBOX_IMAGE", cls.image),
             runtime=env.get("TOOL_SANDBOX_RUNTIME", cls.runtime).strip(),
             egress_network=env.get("TOOL_SANDBOX_EGRESS_NETWORK", cls.egress_network),
+            egress_proxy_url=env.get("TOOL_EGRESS_PROXY_URL", cls.egress_proxy_url),
+            egress_key=_egress_key(env.get("TOOL_EGRESS_PROXY_KEY", "")),
             memory=env.get("TOOL_SANDBOX_MEMORY", cls.memory),
             cpus=env.get("TOOL_SANDBOX_CPUS", cls.cpus),
             pids_limit=int(env.get("TOOL_SANDBOX_PIDS_LIMIT", cls.pids_limit)),
@@ -71,14 +78,50 @@ class SandboxConfig:
         for value in (self.runtime, self.egress_network):
             if value and not _NAME_RE.match(value):
                 raise ValueError(f"Invalid runtime or network name: {value!r}")
+        if not re.match(r"^http://[A-Za-z0-9_.-]+:\d+$", self.egress_proxy_url):
+            raise ValueError(
+                "TOOL_EGRESS_PROXY_URL looks like http://tool-egress-proxy:3128"
+            )
         if self.pids_limit < 8 or self.max_timeout < 1:
             raise ValueError("pids limit must be >= 8 and max timeout >= 1")
 
 
+def _egress_key(text: str) -> bytes | None:
+    """The proxy signing key, or None (network calls are then refused)."""
+    return text.encode() if len(text) >= MIN_EGRESS_KEY_LENGTH else None
+
+
+def proxy_env(cfg: SandboxConfig, allowed_hosts: list[str], ttl: int) -> dict[str, str]:
+    """Proxy settings for one call, with credentials that carry its allow-list."""
+    if cfg.egress_key is None:
+        raise SandboxError(
+            "Network access is not configured: set TOOL_EGRESS_PROXY_KEY on the "
+            "tool runner and the egress proxy"
+        )
+    user, password = mint_credentials(cfg.egress_key, allowed_hosts, ttl)
+    scheme, _, rest = cfg.egress_proxy_url.partition("://")
+    url = f"{scheme}://{user}:{password}@{rest}"
+    return {
+        "HTTP_PROXY": url,
+        "HTTPS_PROXY": url,
+        "http_proxy": url,
+        "https_proxy": url,
+        "NO_PROXY": "",
+        "no_proxy": "",
+    }
+
+
 def build_run_command(
-    cfg: SandboxConfig, container_name: str, network: bool
+    cfg: SandboxConfig,
+    container_name: str,
+    network: bool,
+    env: dict[str, str] | None = None,
 ) -> list[str]:
-    """The `docker run` command for one tool call."""
+    """The `docker run` command for one tool call.
+
+    ``env`` (proxy settings) is only used with ``network``. The egress network
+    is internal, so the proxy is the only way out.
+    """
     cmd = [
         cfg.docker_bin, "run", "--rm", "-i",
         "--name", container_name,
@@ -100,6 +143,9 @@ def build_run_command(
         "--env", "PYTHONDONTWRITEBYTECODE=1",
         "--env", "HOME=/tmp",
     ]  # fmt: skip
+    if network:
+        for key, value in (env or {}).items():
+            cmd += ["--env", f"{key}={value}"]
     for key, value in cfg.extra_labels.items():
         cmd += ["--label", f"{key}={value}"]
     if cfg.runtime:
@@ -139,9 +185,23 @@ def run_tool(
     entry_point: str = "execute",
     timeout: int = 30,
     network: bool = False,
+    allowed_hosts: list[str] | None = None,
 ) -> Any:
-    """Run one tool call in a fresh container and return its result."""
+    """Run one tool call in a fresh container and return its result.
+
+    With ``network``, the call can reach only ``allowed_hosts`` (``"*"`` for
+    any public host), through the egress proxy.
+    """
     timeout = max(1, min(int(timeout), cfg.max_timeout))
+    env: dict[str, str] | None = None
+    if network:
+        try:
+            hosts = normalize_allowed_hosts(allowed_hosts or [])
+        except ValueError as e:
+            raise SandboxError(str(e))
+        if not hosts:
+            raise SandboxError("Tool has network access but no allowed hosts")
+        env = proxy_env(cfg, hosts, timeout + STARTUP_GRACE_SECONDS)
     name = f"tool-{uuid.uuid4().hex[:16]}"
     payload = json.dumps(
         {
@@ -155,7 +215,7 @@ def run_tool(
     ).encode()
 
     proc = subprocess.Popen(
-        build_run_command(cfg, name, network),
+        build_run_command(cfg, name, network, env),
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,

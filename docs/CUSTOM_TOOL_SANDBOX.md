@@ -38,8 +38,8 @@ backend ──HTTP + bearer token──► tool-runner ──docker run──►
   it every call gets 503), validates the request, limits concurrency and starts
   a container through the Docker CLI.
 * **Each sandbox container** runs with:
-  * `--network none`, or the isolated `tool-egress` network for tools that need
-    the internet (see below);
+  * `--network none`, or the internal `tool-egress` network, whose only way
+    out is the egress proxy, for tools that need the internet (see below);
   * `--read-only` root, a 16 MB `noexec` tmpfs at `/tmp`, nothing mounted;
   * `--cap-drop ALL`, `no-new-privileges`, the default seccomp profile, UID 65534;
   * 256 MB memory with no swap, half a CPU, 64 processes, 256 open files;
@@ -55,14 +55,52 @@ backend ──HTTP + bearer token──► tool-runner ──docker run──►
 
 ### Network access
 
-* Built-in and sample tools get network access (web search, Wikipedia, weather).
-* User tools get none unless their `network_access` field is `true`
-  (`POST/PUT /tools`, stored in `tool_metadata`).
-* With network access, the container joins `tool-egress`, a bridge network
-  that no other service is on. Names such as `postgres`, `redis` or `ollama` do
-  not resolve, and Docker isolates bridge networks from each other.
-* Ports published on the host (for example Postgres on 5432) can still be
-  reached through the host's address. The egress proxy below closes that gap.
+* User tools get no network unless `network_access` is `true`, and then only
+  to the hosts in `allowed_hosts` (`POST/PUT /tools`, both stored in
+  `tool_metadata`). The API refuses `network_access: true` with an empty list.
+* Built-in and sample tools may reach any public host (`allowed_hosts: ["*"]`):
+  `http_fetch` takes any URL. Private addresses are still refused, which closes
+  the SSRF path in `http_fetch`.
+* `allowed_hosts` entries:
+
+  | Entry | Allows |
+  |---|---|
+  | `api.example.com` | that host, ports 80 and 443 |
+  | `*.example.com` | any subdomain (not `example.com` itself), ports 80 and 443 |
+  | `api.example.com:8443` | that host, that port only |
+  | `203.0.113.7`, `[2001:db8::1]:443` | a public IP literal |
+  | `*` | any public host, ports 80 and 443 |
+
+### The egress proxy
+
+```
+sandbox ──tool-egress (internal)──► tool-egress-proxy ──tool-egress-out──► internet
+```
+
+* `tool-egress` is an **internal** Docker network. A tool container on it has
+  no route out: raw sockets, DNS to the outside and the host's published ports
+  (Postgres on 5432 and so on) are all unreachable. The only other member is
+  `tool-egress-proxy` (`tool-runner/runner/egress_proxy.py`, standard library
+  only, same image as the runner, no Docker socket, read-only, UID 65534).
+* For each call the runner sets `HTTP(S)_PROXY` to the proxy with credentials
+  that carry the call's allow-list and an expiry, signed with HMAC-SHA256
+  (`TOOL_EGRESS_PROXY_KEY`, default `TOOL_RUNNER_TOKEN`). The proxy needs no
+  state and no channel back to the runner. A tool can read its own
+  credentials, but can't widen them, and they expire with the call.
+  `requests`, `httpx` and `urllib` pick the proxy up on their own.
+* The proxy checks the signature, the host and the port, resolves the name
+  itself and refuses if **any** address is private, loopback, link-local
+  (including `169.254.169.254`), CGNAT, multicast, NAT64 or in
+  `TOOL_EGRESS_DENY_CIDRS`. It then connects to the address it checked, so
+  DNS rebinding can't swap one in. HTTPS goes through `CONNECT` (end to end
+  TLS, the proxy sees only the host name); plain HTTP is forwarded.
+* Every allowed and refused connection is logged with host, port and reason.
+* If the host has a public IP and services publish ports on it, add that IP
+  to `TOOL_EGRESS_DENY_CIDRS`.
+
+**Upgrading:** `tool-egress` is now internal, and Docker can't change that on
+an existing network. Run `docker compose down` and `docker network rm
+tool-egress` once before `docker compose up`.
 
 ### gVisor
 
@@ -86,6 +124,11 @@ allows `containers/create|start|attach|kill` in front of it.
 * `backend/tests/unit/test_custom_tool_sandbox.py`: policy, local runner,
   runner client and fallback rules.
 * `tool-runner/tests/test_runner.py`: command flags, request validation, auth.
+* `tool-runner/tests/test_egress.py`: allow-list rules, address checks,
+  signed credentials and the proxy against a local upstream.
+* `tool-runner/tests/test_egress_live.py`: real sandbox and proxy containers.
+  Allowed host reachable (CI), other hosts, private and metadata addresses,
+  the Docker host and raw sockets refused.
 * `tool-runner/tests/test_sandbox_live.py`: escape tests against real
   containers. They cover these cases: no secrets in the environment, UID
   65534, no network, internal names don't resolve, read-only root, fork-bomb
@@ -101,14 +144,11 @@ allows `containers/create|start|attach|kill` in front of it.
 
 ## Still to do
 
-1. **Egress proxy.** Per-tool `allowed_hosts`, enforced by a filtering proxy
-   that blocks private, link-local and metadata ranges. This also fixes the
-   SSRF path in the built-in `http_fetch` tool.
-2. **Per-tool secrets.** Store API keys encrypted against the tool and pass
+1. **Per-tool secrets.** Store API keys encrypted against the tool and pass
    them in `context["secrets"]` for that call only.
-3. **Audit log.** Record tool id, code hash, caller, duration, exit reason
-   and blocked egress for each run.
-4. **UI.** Add a "Network access" switch to the tool editor. The API already
-   accepts `network_access`.
-5. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
+2. **Audit log.** Record tool id, code hash, caller, duration, exit reason
+   and blocked egress for each run (the proxy already logs blocked egress).
+3. **UI.** Add a "Network access" switch and an allowed hosts field to the
+   tool editor. The API already accepts `network_access` and `allowed_hosts`.
+4. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
    cost per call matters.

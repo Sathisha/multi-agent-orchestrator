@@ -37,8 +37,8 @@ jobs:
         env:
           TOOL_SANDBOX_LIVE_TESTS: "1"
         run: |
-          docker network create tool-egress
-          uv run --no-project --python 3.11 --with pytest python -m pytest tests/test_sandbox_live.py -q -p no:cacheprovider
+          docker network create --internal tool-egress
+          uv run --no-project --python 3.11 --with pytest python -m pytest tests/test_sandbox_live.py tests/test_egress_live.py -q -p no:cacheprovider
 
       - name: Build runner image
         run: docker build -t multi-agent-orchestrator-tool-runner:local .
