@@ -295,4 +295,6 @@ Some models (e.g., Meta Llama) have proprietary licenses with specific terms for
 
 Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull-request guidelines, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 
+See the [Roadmap](ROADMAP.md) for what's planned, and issues labelled [`good first issue`](https://github.com/Sathisha/multi-agent-orchestrator/labels/good%20first%20issue) for an easy way in.
+
 To report a security vulnerability, please see [SECURITY.md](SECURITY.md) instead of opening a public issue.

@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Report a security vulnerability
+    url: https://github.com/Sathisha/multi-agent-orchestrator/security/advisories/new
+    about: Please report security issues privately, not as public issues.
+  - name: Roadmap
+    url: https://github.com/Sathisha/multi-agent-orchestrator/blob/master/ROADMAP.md
+    about: See what's planned before opening a feature request.
