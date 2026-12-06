@@ -1,6 +1,7 @@
 """HTTP API of the tool runner. Standard library only.
 
-POST /run      {"code", "entry_point", "inputs", "context", "timeout", "network"}
+POST /run      {"code", "entry_point", "inputs", "context", "timeout", "network",
+                "allowed_hosts"}
                -> 200 {"status": "success", "result": ...}
                -> 200 {"status": "error", "error": "..."}  (the tool failed)
 GET  /health   -> 200 {"status": "ok"}
@@ -20,6 +21,7 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
+from .egress import normalize_allowed_hosts
 from .sandbox import SandboxConfig, SandboxError, run_tool
 
 logger = logging.getLogger("tool_runner")
@@ -63,6 +65,15 @@ def parse_run_request(body: bytes) -> dict[str, Any]:
     network = data.get("network", False)
     if not isinstance(network, bool):
         raise RequestError(HTTPStatus.BAD_REQUEST, "'network' must be true or false")
+    try:
+        allowed_hosts = normalize_allowed_hosts(data.get("allowed_hosts", []))
+    except ValueError as e:
+        raise RequestError(HTTPStatus.BAD_REQUEST, str(e))
+    if network and not allowed_hosts:
+        raise RequestError(
+            HTTPStatus.BAD_REQUEST,
+            "'allowed_hosts' must list at least one host when 'network' is true",
+        )
     return {
         "code": code,
         "inputs": inputs,
@@ -70,6 +81,7 @@ def parse_run_request(body: bytes) -> dict[str, Any]:
         "entry_point": entry_point,
         "timeout": timeout,
         "network": network,
+        "allowed_hosts": allowed_hosts,
     }
 
 
@@ -142,8 +154,9 @@ def make_handler(
             finally:
                 slots.release()
             logger.info(
-                "run status=%s network=%s duration_ms=%d",
-                body["status"], req["network"], (time.monotonic() - started) * 1000,
+                "run status=%s network=%s allowed_hosts=%s duration_ms=%d",
+                body["status"], req["network"], ",".join(req["allowed_hosts"]),
+                (time.monotonic() - started) * 1000,
             )  # fmt: skip
             self._send(HTTPStatus.OK, body)
 

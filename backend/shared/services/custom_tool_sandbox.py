@@ -284,6 +284,7 @@ async def _run_in_runner(
     entry_point: str,
     network: bool,
     transport: Any = None,
+    allowed_hosts: list[str] | None = None,
 ) -> Any:
     import httpx  # local import: only needed for the runner backend
 
@@ -300,6 +301,7 @@ async def _run_in_runner(
         "context": context or {},
         "timeout": timeout,
         "network": network,
+        "allowed_hosts": list(allowed_hosts or []) if network else [],
     }
     try:
         async with httpx.AsyncClient(
@@ -337,16 +339,24 @@ async def execute_tool_code(
     timeout: int = DEFAULT_TIMEOUT_SECONDS,
     entry_point: str = "execute",
     network: bool = False,
+    allowed_hosts: list[str] | None = None,
 ) -> Any:
     """Run tool code on the configured backend.
 
-    ``network`` only has an effect on the runner backend; the local backend
-    cannot restrict network access.
+    ``network`` and ``allowed_hosts`` only have an effect on the runner
+    backend, where the egress proxy enforces them; the local backend cannot
+    restrict network access.
     """
     if sandbox_backend() == "runner":
         if os.getenv(RUNNER_TOKEN_ENV_VAR) or not is_trusted_code(code):
             return await _run_in_runner(
-                code, inputs, context, timeout, entry_point, network
+                code,
+                inputs,
+                context,
+                timeout,
+                entry_point,
+                network,
+                allowed_hosts=allowed_hosts,
             )
         # Runner not configured: shipped tools keep working in a local child
         # process (as before the runner existed); user code still fails closed.
@@ -362,6 +372,22 @@ def _warn_runner_not_configured() -> None:
         BACKEND_ENV_VAR,
         RUNNER_TOKEN_ENV_VAR,
     )
+
+
+def tool_allowed_hosts(code: str | None, metadata: dict[str, Any] | None) -> list[str]:
+    """Hosts a networked tool may reach through the egress proxy.
+
+    Shipped tools may reach any public host (``http_fetch`` takes any URL);
+    the proxy still refuses private, loopback, link-local and metadata
+    addresses, which closes the SSRF path. User tools get the hosts in their
+    ``allowed_hosts`` metadata, and none if it is missing.
+    """
+    if is_trusted_code(code):
+        return ["*"]
+    hosts = (metadata or {}).get("allowed_hosts")
+    if not isinstance(hosts, list):
+        return []
+    return [h for h in hosts if isinstance(h, str)]
 
 
 def tool_needs_network(code: str | None, metadata: dict[str, Any] | None) -> bool:

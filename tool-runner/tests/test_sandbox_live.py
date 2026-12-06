@@ -2,7 +2,7 @@
 
 Skipped unless TOOL_SANDBOX_LIVE_TESTS=1 and the sandbox image is built:
     docker build -f Dockerfile.sandbox -t multi-agent-orchestrator-tool-sandbox:local .
-    docker network create tool-egress
+    docker network create --internal tool-egress
     TOOL_SANDBOX_LIVE_TESTS=1 python -m pytest tests -q
 """
 
@@ -17,7 +17,7 @@ pytestmark = pytest.mark.skipif(
     reason="needs Docker and the sandbox image",
 )
 
-CFG = SandboxConfig.from_env()
+CFG = SandboxConfig.from_env({**os.environ, "TOOL_EGRESS_PROXY_KEY": "k" * 32})
 
 
 def run(code, **kw):
@@ -54,7 +54,7 @@ def test_no_network_by_default():
 def test_cannot_resolve_internal_services():
     code = "import socket\ndef execute(i, c=None):\n    return socket.gethostbyname('postgres')"
     with pytest.raises(SandboxError):
-        run(code, network=True)
+        run(code, network=True, allowed_hosts=["*"])
 
 
 def test_root_filesystem_is_read_only():
