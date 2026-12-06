@@ -1,5 +1,5 @@
 # Multi-stage Dockerfile for optimized builds
-FROM python:3.11-slim as base
+FROM python:3.13-slim as base
 
 # Set working directory
 WORKDIR /app

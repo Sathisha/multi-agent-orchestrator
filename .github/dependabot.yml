@@ -38,6 +38,12 @@ updates:
       - /infrastructure/docker/ollama
     schedule:
       interval: weekly
+    ignore:
+      # The backend image must run a Python that backend/uv.lock supports
+      # (requires-python in backend/pyproject.toml, currently <3.14). Raise
+      # requires-python and re-lock first, then move this bound up with it.
+      - dependency-name: python
+        versions: [">=3.14"]
 
   - package-ecosystem: github-actions
     directory: /
