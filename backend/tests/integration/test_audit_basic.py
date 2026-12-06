@@ -19,8 +19,6 @@ def test_imports():
     
     # Test service imports
     from shared.services.audit import AuditService
-    from shared.services.forensic_analysis import ForensicAnalysisService
-    from shared.services.compliance_monitoring import ComplianceMonitoringService
     print("✅ Audit services imported successfully")
     
     # Test API imports

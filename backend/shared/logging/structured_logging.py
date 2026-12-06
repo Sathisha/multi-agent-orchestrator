@@ -25,7 +25,6 @@ from pythonjsonlogger import jsonlogger
 
 # Context variables for request correlation
 correlation_id_var: ContextVar[Optional[str]] = ContextVar('correlation_id', default=None)
-tenant_id_var: ContextVar[Optional[str]] = ContextVar('tenant_id', default=None)
 user_id_var: ContextVar[Optional[str]] = ContextVar('user_id', default=None)
 
 
@@ -39,11 +38,6 @@ class CorrelationFilter(logging.Filter):
             record.correlation_id = correlation_id
         else:
             record.correlation_id = str(uuid.uuid4())
-        
-        # Add tenant context
-        tenant_id = tenant_id_var.get()
-        if tenant_id:
-            record.tenant_id = tenant_id
         
         # Add user context
         user_id = user_id_var.get()
@@ -74,8 +68,6 @@ class CustomJSONFormatter(jsonlogger.JsonFormatter):
         # Add correlation fields
         if hasattr(record, 'correlation_id'):
             log_record['correlation_id'] = record.correlation_id
-        if hasattr(record, 'tenant_id'):
-            log_record['tenant_id'] = record.tenant_id
         if hasattr(record, 'user_id'):
             log_record['user_id'] = record.user_id
         
@@ -298,10 +290,6 @@ class StructuredLogger:
         """Set correlation ID for current context"""
         correlation_id_var.set(correlation_id)
     
-    def set_tenant_context(self, tenant_id: str):
-        """Set tenant context for current request"""
-        tenant_id_var.set(tenant_id)
-    
     def set_user_context(self, user_id: str):
         """Set user context for current request"""
         user_id_var.set(user_id)
@@ -309,7 +297,6 @@ class StructuredLogger:
     def clear_context(self):
         """Clear all context variables"""
         correlation_id_var.set(None)
-        tenant_id_var.set(None)
         user_id_var.set(None)
     
     def info(self, message: str, **kwargs):
@@ -363,24 +350,19 @@ def get_logger(name: str) -> StructuredLogger:
 class RequestContext:
     """Context manager for request-scoped logging context"""
     
-    def __init__(self, correlation_id: str = None, tenant_id: str = None, user_id: str = None):
+    def __init__(self, correlation_id: str = None, user_id: str = None):
         self.correlation_id = correlation_id or str(uuid.uuid4())
-        self.tenant_id = tenant_id
         self.user_id = user_id
         self.previous_correlation_id = None
-        self.previous_tenant_id = None
         self.previous_user_id = None
     
     def __enter__(self):
         # Save previous context
         self.previous_correlation_id = correlation_id_var.get()
-        self.previous_tenant_id = tenant_id_var.get()
         self.previous_user_id = user_id_var.get()
         
         # Set new context
         correlation_id_var.set(self.correlation_id)
-        if self.tenant_id:
-            tenant_id_var.set(self.tenant_id)
         if self.user_id:
             user_id_var.set(self.user_id)
         
@@ -389,7 +371,6 @@ class RequestContext:
     def __exit__(self, exc_type, exc_val, exc_tb):
         # Restore previous context
         correlation_id_var.set(self.previous_correlation_id)
-        tenant_id_var.set(self.previous_tenant_id)
         user_id_var.set(self.previous_user_id)
 
 

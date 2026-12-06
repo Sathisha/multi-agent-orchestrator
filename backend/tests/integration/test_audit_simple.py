@@ -56,8 +56,6 @@ def test_service_imports():
     
     try:
         from shared.services.audit import AuditService
-        from shared.services.forensic_analysis import ForensicAnalysisService
-        from shared.services.compliance_monitoring import ComplianceMonitoringService
         print("✅ All audit services imported successfully")
     except ImportError as e:
         print(f"❌ Import error: {e}")
@@ -103,18 +101,13 @@ def main():
         print("\n📋 Audit System Implementation Summary:")
         print("✅ Comprehensive audit logging with tamper-evident storage")
         print("✅ Cryptographic integrity verification with checksums")
-        print("✅ Advanced forensic analysis and security incident detection")
-        print("✅ Compliance monitoring for GDPR, SOC2, ISO27001, and more")
         print("✅ Audit trail search, filtering, and export capabilities")
         print("✅ Tool and MCP server access auditing")
-        print("✅ Compliance reporting and forensic analysis features")
         print("✅ Automatic audit middleware for all API requests")
         print("✅ Performance-optimized with proper indexing")
         
         print("\n🔧 Implementation Details:")
         print("- AuditService: Core audit logging and retrieval")
-        print("- ForensicAnalysisService: Security incident detection")
-        print("- ComplianceMonitoringService: Continuous compliance checking")
         print("- AuditMiddleware: Automatic request/response logging")
         print("- Comprehensive API endpoints for audit management")
         print("- Database migration for audit tables and indexes")
