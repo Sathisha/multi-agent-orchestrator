@@ -133,6 +133,39 @@ class LLMSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="LLM_")
 
 
+class GuardrailsSettings(BaseSettings):
+    """Guardrails configuration.
+
+    Guardrails are mandatory for every agent run. They fail closed: if the
+    configured classifier cannot be reached, the run is blocked.
+    """
+
+    classifier: str = Field(
+        default="llama_guard",
+        description="Safety classifier: llama_guard (Ollama), openai_moderation, or none",
+    )
+    allow_rules_only: bool = Field(
+        default=False,
+        description="Must be true to run with classifier=none (rule pre-filter only). For local development.",
+    )
+    llama_guard_model: str = Field(default="llama-guard3:1b", description="Ollama model tag for Llama Guard")
+    ollama_base_url: Optional[str] = Field(
+        default=None,
+        description="Ollama URL for the classifier (falls back to OLLAMA_BASE_URL, then http://ollama:11434)",
+    )
+    openai_api_key: Optional[str] = Field(
+        default=None,
+        description="API key for the OpenAI moderation endpoint (falls back to OPENAI_API_KEY)",
+    )
+    openai_moderation_model: str = Field(default="omni-moderation-latest")
+    openai_base_url: str = Field(default="https://api.openai.com/v1")
+    timeout_seconds: float = Field(default=15.0, description="Per-check classifier timeout")
+    pii_mode: str = Field(default="redact", description="Default PII handling: redact, block or allow")
+    policy_version: str = Field(default="2026-12-06.1", description="Recorded with every guardrail decision")
+
+    model_config = SettingsConfigDict(env_prefix="GUARDRAILS_")
+
+
 class Settings(BaseSettings):
     """Main application settings."""
     
@@ -152,6 +185,7 @@ class Settings(BaseSettings):
     api: APISettings = Field(default_factory=APISettings)
     memory: MemorySettings = Field(default_factory=MemorySettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
+    guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
 
     # Zeebe settings
     zeebe_gateway_host: str = Field(default="zeebe", description="Zeebe gateway host")

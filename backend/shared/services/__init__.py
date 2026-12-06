@@ -9,7 +9,7 @@ from .agent import AgentService, AgentDeploymentService, AgentExecutionService, 
 #     MemorySearchResult, MemoryConfig, get_memory_manager, create_memory_manager_service
 # )
 from .guardrails import (
-    GuardrailsService, GuardrailsEngine, ContentFilter, MLContentAnalyzer,
+    GuardrailsService, GuardrailsEngine, ContentFilter,
     ValidationResult, PolicyResult, ViolationType, RiskLevel, ContentCategory
 )
 
@@ -31,7 +31,6 @@ __all__ = [
     "GuardrailsService",
     "GuardrailsEngine",
     "ContentFilter",
-    "MLContentAnalyzer",
     "ValidationResult",
     "PolicyResult",
     "ViolationType",

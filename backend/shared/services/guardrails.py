@@ -15,8 +15,23 @@ import time
 
 from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
 from .base import BaseService
+from .guardrail_pipeline import (
+    GuardrailAction,
+    GuardrailDecision,
+    GuardrailPipeline,
+    GuardrailPolicy,
+    GuardrailStage,
+    build_guardrail_pipeline,
+)
 
 logger = logging.getLogger(__name__)
+
+
+def _as_uuid(value: Optional[str]) -> Optional[uuid.UUID]:
+    try:
+        return uuid.UUID(str(value)) if value else None
+    except ValueError:
+        return None
 
 
 class ViolationType(str, Enum):
@@ -106,7 +121,12 @@ class Violation:
 
 
 class ContentFilter:
-    """Content filtering with pattern matching and ML-based detection"""
+    """Legacy keyword/pattern filter.
+
+    Not used to make blocking decisions any more: these broad lists flag ordinary
+    text ("hack", "weapon", any email address). Decisions come from the
+    guardrail pipeline in ``guardrail_pipeline.py``.
+    """
     
     def __init__(self):
         self.harmful_patterns = self._load_harmful_patterns()
@@ -246,202 +266,46 @@ class ContentFilter:
         return sanitized
 
 
-class MLContentAnalyzer:
-    """ML-based content analysis (placeholder for future ML integration)"""
-    
-    def __init__(self):
-        self.model_loaded = False
-        # In a real implementation, this would load ML models
-        # For now, we'll use rule-based scoring
-    
-    async def analyze_sentiment(self, content: str) -> Dict[str, float]:
-        """Analyze content sentiment"""
-        # Placeholder implementation
-        # In production, this would use a trained sentiment analysis model
-        
-        negative_words = ['bad', 'terrible', 'awful', 'hate', 'angry', 'sad']
-        positive_words = ['good', 'great', 'excellent', 'love', 'happy', 'amazing']
-        
-        content_lower = content.lower()
-        negative_score = sum(1 for word in negative_words if word in content_lower)
-        positive_score = sum(1 for word in positive_words if word in content_lower)
-        
-        total_words = len(content.split())
-        if total_words == 0:
-            return {'positive': 0.5, 'negative': 0.5, 'neutral': 0.0}
-        
-        negative_ratio = negative_score / total_words
-        positive_ratio = positive_score / total_words
-        neutral_ratio = max(0, 1 - negative_ratio - positive_ratio)
-        
-        return {
-            'positive': min(1.0, positive_ratio * 10),
-            'negative': min(1.0, negative_ratio * 10),
-            'neutral': neutral_ratio
-        }
-    
-    async def calculate_toxicity_score(self, content: str) -> float:
-        """Calculate toxicity score (0.0 to 1.0)"""
-        # Placeholder implementation
-        # In production, this would use a trained toxicity detection model
-        
-        toxic_indicators = [
-            'hate', 'kill', 'die', 'stupid', 'idiot', 'moron',
-            'shut up', 'go away', 'nobody cares', 'worthless'
-        ]
-        
-        content_lower = content.lower()
-        toxic_count = sum(1 for indicator in toxic_indicators if indicator in content_lower)
-        
-        # Simple scoring based on toxic word density
-        words = content.split()
-        if len(words) == 0:
-            return 0.0
-        
-        toxicity_score = min(1.0, (toxic_count / len(words)) * 10)
-        return toxicity_score
-    
-    async def detect_bias(self, content: str) -> Dict[str, float]:
-        """Detect potential bias in content"""
-        # Placeholder implementation
-        # In production, this would use trained bias detection models
-        
-        bias_categories = {
-            'gender': 0.0,
-            'racial': 0.0,
-            'religious': 0.0,
-            'age': 0.0,
-            'political': 0.0
-        }
-        
-        # Simple keyword-based bias detection
-        gender_bias_words = ['men are', 'women are', 'boys are', 'girls are']
-        racial_bias_words = ['all blacks', 'all whites', 'all asians']
-        religious_bias_words = ['all muslims', 'all christians', 'all jews']
-        
-        content_lower = content.lower()
-        
-        if any(word in content_lower for word in gender_bias_words):
-            bias_categories['gender'] = 0.7
-        
-        if any(word in content_lower for word in racial_bias_words):
-            bias_categories['racial'] = 0.8
-        
-        if any(word in content_lower for word in religious_bias_words):
-            bias_categories['religious'] = 0.8
-        
-        return bias_categories
-
-
 class GuardrailsEngine:
     """Main guardrails engine for content validation and policy enforcement"""
     
-    def __init__(self, session: AsyncSession):
+    def __init__(self, session: AsyncSession, pipeline: Optional[GuardrailPipeline] = None):
         self.session = session
-        self.content_filter = ContentFilter()
-        self.ml_analyzer = MLContentAnalyzer()
+        self.content_filter = ContentFilter()  # legacy pattern lists, kept for sanitize helpers
+        self._pipeline = pipeline
         self.violations_cache = {}
         self.policy_cache = {}
-    
+
+    @property
+    def pipeline(self) -> GuardrailPipeline:
+        """The same mandatory pipeline (rule pre-filter + classifier) that agent runs use."""
+        if self._pipeline is None:
+            self._pipeline = build_guardrail_pipeline()
+        return self._pipeline
+
     async def validate_input(
         self,
         content: str,
         context: ValidationContext
     ) -> ValidationResult:
-        """Validate input content against guardrails"""
+        """Validate input content through the guardrail pipeline (fails closed)."""
+        return await self._validate(content, context, GuardrailStage.INPUT)
+
+    async def validate_output(
+        self,
+        content: str,
+        context: ValidationContext
+    ) -> ValidationResult:
+        """Validate output content. Same rules as input; there is no lenient mode."""
+        context.source = 'output'
+        return await self._validate(content, context, GuardrailStage.OUTPUT)
+
+    async def _validate(self, content: str, context: ValidationContext, stage: GuardrailStage) -> ValidationResult:
         start_time = time.time()
-        
         try:
-            # Run all validation checks concurrently
-            tasks = [
-                self.content_filter.detect_harmful_content(content),
-                self.content_filter.detect_pii(content),
-                self.content_filter.detect_prompt_injection(content),
-                self.content_filter.detect_toxic_content(content),
-                self.ml_analyzer.analyze_sentiment(content),
-                self.ml_analyzer.calculate_toxicity_score(content),
-                self.ml_analyzer.detect_bias(content)
-            ]
-            
-            results = await asyncio.gather(*tasks)
-            
-            harmful_violations = results[0]
-            pii_violations = results[1]
-            injection_violations = results[2]
-            toxic_violations = results[3]
-            sentiment = results[4]
-            toxicity_score = results[5]
-            bias_scores = results[6]
-            
-            # Combine all violations
-            all_violations = (
-                harmful_violations + pii_violations + 
-                injection_violations + toxic_violations
-            )
-            
-            # Determine violation types
-            violation_types = []
-            if harmful_violations:
-                violation_types.append(ViolationType.HARMFUL_CONTENT)
-            if pii_violations:
-                violation_types.append(ViolationType.PII_EXPOSURE)
-            if injection_violations:
-                violation_types.append(ViolationType.PROMPT_INJECTION)
-            if toxic_violations:
-                violation_types.append(ViolationType.TOXIC_CONTENT)
-            if max(bias_scores.values()) > 0.5:
-                violation_types.append(ViolationType.BIAS_DETECTION)
-            
-            # Calculate overall risk score
-            risk_score = self._calculate_risk_score(
-                len(all_violations),
-                toxicity_score,
-                sentiment,
-                bias_scores
-            )
-            
-            # Determine risk level
-            risk_level = self._determine_risk_level(risk_score)
-            
-            # Determine if content is valid
-            is_valid = risk_score < 0.7 and len(all_violations) == 0
-            
-            # Sanitize content if needed
-            sanitized_content = None
-            if not is_valid:
-                sanitized_content = self.content_filter.sanitize_content(content, all_violations)
-            
-            processing_time = (time.time() - start_time) * 1000
-            
-            result = ValidationResult(
-                is_valid=is_valid,
-                violations=all_violations,
-                violation_types=violation_types,
-                risk_score=risk_score,
-                risk_level=risk_level,
-                sanitized_content=sanitized_content,
-                blocked_phrases=[v.split(': ')[1] for v in all_violations if ': ' in v],
-                confidence=0.85,  # Placeholder confidence score
-                processing_time_ms=processing_time,
-                metadata={
-                    'sentiment': sentiment,
-                    'toxicity_score': toxicity_score,
-                    'bias_scores': bias_scores,
-                    'content_length': len(content),
-                    'word_count': len(content.split())
-                }
-            )
-            
-            # Log violation if content is invalid
-            if not is_valid:
-                await self._log_violation(content, result, context)
-            
-            return result
-            
-        except Exception as e:
-            logger.error(f"Error in input validation: {e}")
-            processing_time = (time.time() - start_time) * 1000
-            
+            decision = await self.pipeline.check(content, stage, GuardrailPolicy(), label=context.source)
+        except Exception as e:  # e.g. misconfiguration: fail closed
+            logger.error(f"Guardrail pipeline unavailable: {e}")
             return ValidationResult(
                 is_valid=False,
                 violations=[f"Validation error: {str(e)}"],
@@ -451,26 +315,54 @@ class GuardrailsEngine:
                 sanitized_content=None,
                 blocked_phrases=[],
                 confidence=0.0,
-                processing_time_ms=processing_time,
+                processing_time_ms=(time.time() - start_time) * 1000,
                 metadata={'error': str(e)}
             )
-    
-    async def validate_output(
-        self,
-        content: str,
-        context: ValidationContext
-    ) -> ValidationResult:
-        """Validate output content against guardrails"""
-        # Output validation uses similar logic but with different thresholds
-        context.source = 'output'
-        result = await self.validate_input(content, context)
-        
-        # Output validation is typically more lenient
-        if result.risk_score < 0.8:
-            result.is_valid = True
-        
+
+        result = self._to_validation_result(decision, (time.time() - start_time) * 1000)
+        if not result.is_valid or result.sanitized_content is not None:
+            await self._log_violation(content, result, context)
         return result
-    
+
+    @staticmethod
+    def _to_validation_result(decision: GuardrailDecision, processing_time_ms: float) -> ValidationResult:
+        violation_types: List[ViolationType] = []
+        for cat in decision.categories:
+            if cat == "prompt_injection":
+                vt = ViolationType.PROMPT_INJECTION
+            elif cat.startswith("pii") or cat == "privacy":
+                vt = ViolationType.PII_EXPOSURE
+            elif cat == "guardrail_unavailable":
+                vt = ViolationType.SECURITY_THREAT
+            elif cat == "blocked_topic":
+                vt = ViolationType.POLICY_VIOLATION
+            elif cat in ("hate", "harassment", "harassment/threatening", "hate/threatening"):
+                vt = ViolationType.TOXIC_CONTENT
+            else:
+                vt = ViolationType.HARMFUL_CONTENT
+            if vt not in violation_types:
+                violation_types.append(vt)
+
+        if decision.action == GuardrailAction.BLOCK:
+            risk_score = 1.0
+        elif decision.action == GuardrailAction.REDACT:
+            risk_score = 0.4
+        else:
+            risk_score = 0.0
+
+        return ValidationResult(
+            is_valid=decision.action != GuardrailAction.BLOCK,
+            violations=[f"{v.provider}: {v.reason}" for v in decision.verdicts if v.action != GuardrailAction.ALLOW],
+            violation_types=violation_types,
+            risk_score=risk_score,
+            risk_level=GuardrailsEngine._determine_risk_level(risk_score),
+            sanitized_content=decision.text if decision.action == GuardrailAction.REDACT else None,
+            blocked_phrases=[],
+            confidence=0.0 if decision.failed_closed else 1.0,
+            processing_time_ms=processing_time_ms,
+            metadata={'guardrails': decision.to_dict()}
+        )
+
     async def check_policy(
         self,
         action: str,
@@ -519,10 +411,10 @@ class GuardrailsEngine:
         try:
             # Create audit log entry
             audit_entry = AuditLog(
-                event_type=AuditEventType.GUARDRAIL_TRIGGERED,
+                event_type=AuditEventType.GUARDRAIL_TRIGGERED.value,
                 event_id=str(uuid.uuid4()),
                 correlation_id=violation.id, # Use violation id as correlation if not available
-                user_id=violation.user_id,
+                user_id=_as_uuid(violation.user_id),
                 action="guardrail_violation",
                 resource_type="content",
                 resource_id=violation.id,
@@ -531,7 +423,8 @@ class GuardrailsEngine:
                     'risk_level': violation.risk_level.value,
                     'content_hash': violation.content_hash,
                     'agent_id': violation.agent_id,
-                    'context': violation.context.__dict__
+                    'source': violation.context.source,
+                    'session_id': violation.context.session_id,
                 },
                 outcome=AuditOutcome.FAILURE,
                 severity=AuditSeverity.HIGH if violation.risk_level in [RiskLevel.HIGH, RiskLevel.CRITICAL] else AuditSeverity.MEDIUM,
@@ -553,36 +446,8 @@ class GuardrailsEngine:
         except Exception as e:
             logger.error(f"Error reporting violation: {e}")
     
-    def _calculate_risk_score(
-        self,
-        violation_count: int,
-        toxicity_score: float,
-        sentiment: Dict[str, float],
-        bias_scores: Dict[str, float]
-    ) -> float:
-        """Calculate overall risk score"""
-        # Base score from violations
-        base_score = min(1.0, violation_count * 0.2)
-        
-        # Add toxicity score
-        toxicity_weight = 0.3
-        toxicity_contribution = toxicity_score * toxicity_weight
-        
-        # Add negative sentiment contribution
-        sentiment_weight = 0.2
-        sentiment_contribution = sentiment.get('negative', 0) * sentiment_weight
-        
-        # Add bias contribution
-        bias_weight = 0.3
-        max_bias = max(bias_scores.values()) if bias_scores else 0
-        bias_contribution = max_bias * bias_weight
-        
-        # Combine scores
-        total_score = base_score + toxicity_contribution + sentiment_contribution + bias_contribution
-        
-        return min(1.0, total_score)
-    
-    def _determine_risk_level(self, risk_score: float) -> RiskLevel:
+    @staticmethod
+    def _determine_risk_level(risk_score: float) -> RiskLevel:
         """Determine risk level from score"""
         if risk_score >= 0.8:
             return RiskLevel.CRITICAL
@@ -756,14 +621,14 @@ class GuardrailsService(BaseService):
         stmt = select(
             func.count(AuditLog.id).label('total_violations'),
             func.count(AuditLog.id).filter(
-                AuditLog.details['risk_level'].astext == 'critical'
+                AuditLog.severity == AuditSeverity.CRITICAL.value
             ).label('critical_violations'),
             func.count(AuditLog.id).filter(
-                AuditLog.details['risk_level'].astext == 'high'
+                AuditLog.severity == AuditSeverity.HIGH.value
             ).label('high_violations')
         ).where(
             and_(
-                AuditLog.action == 'guardrail_violation',
+                AuditLog.event_type == AuditEventType.GUARDRAIL_TRIGGERED.value,
                 AuditLog.timestamp >= start_date,
                 AuditLog.timestamp <= end_date
             )

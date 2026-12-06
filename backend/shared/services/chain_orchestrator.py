@@ -1126,8 +1126,16 @@ class ChainOrchestratorService(BaseService):
         logger.info(f"[CHAIN] Agent execution completed. Status: {execution_result.status}")
         logger.debug(f"[CHAIN] Execution result output_data: {execution_result.output_data}")
         
+        status_value = str(getattr(execution_result.status, "value", execution_result.status)).lower()
+
+        # A run blocked by guardrails stops the chain: nothing from it may flow to the next node.
+        if status_value == "blocked":
+            raise ChainExecutionError(
+                f"Agent node {node.node_id} blocked by guardrails: {execution_result.error_message}"
+            )
+
         # Check if execution failed
-        if execution_result.status == "FAILED" or execution_result.status == "failed":
+        if status_value != "completed":
             error_output = {
                 "error": True,
                 "error_message": execution_result.error_message or "Agent execution failed",

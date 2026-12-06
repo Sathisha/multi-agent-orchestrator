@@ -16,6 +16,19 @@ from pydantic import BaseModel, Field
 
 from ..models.agent import Agent, AgentExecution, AgentStatus
 from ..database.connection import AsyncSessionLocal
+from .guardrail_pipeline import (
+    GuardrailBlocked,
+    GuardrailDecision,
+    GuardrailPipeline,
+    GuardrailPolicy,
+    GuardrailStage,
+    GuardrailAction,
+    build_guardrail_pipeline,
+    redact_pii,
+    wrap_untrusted,
+)
+
+logger = logging.getLogger(__name__)
 
 try:
     from ..services.llm_service import LLMService
@@ -41,17 +54,7 @@ except ImportError as e:
     async def create_memory_manager_service(session, tenant_id):
         return MemoryManagerService(session, tenant_id)
 
-try:
-    from ..services.guardrails import GuardrailsService
-except ImportError:
-    class GuardrailsService:
-        def __init__(self, session): pass
-        async def validate_input(self, *args, **kwargs): return type('R',(),{'is_valid':True,'violations':[]})
-        async def validate_output(self, *args, **kwargs): return type('R',(),{'is_valid':True,'violations':[]})
-
 from .base import BaseService
-
-logger = logging.getLogger(__name__)
 
 
 class ExecutionStatus(str, Enum):
@@ -62,6 +65,7 @@ class ExecutionStatus(str, Enum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     TIMEOUT = "timeout"
+    BLOCKED = "blocked"  # stopped by guardrails
 
 
 SACP_INSTRUCTION = """
@@ -183,7 +187,8 @@ class AgentExecutorService(BaseService):
         self.lifecycle = lifecycle_manager
         self.llm_service = LLMService()
         self.memory_service = None
-        self.guardrails_service = GuardrailsService(session)
+        # Built lazily so a misconfigured guardrail blocks the run instead of the service.
+        self._guardrails: Optional[GuardrailPipeline] = None
         
     async def start_agent_execution(
         self,
@@ -389,8 +394,29 @@ class AgentExecutorService(BaseService):
                 raise ValueError(f"Agent {context.agent_id} not found")
             logger.debug(f"[EXEC-LOGIC] Agent {context.agent_id} found: {agent.name}")
 
+            # --- Guardrails: mandatory, fail closed -----------------------------
+            guardrails = self._get_guardrails()
+            policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
+            audit_ctx = {
+                "execution_id": context.execution_id,
+                "agent_id": context.agent_id,
+                "user_id": context.user_id,
+                "session_id": context.session_id,
+            }
+
+            user_content, chat_history = self._extract_user_input(context.input_data)
+
+            # Input guardrail: runs before retrieval, tools or any model call.
+            input_decision = await guardrails.enforce(
+                user_content, GuardrailStage.INPUT, policy, "user_message", audit_ctx
+            )
+            user_content = input_decision.text
+            policy.user_prompt = user_content
+            chat_history = await self._screen_chat_history(guardrails, policy, chat_history, audit_ctx)
+
             # RAG Context Retrieval
             rag_context_str = ""
+            rag_results = []
             if context.user_id:
                 try:
                     # Import here to avoid circular dependencies
@@ -405,35 +431,32 @@ class AgentExecutorService(BaseService):
                         
                     rag_service = RAGService(self.session, memory_manager)
                     
-                    query_text = ""
-                    if isinstance(context.input_data, dict):
-                        query_text = str(context.input_data.get("message", "")) or str(context.input_data)
-                    else:
-                        query_text = str(context.input_data)
-                        
+                    query_text = user_content
+
                     if query_text:
                         # Convert string UUIDs to UUID objects if necessary
                         owner_uuid = uuid.UUID(context.user_id)
                         agent_uuid = uuid.UUID(context.agent_id)
                         
-                        results = await rag_service.query(
+                        rag_results = await rag_service.query(
                             query_text=query_text,
                             owner_id=owner_uuid,
                             limit=5,
                             agent_id=agent_uuid
-                        )
-                        
-                        if results:
-                            rag_entries = []
-                            for item in results:
-                                source_name = item.get('metadata', {}).get('source_name', 'Unknown Source')
-                                content = item.get('content', '')
-                                rag_entries.append(f"Source: {source_name}\nContent: {content}")
-                            
-                            rag_context_str = "\n\n".join(rag_entries)
-                            logger.info(f"[EXEC-LOGIC] Retrieved {len(results)} RAG items for execution {context.execution_id}")
+                        ) or []
+                        logger.info(f"[EXEC-LOGIC] Retrieved {len(rag_results)} RAG items for execution {context.execution_id}")
                 except Exception as e:
                     logger.error(f"[EXEC-LOGIC] Error retrieving RAG context: {e}")
+                    rag_results = []
+
+            # Context guardrail: retrieved documents are untrusted data.
+            if rag_results:
+                rag_entries = []
+                for item in rag_results:
+                    source_name = item.get('metadata', {}).get('source_name', 'Unknown Source')
+                    rag_entries.append(f"Source: {source_name}\nContent: {item.get('content', '')}")
+                rag_entries = await self._screen_context(guardrails, policy, rag_entries, "rag_document", audit_ctx)
+                rag_context_str = "\n\n".join(rag_entries)
 
             # Guardrails, Memory... (Simplified logic for brevity but preserving key flows)
             memory_context = []
@@ -446,7 +469,7 @@ class AgentExecutorService(BaseService):
                     try:
                         memory_results = await self.memory_service.semantic_search(
                             agent_id=context.agent_id,
-                            query=str(context.input_data),
+                            query=user_content,
                             limit=5
                         )
                         memory_context = [res.content for res in memory_results]
@@ -456,6 +479,12 @@ class AgentExecutorService(BaseService):
                         # Continue without memory if it fails
                 else:
                     logger.warning(f"[EXEC-LOGIC] Memory enabled but memory_service is None for execution {context.execution_id}")
+
+            # Context guardrail: stored memories are untrusted data too.
+            if memory_context:
+                memory_context = await self._screen_context(
+                    guardrails, policy, [str(m) for m in memory_context], "memory", audit_ctx
+                )
 
             logger.debug(f"[EXEC-LOGIC] Preparing messages for execution {context.execution_id}")
             
@@ -573,12 +602,9 @@ class AgentExecutorService(BaseService):
                     from ..services.tool_executor import ToolExecutorService
                     tool_executor = ToolExecutorService(self.session, llm_service=self.llm_service)
                     
-                    # Analyze input and execute tools if needed
-                    user_input_str = str(context.input_data.get("message", context.input_data))
-                    
-                    # Phase 1: Tool Decision & Execution
+                    # Phase 1: Tool Decision & Execution (on the screened input)
                     tool_executions, tool_usage = await tool_executor.analyze_and_execute_tools(
-                        user_input=user_input_str,
+                        user_input=user_content,
                         available_tools=available_tools,
                         agent_id=context.agent_id,
                         agent_config=agent_config,
@@ -602,12 +628,15 @@ class AgentExecutorService(BaseService):
             
             system_prompt = agent.system_prompt or "You are a helpful assistant."
             
-            # Inject RAG Context
+            # Inject RAG Context (screened, and marked as untrusted data)
             if rag_context_str:
-                system_prompt += f"\n\n### RELEVANT KNOWLEDGE BASE CONTEXT ###\nUse the following information to answer the user's request if relevant.\n\n{rag_context_str}\n"
+                system_prompt += wrap_untrusted(
+                    "RELEVANT KNOWLEDGE BASE CONTEXT",
+                    "Use the following information to answer the user's request if relevant.\n\n" + rag_context_str,
+                )
 
             if memory_context:
-                system_prompt += f"\nContext from memory: {', '.join(memory_context)}"
+                system_prompt += wrap_untrusted("CONTEXT FROM MEMORY", "\n".join(memory_context))
             
             # Inject Success/Failure Criteria
             success_criteria = agent.config.get("success_criteria")
@@ -632,29 +661,12 @@ class AgentExecutorService(BaseService):
                 # Reuse the existing tool_executor if possible or just call formatting
                 tool_executor_fmt = ToolExecutorService(self.session)
                 tool_context = tool_executor_fmt.format_tool_results_for_context(tool_executions)
-                system_prompt += tool_context
-            
-            # Extract user message - if it's a dict with 'message', use that
-            # Also handle chat_history if present
-            user_input = context.input_data
-            user_content = ""
-            chat_history = []
-            
-            if isinstance(user_input, dict):
-                # Extract Message
-                if "message" in user_input:
-                    user_content = str(user_input["message"])
-                elif "input" in user_input:
-                     user_content = str(user_input["input"])
+                # Context guardrail: tool results are untrusted data.
+                screened = await self._screen_context(guardrails, policy, [tool_context], "tool_results", audit_ctx)
+                if screened:
+                    system_prompt += wrap_untrusted("TOOL RESULTS", screened[0])
                 else:
-                    user_content = str(user_input)
-                
-                # Extract History
-                if "chat_history" in user_input and isinstance(user_input["chat_history"], list):
-                    chat_history = user_input["chat_history"]
-                    logger.debug(f"[EXEC-LOGIC] Found {len(chat_history)} history messages in input")
-            else:
-                user_content = str(user_input)
+                    system_prompt += "\n\n### TOOL RESULTS ###\nTool results were withheld by guardrails.\n"
 
             messages = [{"role": "system", "content": system_prompt}]
             
@@ -673,13 +685,19 @@ class AgentExecutorService(BaseService):
                 timeout=context.timeout_seconds
             )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
+
+            # Output guardrail: before the answer is returned or stored.
+            output_decision = await guardrails.enforce(
+                llm_response.content or "", GuardrailStage.OUTPUT, policy, "model_response", audit_ctx
+            )
+            response_content = output_decision.text
             
             # Store memory
-            if context.config.get("memory_enabled", True) and context.session_id:
+            if context.config.get("memory_enabled", True) and context.session_id and self.memory_service is not None:
                 logger.debug(f"[EXEC-LOGIC] Storing memory for execution {context.execution_id}")
                 await self.memory_service.store_memory(
                     agent_id=context.agent_id,
-                    content=f"InOut: {context.input_data} -> {llm_response.content}",
+                    content=f"InOut: {user_content} -> {response_content}",
                     session_id=context.session_id,
                     metadata={"execution_id": context.execution_id}
                 )
@@ -699,7 +717,7 @@ class AgentExecutorService(BaseService):
             result = AgentExecutionResult(
                 execution_id=context.execution_id,
                 status=ExecutionStatus.COMPLETED,
-                output_data={"content": llm_response.content, "model": llm_response.model},
+                output_data={"content": response_content, "model": llm_response.model},
                 tokens_used=total_tokens_used,
                 execution_time_ms=execution_time_ms,
                 cost=cost,
@@ -709,6 +727,19 @@ class AgentExecutorService(BaseService):
             logger.info(f"[EXEC-LOGIC] Updating execution result to COMPLETED for {context.execution_id}")
             await self._update_execution_result(result)
             logger.info(f"[EXEC-LOGIC] Execution {context.execution_id} completed successfully in {execution_time_ms}ms")
+            return result
+
+        except GuardrailBlocked as e:
+            logger.warning(f"[EXEC-LOGIC] Execution {context.execution_id} blocked: {e}")
+            result = AgentExecutionResult(
+                execution_id=context.execution_id,
+                status=ExecutionStatus.BLOCKED,
+                output_data={"blocked": True, "guardrails": e.decision.to_dict()},
+                error_message=str(e),
+                execution_time_ms=int((time.time() - start_time) * 1000),
+                completed_at=datetime.utcnow()
+            )
+            await self._update_execution_result(result)
             return result
 
         except Exception as e:
@@ -728,6 +759,99 @@ class AgentExecutorService(BaseService):
             logger.debug(f"[EXEC-LOGIC] Cleaning up execution {context.execution_id}")
             self._cleanup_execution(context.execution_id)
             logger.debug(f"[EXEC-LOGIC] Cleanup completed for execution {context.execution_id}")
+
+    # --- Guardrail helpers -------------------------------------------------
+
+    def _get_guardrails(self) -> GuardrailPipeline:
+        """Return the guardrail pipeline. Raises if guardrails are misconfigured (fail closed)."""
+        if self._guardrails is None:
+            self._guardrails = build_guardrail_pipeline(audit_sink=self._audit_guardrail_decision)
+        return self._guardrails
+
+    @staticmethod
+    def _default_pii_mode() -> str:
+        from ..config.settings import get_settings
+        return get_settings().guardrails.pii_mode
+
+    @staticmethod
+    def _extract_user_input(input_data: Any):
+        """Return (user_message, chat_history) from the run's input."""
+        chat_history: List[Dict[str, Any]] = []
+        if isinstance(input_data, dict):
+            if "message" in input_data:
+                user_content = str(input_data["message"])
+            elif "input" in input_data:
+                user_content = str(input_data["input"])
+            else:
+                user_content = str(input_data)
+            history = input_data.get("chat_history")
+            if isinstance(history, list):
+                chat_history = [
+                    {"role": h["role"], "content": str(h["content"])}
+                    for h in history
+                    if isinstance(h, dict) and "role" in h and "content" in h
+                ]
+        else:
+            user_content = str(input_data)
+        return user_content, chat_history
+
+    async def _screen_chat_history(self, guardrails: GuardrailPipeline, policy: GuardrailPolicy,
+                                   chat_history: List[Dict[str, Any]], audit_ctx: Dict[str, Any]):
+        """Client-supplied history is input too: check it once, block if unsafe, redact PII per message."""
+        if not chat_history:
+            return chat_history
+        joined = "\n".join(f"{h['role']}: {h['content']}" for h in chat_history)
+        decision = await guardrails.enforce(joined, GuardrailStage.INPUT, policy, "chat_history", audit_ctx)
+        if decision.action == GuardrailAction.REDACT:
+            chat_history = [{**h, "content": redact_pii(h["content"])[0]} for h in chat_history]
+        return chat_history
+
+    async def _screen_context(self, guardrails: GuardrailPipeline, policy: GuardrailPolicy,
+                              items: List[str], label: str, audit_ctx: Dict[str, Any]) -> List[str]:
+        """Screen untrusted context items. Unsafe items are dropped; a failed check blocks the run."""
+        kept: List[str] = []
+        for i, item in enumerate(items):
+            decision = await guardrails.check(item, GuardrailStage.CONTEXT, policy, f"{label}[{i}]", audit_ctx)
+            if decision.failed_closed:
+                raise GuardrailBlocked(decision)
+            if decision.blocked:
+                logger.warning(f"[GUARDRAILS] Dropped {label}[{i}]: {decision.summary()}")
+                continue
+            kept.append(decision.text)
+        return kept
+
+    async def _audit_guardrail_decision(self, decision: GuardrailDecision, ctx: Dict[str, Any]) -> None:
+        """Record every guardrail decision in the audit trail (committed with the execution result)."""
+        from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
+
+        user_uuid = None
+        if ctx.get("user_id"):
+            try:
+                user_uuid = uuid.UUID(str(ctx["user_id"]))
+            except ValueError:
+                user_uuid = None
+        triggered = decision.action != GuardrailAction.ALLOW
+        if decision.blocked:
+            severity = AuditSeverity.HIGH
+        elif triggered:
+            severity = AuditSeverity.MEDIUM
+        else:
+            severity = AuditSeverity.LOW
+        self.session.add(AuditLog(
+            event_type=(AuditEventType.GUARDRAIL_TRIGGERED if triggered else AuditEventType.GUARDRAIL_CHECKED).value,
+            event_id=str(uuid.uuid4()),
+            correlation_id=str(ctx.get("execution_id") or uuid.uuid4()),
+            user_id=user_uuid,
+            session_id=ctx.get("session_id"),
+            source_service="agent_executor",
+            resource_type="agent",
+            resource_id=str(ctx.get("agent_id")) if ctx.get("agent_id") else None,
+            action=f"guardrail_{decision.stage.value}",
+            outcome=(AuditOutcome.FAILURE if decision.blocked else AuditOutcome.SUCCESS).value,
+            severity=severity.value,
+            message=f"{decision.stage.value}/{decision.label}: {decision.action.value}",
+            details=decision.to_dict(),
+        ))
 
     def _cleanup_execution(self, execution_id: str):
         if execution_id in self.lifecycle.active_executions:
