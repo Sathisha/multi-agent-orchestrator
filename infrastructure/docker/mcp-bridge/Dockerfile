@@ -1,4 +1,4 @@
-FROM node:22-slim
+FROM node:26-slim
 
 # Install basic utilities potentially needed by tools, plus Debian security fixes
 RUN apt-get update && apt-get upgrade -y && apt-get install -y \
