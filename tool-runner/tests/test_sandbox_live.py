@@ -91,3 +91,31 @@ def test_timeout():
 def test_output_cap():
     with pytest.raises(SandboxError, match="too large"):
         run("import os\ndef execute(i, c=None):\n    os.write(1, b'x' * 5_000_000)")
+
+
+def test_warm_pool_containers_share_no_state():
+    from runner.warm_pool import WarmPool
+
+    pool = WarmPool(CFG, size=2, network_size=0)
+    try:
+        pool.fill()
+        assert pool.ready_count(False) == 2
+        write = (
+            "import os\n"
+            "def execute(i, c=None):\n"
+            "    open('/tmp/marker', 'w').write('left behind')\n"
+            "    os.environ['LEAK'] = '1'\n"
+            "    return os.uname().nodename\n"
+        )
+        read = (
+            "import os\n"
+            "def execute(i, c=None):\n"
+            "    return [os.path.exists('/tmp/marker'), os.environ.get('LEAK'),\n"
+            "            os.uname().nodename]\n"
+        )
+        first = run_tool(CFG, write, {}, {}, pool=pool).result
+        exists, leak, second = run_tool(CFG, read, {}, {}, pool=pool).result
+        assert pool.hits == 2
+        assert first != second and not exists and leak is None
+    finally:
+        pool.stop()

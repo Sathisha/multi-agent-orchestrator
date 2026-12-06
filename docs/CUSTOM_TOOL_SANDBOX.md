@@ -128,6 +128,37 @@ PUT /tools/{id}
 * A tool can still send its secrets to any host in its `allowed_hosts`. Keep
   that list to the API the key is for.
 
+### Warm pool
+
+Starting a container is most of a call's overhead. The runner keeps
+`TOOL_SANDBOX_WARM_POOL` containers without network (Compose default 2) and
+`TOOL_SANDBOX_WARM_POOL_NETWORK` on the egress network (default 1) started
+and waiting. Measured on one host, a trivial tool went from about 215 ms to
+about 65 ms. Set both to 0 to turn the pool off.
+
+What does not change:
+
+* A warm container is started with the same `docker run` flags as a cold one
+  (same limits, user, read-only root, network, runtime), plus a label.
+* No tool code is in it until a call arrives. Its harness writes `READY` and
+  waits on stdin.
+* **Each container runs one call and is removed** (`--rm`). Containers never
+  go back to the pool, so no files, processes, imported modules or
+  environment pass from one call to the next. A live test checks this.
+* Network containers sit on the internal `tool-egress` network with no proxy
+  credentials. The call sends its own (signed for that call, with its
+  allow-list and expiry) in the payload. The harness accepts only the
+  `HTTP(S)_PROXY` and `NO_PROXY` variables from there.
+
+Unused containers are replaced after `TOOL_SANDBOX_WARM_MAX_AGE` seconds (600),
+so an updated sandbox image is picked up. They exit on their own if the
+runner stops, and the runner kills leftovers when it starts. If a warm
+container can't start (for example, an old sandbox image without `--warm`
+support), the pool waits 30 s before trying again and calls start cold.
+
+**Upgrading:** rebuild the sandbox image (`docker compose build
+tool-sandbox-image`) together with the runner, or the pool stays empty.
+
 ### gVisor
 
 On a Linux host, install gVisor
@@ -192,6 +223,9 @@ returns the tool's result.
 * `tool-runner/tests/test_runner.py`: command flags, request validation, auth.
 * `tool-runner/tests/test_audit.py`: call ids in credentials, egress event
   files, the proxy recording events and exit reasons.
+* `tool-runner/tests/test_warm_pool.py`: warm containers have the same
+  flags, are used once, carry per-call proxy settings, are replaced when old,
+  and calls fall back to cold starts.
 * `backend/tests/unit/test_tool_audit.py`: one audit row per run, what it
   holds, and that inputs, outputs and secrets stay out.
 * `tool-runner/tests/test_egress.py`: allow-list rules, address checks,
@@ -220,5 +254,5 @@ secrets: add a name and value, or remove one. Values are never shown again.
 
 ## Still to do
 
-1. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
-   cost per call matters.
+Nothing from the original plan. Possible next steps: an audit log view in
+the UI, and a socket proxy in front of the Docker socket.

@@ -132,6 +132,9 @@ services:
       - TOOL_EGRESS_PROXY_KEY=${TOOL_EGRESS_PROXY_KEY:-${TOOL_RUNNER_TOKEN:-}}
       # Egress events per call, written by the egress proxy, read into the audit log.
       - TOOL_EGRESS_EVENTS_DIR=/var/lib/tool-egress
+      # Pre-started containers per kind (no network / network), one call each. 0 turns it off.
+      - TOOL_SANDBOX_WARM_POOL=${TOOL_SANDBOX_WARM_POOL:-2}
+      - TOOL_SANDBOX_WARM_POOL_NETWORK=${TOOL_SANDBOX_WARM_POOL_NETWORK:-1}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - tool-egress-events:/var/lib/tool-egress

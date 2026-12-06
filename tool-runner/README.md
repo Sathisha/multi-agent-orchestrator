@@ -29,6 +29,8 @@ Standard library only. It needs the Docker CLI and the engine socket.
 | `TOOL_SANDBOX_MEMORY` / `_CPUS` / `_PIDS_LIMIT` / `_TMP_SIZE` | `256m` / `0.5` / `64` / `16m` | Per-call limits |
 | `TOOL_SANDBOX_MAX_TIMEOUT` | `120` | Upper bound on a call's timeout, in seconds |
 | `TOOL_RUNNER_MAX_CONCURRENCY` | `4` | Calls running at once |
+| `TOOL_SANDBOX_WARM_POOL` / `_NETWORK` | `0` / same | Pre-started containers without / with network access (0-32 each). See below. |
+| `TOOL_SANDBOX_WARM_MAX_AGE` | `600` | Seconds before an unused warm container is replaced |
 | `TOOL_EGRESS_EVENTS_DIR` | (none) | Directory shared with the egress proxy for per-call egress events (audit log). Empty: no events. |
 
 Egress proxy (`python3 -m runner.egress_proxy`): `TOOL_EGRESS_PROXY_KEY`,
