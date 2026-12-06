@@ -439,3 +439,6 @@ backend/reports/
 backend/broken_tests/
 staged_files_list.staged
 git_status_output.txt
+
+# PlantUML render output (regenerate from docs/diagrams/*.puml)
+/out/

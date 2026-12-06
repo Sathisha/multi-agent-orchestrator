@@ -250,7 +250,7 @@ The OpenAPI specification is automatically updated via GitHub Actions when backe
 
 ### Project License
 
-This project is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file for the full license text.
+Copyright 2025-2026 Sathisha NS. This project is licensed under the **Apache License, Version 2.0**. See the [LICENSE](LICENSE) file for the full license text and [NOTICE](NOTICE) for attributions.
 
 Dependencies for this project are predominantly under permissive licenses (MIT, Apache 2.0, BSD) that are safe for commercial use and monetization.
 
@@ -293,4 +293,6 @@ Some models (e.g., Meta Llama) have proprietary licenses with specific terms for
 
 ## 🤝 Contributing
 
-This project is currently in active development. Please refer to the implementation tasks for current development priorities.
+Contributions are welcome! Please read [CONTRIBUTING.md](CONTRIBUTING.md) for setup and pull-request guidelines, and follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+To report a security vulnerability, please see [SECURITY.md](SECURITY.md) instead of opening a public issue.

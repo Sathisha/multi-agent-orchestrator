@@ -1,0 +1,13 @@
+Multi-Agent Orchestrator (AI Agent Framework)
+Copyright 2025-2026 Sathisha NS
+
+This product is licensed under the Apache License, Version 2.0
+(see the LICENSE file).
+
+This product includes or extends third-party software, including:
+
+  Ollama - MIT License - Copyright (c) Ollama
+  https://github.com/ollama/ollama
+
+Full third-party attributions are in
+deployment/LICENSES/THIRD-PARTY-NOTICES.md and 3p-dependencies.md.

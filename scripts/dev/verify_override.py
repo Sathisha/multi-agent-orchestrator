@@ -6,7 +6,7 @@ import sys
 import os
 
 # Add backend to path
-sys.path.append(os.path.join(os.getcwd(), 'backend'))
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'backend'))
 
 from shared.database.connection import get_database_session, init_db
 from shared.services.chain_orchestrator import ChainOrchestratorService
