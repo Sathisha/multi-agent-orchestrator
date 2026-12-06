@@ -16,7 +16,7 @@ import {
     Tooltip
 } from '@mui/material'
 import { ContentCopy as CopyIcon, Add as AddIcon } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getAPIKeys, createAPIKey, CreateAPIKeyRequest, CreateAPIKeyResponse } from '../../api/api_keys'
 import { login, AuthResponse } from '../../api/auth'
 import { Chain } from '../../types/chain'
@@ -66,31 +66,30 @@ const UseAsApiModal: React.FC<UseAsApiModalProps> = ({ open, onClose, chain }) =
     const [executionId, setExecutionId] = useState('')
     const queryClient = useQueryClient()
 
-    const { data: apiKeysData } = useQuery(
-        'apiKeys',
-        () => getAPIKeys()
-    )
+    const { data: apiKeysData } = useQuery({
+        queryKey: ['apiKeys'],
+        queryFn: () => getAPIKeys(),
+    })
 
-    const createKeyMutation = useMutation<CreateAPIKeyResponse, Error, CreateAPIKeyRequest>(createAPIKey, {
+    const createKeyMutation = useMutation<CreateAPIKeyResponse, Error, CreateAPIKeyRequest>({
+        mutationFn: createAPIKey,
         onSuccess: (data: CreateAPIKeyResponse) => {
             setCreatedKey(data.key)
             setNewKeyName('')
-            queryClient.invalidateQueries('apiKeys')
-        }
+            queryClient.invalidateQueries({ queryKey: ['apiKeys'] })
+        },
     })
 
-    const loginMutation = useMutation<AuthResponse, Error, void>(
-        () => login({ email, password }),
-        {
-            onSuccess: (data) => {
-                setGeneratedToken(data.access_token)
-                setTokenError(null)
-            },
-            onError: (error) => {
-                setTokenError(error.message || 'Login failed')
-            }
-        }
-    )
+    const loginMutation = useMutation<AuthResponse, Error, void>({
+        mutationFn: () => login({ email, password }),
+        onSuccess: (data) => {
+            setGeneratedToken(data.access_token)
+            setTokenError(null)
+        },
+        onError: (error) => {
+            setTokenError(error.message || 'Login failed')
+        },
+    })
 
     const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
         setTabValue(newValue)
@@ -246,7 +245,7 @@ fetch(url, {
                                         variant="contained"
                                         startIcon={<AddIcon />}
                                         onClick={handleCreateKey}
-                                        disabled={!newKeyName.trim() || createKeyMutation.isLoading}
+                                        disabled={!newKeyName.trim() || createKeyMutation.isPending}
                                     >
                                         Generate Key
                                     </Button>
@@ -311,9 +310,9 @@ fetch(url, {
                                     <Button
                                         variant="contained"
                                         onClick={handleGenerateToken}
-                                        disabled={!email || !password || loginMutation.isLoading}
+                                        disabled={!email || !password || loginMutation.isPending}
                                     >
-                                        {loginMutation.isLoading ? 'Generating...' : 'Generate Token'}
+                                        {loginMutation.isPending ? 'Generating...' : 'Generate Token'}
                                     </Button>
                                 </Box>
                             )}

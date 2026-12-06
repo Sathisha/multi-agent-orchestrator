@@ -31,7 +31,7 @@ import {
   Language as NetworkIcon,
   SmartToy as RobotIcon,
 } from '@mui/icons-material';
-import { useQuery } from 'react-query';
+import { useQuery } from '@tanstack/react-query';
 import {
   getHealthStatus,
   getPerformanceSummary,
@@ -144,42 +144,46 @@ const MonitoringWorkspace: React.FC = () => {
 
   // --- Data Fetching ---
 
-  const { data: health, isLoading: healthLoading, refetch: refetchHealth } = useQuery(
-    'health-status',
-    getHealthStatus,
-    { refetchInterval: POLLING_INTERVAL }
-  );
-
-  const { data: performance, isLoading: perfLoading } = useQuery(
-    'performance-summary',
-    getPerformanceSummary,
-    { refetchInterval: POLLING_INTERVAL }
-  );
-
-  const { data: alertsData } = useQuery('active-alerts', getAlerts, {
+  const { data: health, isLoading: healthLoading, refetch: refetchHealth } = useQuery({
+    queryKey: ['health-status'],
+    queryFn: getHealthStatus,
     refetchInterval: POLLING_INTERVAL,
   });
 
-  const { data: dashboardStats } = useQuery('dashboard-stats', getDashboardStats, {
+  const { data: performance, isLoading: perfLoading } = useQuery({
+    queryKey: ['performance-summary'],
+    queryFn: getPerformanceSummary,
+    refetchInterval: POLLING_INTERVAL,
+  });
+
+  const { data: alertsData } = useQuery({
+    queryKey: ['active-alerts'],
+    queryFn: getAlerts,
+    refetchInterval: POLLING_INTERVAL,
+  });
+
+  const { data: dashboardStats } = useQuery({
+    queryKey: ['dashboard-stats'],
+    queryFn: getDashboardStats,
     refetchInterval: POLLING_INTERVAL,
   });
 
   // History Metrics
-  const { data: cpuHistory, isLoading: cpuHistoryLoading } = useQuery(
-    ['metrics-history', 'cpu_usage'],
-    () => getMetricsHistory('cpu_usage'),
-    { refetchInterval: 60000 }
-  );
-  const { data: memHistory, isLoading: memHistoryLoading } = useQuery(
-    ['metrics-history', 'memory_usage'],
-    () => getMetricsHistory('memory_usage'),
-    { refetchInterval: 60000 }
-  );
-  const { data: agentsHistory, isLoading: agentsHistoryLoading } = useQuery(
-    ['metrics-history', 'active_agents'],
-    () => getMetricsHistory('active_agents'),
-    { refetchInterval: 60000 }
-  );
+  const { data: cpuHistory, isLoading: cpuHistoryLoading } = useQuery({
+    queryKey: ['metrics-history', 'cpu_usage'],
+    queryFn: () => getMetricsHistory('cpu_usage'),
+    refetchInterval: 60000,
+  });
+  const { data: memHistory, isLoading: memHistoryLoading } = useQuery({
+    queryKey: ['metrics-history', 'memory_usage'],
+    queryFn: () => getMetricsHistory('memory_usage'),
+    refetchInterval: 60000,
+  });
+  const { data: agentsHistory, isLoading: agentsHistoryLoading } = useQuery({
+    queryKey: ['metrics-history', 'active_agents'],
+    queryFn: () => getMetricsHistory('active_agents'),
+    refetchInterval: 60000,
+  });
 
   const systemResources = health?.health_checks?.system_resources?.details || {};
 

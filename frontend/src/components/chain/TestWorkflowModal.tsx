@@ -37,7 +37,7 @@ import {
     ExpandMore
 } from '@mui/icons-material';
 import { Node, Edge } from 'reactflow';
-import { useQuery, useMutation, useQueryClient } from 'react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import ReactMarkdown from 'react-markdown';
 
 import { executeChain, getExecution, getExecutionLogs, cancelExecution } from '../../api/chains';
@@ -61,7 +61,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
     const [selectedModelId, setSelectedModelId] = useState<string>('');
 
     // Fetch LLM Models for override
-    const { data: llmModels } = useQuery('llmModels', getModels);
+    const { data: llmModels } = useQuery({ queryKey: ['llmModels'], queryFn: getModels });
 
     // Canvas State
     const [nodes, setNodes] = useState<Node[]>([]);
@@ -99,8 +99,8 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
     }, [chain, open, executionId]);
 
     // Execute Mutation
-    const executeMutation = useMutation(
-        async () => {
+    const executeMutation = useMutation({
+        mutationFn: async () => {
             let data;
             try {
                 // Try parsing as JSON first
@@ -133,60 +133,55 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
 
             return await executeChain(chain.id, payload);
         },
-        {
-            onSuccess: (data: ChainExecution) => {
-                setExecutionId(data.id);
-                setActiveTab(1); // Navigate to Execution tab
-            },
-            onError: (error: any) => {
-                const msg = error.response?.data?.detail || error.message || 'Execution failed';
-                alert(`Execution failed: ${msg}`);
-            }
-        }
-    );
+        onSuccess: (data: ChainExecution) => {
+            setExecutionId(data.id);
+            setActiveTab(1); // Navigate to Execution tab
+        },
+        onError: (error: any) => {
+            const msg = error.response?.data?.detail || error.message || 'Execution failed';
+            alert(`Execution failed: ${msg}`);
+        },
+    });
 
     // Cancel Mutation
-    const cancelMutation = useMutation(
-        async () => {
+    const cancelMutation = useMutation({
+        mutationFn: async () => {
             if (executionId) {
                 await cancelExecution(executionId);
             }
         },
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['executionStatus', executionId]);
-            }
-        }
-    );
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['executionStatus', executionId] });
+        },
+    });
 
     // Poll Execution Details (Full object)
-    const { data: status } = useQuery<ChainExecution>(
-        ['executionDetails', executionId],
-        () => getExecution(executionId!),
-        {
-            enabled: !!executionId,
-            refetchInterval: (data) => {
-                if (!data) return 10000;
-                return ['running', 'pending'].includes(data.status.toLowerCase()) ? 10000 : false;
-            },
-            onSuccess: (data) => {
-                updateVisuals(data);
-            }
-        }
-    );
+    const { data: status } = useQuery<ChainExecution>({
+        queryKey: ['executionDetails', executionId],
+        queryFn: () => getExecution(executionId!),
+        enabled: !!executionId,
+        refetchInterval: (query) => {
+            const data = query.state.data;
+            if (!data) return 10000;
+            return ['running', 'pending'].includes(data.status.toLowerCase()) ? 10000 : false;
+        },
+    });
+
+    // Sync node visuals when execution details change (v5 removed query onSuccess)
+    useEffect(() => {
+        if (status) updateVisuals(status);
+    }, [status]);
 
     // Poll Logs
-    const { data: logs } = useQuery<ChainExecutionLog[]>(
-        ['executionLogs', executionId],
-        () => getExecutionLogs(executionId!, { skip: 0, limit: 1000 }), // Fetch all (limited to 1000)
-        {
-            enabled: !!executionId,
-            refetchInterval: (data) => {
-                // Poll logs at same frequency as status
-                return status && ['running', 'pending'].includes(status.status.toLowerCase()) ? 10000 : false;
-            }
-        }
-    );
+    const { data: logs } = useQuery<ChainExecutionLog[]>({
+        queryKey: ['executionLogs', executionId],
+        queryFn: () => getExecutionLogs(executionId!, { skip: 0, limit: 1000 }), // Fetch all (limited to 1000)
+        enabled: !!executionId,
+        refetchInterval: () => {
+            // Poll logs at same frequency as status
+            return status && ['running', 'pending'].includes(status.status.toLowerCase()) ? 10000 : false;
+        },
+    });
 
     const updateVisuals = (statusData: ChainExecution) => {
         // Update Nodes
@@ -456,9 +451,9 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                             <Button
                                 variant="contained"
                                 color="success"
-                                startIcon={executeMutation.isLoading ? <CircularProgress size={20} color="inherit" /> : <PlayArrow />}
+                                startIcon={executeMutation.isPending ? <CircularProgress size={20} color="inherit" /> : <PlayArrow />}
                                 onClick={() => executeMutation.mutate()}
-                                disabled={executeMutation.isLoading}
+                                disabled={executeMutation.isPending}
                             >
                                 Start Execution
                             </Button>

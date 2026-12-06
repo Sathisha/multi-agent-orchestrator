@@ -15,7 +15,7 @@ import {
     Alert,
 } from '@mui/material';
 import { CloudUpload as CloudUploadIcon, Send as SendIcon } from '@mui/icons-material';
-import { useQuery } from 'react-query';
+import { useQuery } from '@tanstack/react-query';
 import { getModels, getTestStatus, LLMModel } from '../api/llmModels';
 import { testVisionModel } from '../api/visionTest';
 
@@ -29,7 +29,7 @@ const VisionTestWorkspace: React.FC = () => {
     const [error, setError] = useState<string>('');
     const [jobId, setJobId] = useState<string | null>(null);
 
-    const { data: models } = useQuery('llm_models', getModels);
+    const { data: models } = useQuery({ queryKey: ['llm_models'], queryFn: getModels });
 
     // Filter for probable vision models (those with "vision" in name or description, or just allow all for flexibility)
     // For now, let's show all and let the user pick, but ideally we'd flag them.
