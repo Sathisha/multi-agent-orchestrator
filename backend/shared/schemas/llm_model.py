@@ -4,7 +4,7 @@ LLM Model Pydantic Schemas
 
 from typing import Optional, Dict, Any
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from shared.models.llm_model import LLMProvider
 
 
@@ -35,9 +35,22 @@ class LLMModelUpdate(BaseModel):
 
 
 class LLMModelResponse(LLMModelBase):
-    """Schema for LLM model API responses."""
+    """Schema for LLM model API responses.
+
+    The API key is write-only: responses never include it, only whether one
+    is stored.
+    """
     id: UUID
-    api_key: Optional[str] = Field(None, description="API key for the model (masked)")
+    has_api_key: bool = Field(
+        False,
+        validation_alias="api_key",
+        description="Whether an API key is stored for this model",
+    )
+
+    @field_validator("has_api_key", mode="before")
+    @classmethod
+    def _key_present(cls, value: Any) -> bool:
+        return bool(value)
 
     class Config:
         from_attributes = True

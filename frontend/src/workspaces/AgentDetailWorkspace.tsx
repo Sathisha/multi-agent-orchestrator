@@ -25,6 +25,7 @@ import {
     Agent
 } from '../api/agents'
 import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
+import apiClient from '../api/client'
 import { getTools, Tool } from '../api/tools'
 import { getRoles } from '../api/users'
 import { getAgentRoles, assignAgentRole, revokeAgentRole, AgentRoleAssignRequest } from '../api/agents'
@@ -252,21 +253,11 @@ const AgentDetailWorkspace: React.FC = () => {
             if (configModel) llmModelId = configModel.id;
 
 
-            const response = await fetch('/api/v1/agents/refine-prompt', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    original_prompt: systemPrompt,
-                    agent_type: agent?.type || 'conversational',
-                    llm_model_id: llmModelId
-                })
+            const { data: result } = await apiClient.post('/agents/refine-prompt', {
+                original_prompt: systemPrompt,
+                agent_type: agent?.type || 'conversational',
+                llm_model_id: llmModelId
             })
-
-            if (!response.ok) {
-                throw new Error(`Failed to refine prompt: ${response.statusText}`)
-            }
-
-            const result = await response.json()
             if (result.refined_prompt) {
                 setRefinementData(result)
                 setShowRefinementReview(true)
