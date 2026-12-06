@@ -1,143 +1,80 @@
 @startuml flow-agent-execution
 
-title Multi-Agent Orchestrator - Agent Execution Flow
+title Multi-Agent Orchestrator - One Agent Run
+
+skinparam shadowing false
+skinparam sequenceMessageAlign left
 
 actor User
 participant "Web UI" as UI
-participant "Kong Gateway" as Kong
-participant "FastAPI" as API
-participant "Casbin RBAC" as RBAC
-participant "Guardrails" as Guard
-participant "Agent Service" as AgentSvc
-participant "LLM Manager" as LLMManager
-participant "Tool Manager" as ToolMgr
-participant "Memory Service" as Memory
-participant "PostgreSQL" as DB
-participant "ChromaDB" as VectorDB
-participant "LLM Provider" as LLM
+participant "Auth\n(router policy)" as Auth
+participant "Agent executor" as Exec
+participant "Guardrail\npipeline" as Guard
+participant "RAG + memory" as Ctx
+participant "Tool registry\n+ sandbox" as Tools
+participant "LLM provider" as LLM
+database "PostgreSQL" as DB
 
-== Agent Execution Request ==
+User -> UI : Send message
+UI -> Auth : POST /api/v1/agents/{id}/execute\nAuthorization: Bearer <token>
+Auth -> DB : user, roles
+alt no token / no agent.execute
+  Auth --> UI : 401 / 403
+end
+Auth -> Exec : run
 
-User -> UI: Click "Test Agent"\nEnter Input
-UI -> Kong: POST /api/agents/{id}/execute\n{input: "user query"}
-Kong -> API: Forward Request +\nJWT Token
-
-API -> RBAC: Check Permission\n(user, agent, execute)
-RBAC -> DB: Load Policies
-DB --> RBAC: RBAC Rules
-RBAC --> API: Permission Granted
-
-API -> Guard: Validate Input
-Guard -> Guard: Check for Injection Attacks
-Guard -> Guard: Content Safety Check
-Guard --> API: Input Valid
-
-== Agent Configuration Load ==
-
-API -> AgentSvc: Execute Agent
-AgentSvc -> DB: Load Agent Config\n(system_prompt, tools, llm_model_id)
-DB --> AgentSvc: Agent Configuration
-
-AgentSvc -> DB: Load LLM Model Config
-DB --> AgentSvc: LLM Model Details\n(provider, api_key, parameters)
-
-== Memory Retrieval ==
-
-AgentSvc -> Memory: Get Relevant Context\n(agent_id, session_id, query)
-Memory -> VectorDB: Semantic Search\n(query_embedding)
-VectorDB --> Memory: Related Memories
-Memory -> DB: Get Conversation History
-DB --> Memory: Recent Messages
-Memory --> AgentSvc: Context + History
-
-== LLM Request Preparation ==
-
-AgentSvc -> AgentSvc: Build Prompt:\n- System Prompt\n- Context from Memory\n- User Input\n- Available Tools
-
-AgentSvc -> LLMManager: Generate Response\n(prompt, model_config, tools)
-
-== First LLM Call ==
-
-LLMManager -> LLMManager: Add Rate Limiting\n(5 calls/min globally)
-LLMManager -> LLM: API Call with Tools\n(Retry with Tenacity)
-activate LLM
-LLM -> LLM: Process Request
-LLM --> LLMManager: Response with\nTool Calls
-deactivate LLM
-
-== Tool Execution (if needed) ==
-
-alt LLM Requests Tool Use
-    LLMManager --> AgentSvc: Tool Calls Requested
-    
-    loop For Each Tool Call
-        AgentSvc -> ToolMgr: Execute Tool\n(tool_name, parameters)
-        ToolMgr -> ToolMgr: Validate Parameters
-        ToolMgr -> ToolMgr: Execute Tool Logic\n(e.g., web_search, calculator)
-        ToolMgr --> AgentSvc: Tool Result
-    end
-    
-    == Second LLM Call (with Tool Results) ==
-    
-    AgentSvc -> AgentSvc: Add Tool Results\nto Messages
-    AgentSvc -> LLMManager: Generate Final Response
-    LLMManager -> LLM: API Call with\nTool Results
-    activate LLM
-    LLM -> LLM: Process Tool Results
-    LLM --> LLMManager: Final Response
-    deactivate LLM
+== Input ==
+Exec -> Guard : input stage: user message, chat history
+Guard -> Guard : rule pre-filter (injection, topics, PII)
+Guard -> Guard : classifier (Llama Guard or OpenAI moderation)
+Guard -> DB : audit row (stage, verdicts, policy version)
+alt violation or classifier unavailable
+  Guard --> Exec : block
+  Exec -> DB : status = blocked
+  Exec --> UI : Blocked notice
 end
 
-LLMManager --> AgentSvc: Final LLM Response
+== Context ==
+Exec -> Ctx : knowledge-base chunks, recalled memories
+Ctx --> Exec : results
+Exec -> Guard : context stage, each item
+Guard --> Exec : drop flagged items
+Exec -> Exec : wrap context as <untrusted_data>
 
-== Response Validation & Storage ==
+== Model and tools ==
+alt native tool calling (OpenAI, Azure OpenAI, Anthropic\nwith AGENT_RUNTIME_NATIVE_TOOLS=true)
+  loop until answer, max steps / tool calls
+    Exec -> LLM : messages + tool definitions
+    LLM --> Exec : tool calls
+    Exec -> Tools : run each tool
+    Tools --> Exec : result
+    Exec -> Guard : context stage (tool result)
+  end
+  LLM --> Exec : answer
+else prompt-based tool picking (default)
+  Exec -> LLM : which tool fits?
+  Exec -> Tools : run chosen tool
+  Exec -> Guard : context stage (tool results)
+  Exec -> LLM : prompt with screened context
+  LLM --> Exec : answer
+end
 
-AgentSvc -> Guard: Validate Output
-Guard -> Guard: Check for Sensitive Data
-Guard -> Guard: Content Safety Check
-Guard --> AgentSvc: Output Safe
+== Output ==
+Exec -> Guard : output stage: answer
+alt violation
+  Exec -> DB : status = blocked (answer not stored)
+  Exec --> UI : Blocked notice
+else allowed
+  Exec -> Ctx : store exchange in memory
+  Exec -> DB : execution record (tokens, duration)
+  Exec --> UI : Answer
+end
 
-AgentSvc -> Memory: Store Interaction\n(user_input, llm_response, tools_used)
-Memory -> VectorDB: Store as Embedding
-VectorDB --> Memory: Stored
-Memory -> DB: Save to History
-DB --> Memory: Saved
-
-AgentSvc -> DB: Log Execution\n(agent_id, input, output, tokens, cost, duration)
-DB --> AgentSvc: Execution Logged
-
-== Response to User ==
-
-AgentSvc --> API: Execution Result\n(response, tool_calls, metadata)
-API --> Kong: Success Response
-Kong --> UI: Agent Response
-UI --> User: Display Result +\nTool Usage
-
-note right of LLMManager
-  **Rate Limiting:**
-  - Global: 5 calls/min
-  - Waits for slot if limit reached
-  
-  **Retry Logic:**
-  - Exponential backoff
-  - Max 3 retries
-  - Handles rate limits & transient errors
-end note
-
-note right of Memory
-  **Memory System:**
-  - Short-term: Conversation history
-  - Long-term: Vector embeddings
-  - Semantic search for context
-  - Configurable:  OpenAI or Local embeddings
-end note
-
-note right of Guard
-  **Guardrails:**
-  - Input: Injection prevention
-  - Output: PII redaction
-  - Content safety
-  - Token/size limits
+note over Tools
+  Custom tool code runs in a throwaway
+  container: no secrets, read-only,
+  resource limits, network only to the
+  tool's allowed hosts via the egress proxy.
 end note
 
 @enduml

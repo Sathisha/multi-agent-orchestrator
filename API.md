@@ -1,559 +1,128 @@
-# API Documentation
+# API
 
-Welcome to the Multi-Agent Orchestrator API documentation. This guide provides comprehensive information about all available APIs, authentication, and common use cases.
+The backend is a FastAPI app. The complete, always-current reference is generated from the code:
 
-## 📚 Quick Links
+- **Swagger UI:** http://localhost:8001/docs on a running stack
+- **ReDoc:** http://localhost:8001/redoc
+- **OpenAPI JSON:** http://localhost:8001/openapi.json
 
-- **[Interactive API Docs (Swagger UI)](https://sathisha.github.io/multi-agent-orchestrator/api/swagger-ui.html)** - Test APIs in your browser
-- **[OpenAPI Specification](https://sathisha.github.io/multi-agent-orchestrator/api/openapi.json)** - Download machine-readable spec
-- **[Local API Docs](http://localhost:8000/docs)** - When running locally
+This page covers authentication and the most common calls. All paths are under `/api/v1`. Port 8001 is the Docker Compose default; inside the Compose network the backend listens on 8000.
 
-## 🎯 Overview
+## Authentication
 
-The Multi-Agent Orchestrator provides a comprehensive REST API for creating, managing, and executing AI agents and workflows. The API is built with FastAPI and follows OpenAPI 3.1 standards.
+Every route needs a login except `POST /api/v1/auth/login`, `POST /api/v1/auth/refresh`, `POST /api/v1/auth/register` (only when `SECURITY_ALLOW_SELF_REGISTRATION=true`), `GET /health` and `GET /metrics`. Without a token you get `401`; without the permission you get `403`. Roles and permissions are in [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
 
-### Base URL
+### Sign in
 
-**Development:** `http://localhost:8000`  
-**Production:** Configure based on your deployment
-
-### API Versioning
-
-The API uses URL path versioning for backward compatibility:
-- **v1**: `/api/v1/*` - Current stable version
-- Legacy endpoints without version prefix are supported but deprecated
-
-## 🔐 Authentication
-
-The API supports multiple authentication methods:
-
-### 1. API Key Authentication (Recommended for Integrations)
-
-API keys provide secure, revocable access to the API without requiring user credentials.
-
-**Creating an API Key:**
 ```bash
-POST /api/api-keys
-Content-Type: application/json
-Authorization: Bearer <your-jwt-token>
-
-{
-  "name": "My Integration Key",
-  "expires_at": "2026-12-31T23:59:59Z",
-  "scopes": ["agents:read", "agents:execute"]
-}
+curl -s -X POST http://localhost:8001/api/v1/auth/login \
+  -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "..."}'
 ```
 
-**Using an API Key:**
-```bash
-GET /api/agents
-X-API-Key: <your-api-key>
-```
-
-**Available Scopes:**
-- `agents:read` - Read agent configurations
-- `agents:write` - Create and update agents
-- `agents:execute` - Execute agents and workflows
-- `agents:delete` - Delete agents
-- `models:read` - Read LLM model configurations
-- `models:write` - Manage LLM models
-- `admin:*` - Full administrative access
-
-### 2. JWT Bearer Token Authentication
-
-For user-based authentication, the API uses JWT tokens.
-
-**Login:**
-```bash
-POST /api/auth/login
-Content-Type: application/json
-
-{
-  "username": "your-username",
-  "password": "your-password"
-}
-```
-
-**Response:**
 ```json
-{
-  "access_token": "eyJhbGciOiJIUzI1NiIs...",
-  "token_type": "bearer",
-  "expires_in": 3600
-}
+{ "access_token": "eyJ...", "refresh_token": "eyJ...", "token_type": "bearer", "expires_in": 1800 }
 ```
 
-**Using JWT Token:**
+Send the access token on every call:
+
 ```bash
-GET /api/agents
-Authorization: Bearer eyJhbGciOiJIUzI1NiIs...
+TOKEN=...   # access_token from above
+curl http://localhost:8001/api/v1/agents -H "Authorization: Bearer $TOKEN"
 ```
 
-### 3. Session-Based Authentication
+Get a new access token with `POST /api/v1/auth/refresh` and the refresh token. `GET /api/v1/auth/me/permissions` lists what the signed-in user may do.
 
-The API also supports session cookies for web applications.
+### API keys
 
-## 📡 Core API Endpoints
+For machine-to-machine calls, create a key (shown once):
+
+```bash
+curl -X POST http://localhost:8001/api/v1/api-keys/ \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "CRM integration", "expires_at": "2027-12-31T23:59:59Z"}'
+```
+
+A key acts with its owner's permissions and is accepted only where an endpoint opts in. Today that is **only** `POST /api/v1/chains/{chain_id}/execute`. Send it as `X-API-Key: <key>`. Reading results needs a user token.
+
+## Common calls
 
 ### Agents
 
-Manage AI agents with custom configurations and capabilities.
-
-#### List All Agents
 ```bash
-GET /api/agents
-```
-
-#### Create Agent
-```bash
-POST /api/agents
-Content-Type: application/json
-
-{
-  "name": "Customer Support Agent",
-  "description": "Handles customer inquiries",
-  "system_prompt": "You are a helpful customer support agent...",
-  "llm_model_id": 1,
-  "temperature": 0.7,
-  "max_tokens": 2000,
-  "tools": ["web_search", "knowledge_base"]
-}
-```
-
-#### Get Agent Details
-```bash
-GET /api/agents/{agent_id}
-```
-
-#### Update Agent
-```bash
-PUT /api/agents/{agent_id}
-Content-Type: application/json
-
-{
-  "name": "Updated Agent Name",
-  "temperature": 0.8
-}
-```
-
-#### Delete Agent
-```bash
-DELETE /api/agents/{agent_id}
-```
-
-### Agent Execution
-
-Execute agents and workflows with input data.
-
-#### Execute Agent
-```bash
-POST /api/agents/{agent_id}/execute
-Content-Type: application/json
-
-{
-  "input": "What is the weather in San Francisco?",
-  "context": {
-    "user_id": "user123",
-    "session_id": "session456"
-  },
-  "streaming": false
-}
-```
-
-#### Execute Workflow (BPMN)
-```bash
-POST /api/v1/chains/{chain_id}/execute
-Content-Type: application/json
-
-{
-  "input_data": {
-    "query": "Analyze customer sentiment",
-    "source": "support_tickets"
-  }
-}
-```
-
-#### Get Execution Status
-```bash
-GET /api/v1/executions/{execution_id}
-```
-
-#### Get Execution Logs
-```bash
-GET /api/v1/executions/{execution_id}/logs
-```
-
-### LLM Models
-
-Manage language model configurations.
-
-#### List Models
-```bash
-GET /api/llm-models
-```
-
-#### Create Model Configuration
-```bash
-POST /api/llm-models
-Content-Type: application/json
-
-{
-  "name": "GPT-4",
-  "provider": "openai",
-  "model_identifier": "gpt-4",
-  "api_key": "sk-...",
-  "parameters": {
-    "temperature": 0.7,
-    "max_tokens": 4000
-  }
-}
-```
-
-#### Test Model
-```bash
-POST /api/llm-models/{model_id}/test
-Content-Type: application/json
-
-{
-  "prompt": "Hello, how are you?",
-  "temperature": 0.7
-}
-```
-
-### LLM Providers
-
-Manage LLM provider configurations (OpenAI, Anthropic, Azure OpenAI, Ollama).
-
-#### List Providers
-```bash
-GET /api/llm-providers
-```
-
-#### Create Provider
-```bash
-POST /api/llm-providers
-Content-Type: application/json
-
-{
-  "name": "OpenAI Production",
-  "provider_type": "openai",
-  "api_key": "sk-...",
-  "config": {
-    "organization": "org-..."
-  }
-}
-```
-
-### Tools & MCP Servers
-
-Manage tools and Model Context Protocol (MCP) servers.
-
-#### List Tools
-```bash
-GET /api/tools
-```
-
-#### List MCP Servers
-```bash
-GET /api/mcp-servers
-```
-
-#### Create MCP Server
-```bash
-POST /api/mcp-servers
-Content-Type: application/json
-
-{
-  "name": "Web Search Server",
-  "server_type": "stdio",
-  "command": "python",
-  "args": ["-m", "mcp_server_web_search"],
-  "enabled": true
-}
-```
-
-### Memory & Context
-
-Manage agent memory and conversation context.
-
-#### Store Memory
-```bash
-POST /api/memory
-Content-Type: application/json
-
-{
-  "agent_id": 1,
-  "session_id": "session123",
-  "content": "User prefers concise answers",
-  "memory_type": "preference"
-}
-```
-
-#### Search Memory
-```bash
-POST /api/memory/search
-Content-Type: application/json
-
-{
-  "agent_id": 1,
-  "query": "user preferences",
-  "limit": 5
-}
-```
-
-### Monitoring & Health
-
-System monitoring and health check endpoints.
-
-#### Health Check
-```bash
-GET /health
-```
-
-#### System Metrics
-```bash
-GET /api/monitoring/metrics
-```
-
-#### Database Health
-```bash
-GET /api/monitoring/database
-```
-
-#### Cache Health
-```bash
-GET /api/monitoring/cache
-```
-
-## 🚀 Common Use Cases
-
-### Use Case 1: Execute a Simple Agent
-
-```bash
-# 1. Create an agent
-curl -X POST http://localhost:8000/api/agents \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
+# Create
+curl -X POST http://localhost:8001/api/v1/agents \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
   -d '{
     "name": "Q&A Agent",
-    "system_prompt": "You are a helpful assistant",
-    "llm_model_id": 1
+    "type": "conversational",
+    "system_prompt": "You are a helpful assistant.",
+    "config": {"llm_provider": "ollama", "model_name": "llama3.2", "temperature": 0.7},
+    "available_tools": []
   }'
 
-# 2. Execute the agent
-curl -X POST http://localhost:8000/api/agents/1/execute \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "input": "What is the capital of France?"
-  }'
+# Run
+curl -X POST http://localhost:8001/api/v1/agents/$AGENT_ID/execute \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"input_data": {"message": "What is the capital of France?"}, "session_id": "demo-1"}'
+
+# Past runs
+curl http://localhost:8001/api/v1/agents/$AGENT_ID/executions -H "Authorization: Bearer $TOKEN"
 ```
 
-### Use Case 2: Create and Execute a Workflow
+A run can end with status `blocked` when a guardrail stops it; `output_data.guardrails` then holds the decision ([docs/GUARDRAILS.md](docs/GUARDRAILS.md)).
+
+Other agent routes: `GET/PUT/DELETE /agents/{id}`, `/agents/{id}/activate|deactivate`, `/agents/{id}/memories`, `/agents/{id}/roles`, `/agents/refine-prompt`. Long-running and background runs live under `/agent-executor/`.
+
+### Workflows (chains)
 
 ```bash
-# 1. Create a workflow (BPMN)
-curl -X POST http://localhost:8000/api/v1/chains \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "name": "Customer Support Workflow",
-    "description": "Multi-step customer support process",
-    "workflow_definition": {...}
-  }'
+# Start (returns 202 and an execution id)
+curl -X POST http://localhost:8001/api/v1/chains/$CHAIN_ID/execute \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"input_data": {"message": "Analyse this quarterly report..."}, "execution_name": "Q3 run"}'
 
-# 2. Execute the workflow
-curl -X POST http://localhost:8000/api/v1/chains/1/execute \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "input_data": {
-      "customer_query": "I need help with my order"
-    }
-  }'
+# Poll
+curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/status -H "Authorization: Bearer $TOKEN"
 
-# 3. Check execution status
-curl -X GET http://localhost:8000/api/v1/executions/abc-123 \
-  -H "Authorization: Bearer YOUR_TOKEN"
+# Full result and logs
+curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID -H "Authorization: Bearer $TOKEN"
+curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/logs -H "Authorization: Bearer $TOKEN"
 ```
 
-### Use Case 3: Agent with Tools
+Status is one of `pending`, `running`, `paused`, `completed`, `failed`, `cancelled` or `blocked`. Cancel with `POST /chains/executions/{id}/cancel`. See [docs/workflow_usage.md](docs/workflow_usage.md).
+
+### Chat
+
+`POST /chat/sessions` with a `chain_id` (chat runs a workflow), then `POST /chat/sessions/{id}/messages`. History is at `GET /chat/sessions/{id}`.
+
+### Models
 
 ```bash
-# 1. Create agent with tools enabled
-curl -X POST http://localhost:8000/api/agents \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "name": "Research Agent",
-    "system_prompt": "You help users research topics",
-    "llm_model_id": 1,
-    "tools": ["web_search", "wikipedia"]
-  }'
-
-# 2. Execute with tool usage
-curl -X POST http://localhost:8000/api/agents/1/execute \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "input": "Find recent news about AI advancements"
-  }'
+curl -X POST http://localhost:8001/api/v1/llm-models/ \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"name": "gpt-4o", "provider": "openai", "api_key": "sk-..."}'
 ```
 
-### Use Case 4: Expose Workflow as API
+The key is stored encrypted and is never returned. `GET /llm-models/discover-ollama` lists local Ollama models; `POST /llm-models/test` tries a model. Creating, changing and deleting models needs `system.configure`.
 
-```bash
-# 1. Create API key for workflow
-curl -X POST http://localhost:8000/api/api-keys \
-  -H "Content-Type: application/json" \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -d '{
-    "name": "Workflow API Key",
-    "scopes": ["agents:execute"],
-    "metadata": {
-      "workflow_id": 1
-    }
-  }'
+### Tools and MCP servers
 
-# 2. External users can call with API key
-curl -X POST http://localhost:8000/api/v1/chains/1/execute \
-  -H "Content-Type: application/json" \
-  -H "X-API-Key: YOUR_API_KEY" \
-  -d '{
-    "input_data": {...}
-  }'
-```
+- Tools: `GET/POST /tools`, `GET/PUT/DELETE /tools/{id}`, `POST /tools/{id}/execute`, `GET /tools/discover/`. See [docs/TOOLS.md](docs/TOOLS.md).
+- MCP servers: `GET/POST /mcp-servers/`, `/mcp-servers/{id}/connect`, `/mcp-servers/{id}/introspect`. Secrets are masked in responses.
 
-## ⚡ Rate Limiting
+### Knowledge base
 
-The API implements rate limiting to ensure fair usage:
+`POST /rag/sources/pdf` (multipart upload) or `/rag/sources/website`, `GET /rag/sources`, `POST /rag/query`, and `POST /rag/agents/{agent_id}/sources/{source_id}` to attach a source to an agent.
 
-- **Default:** 100 requests per minute per API key
-- **Burst:** Up to 200 requests in a short burst
-- **Headers:** Rate limit info is returned in response headers:
-  - `X-RateLimit-Limit`: Maximum requests per window
-  - `X-RateLimit-Remaining`: Remaining requests
-  - `X-RateLimit-Reset`: Time when limit resets
+### Admin
 
-## 📊 Response Formats
+Users (`/auth/users`), roles (`/auth/roles`), audit logs (`/audit/logs`), monitoring (`/monitoring/...`) and guardrail statistics (`/guardrails/violations/stats`). Most need `super_admin`.
 
-### Success Response
-```json
-{
-  "id": 1,
-  "name": "Agent Name",
-  "created_at": "2026-01-10T14:30:00Z",
-  "data": {...}
-}
-```
+## Rate limits
 
-### Error Response
-```json
-{
-  "detail": "Error message",
-  "error_code": "VALIDATION_ERROR",
-  "timestamp": "2026-01-10T14:30:00Z"
-}
-```
+The backend limits each client IP to 600 requests a minute, 10,000 an hour and bursts of 100, and returns `X-RateLimit-Limit` and `X-RateLimit-Remaining` headers. Over the limit you get `429`.
 
-### HTTP Status Codes
+## Errors
 
-- `200 OK` - Successful GET/PUT request
-- `201 Created` - Successful POST request
-- `204 No Content` - Successful DELETE request
-- `400 Bad Request` - Invalid request data
-- `401 Unauthorized` - Missing or invalid authentication
-- `403 Forbidden` - Insufficient permissions
-- `404 Not Found` - Resource not found
-- `429 Too Many Requests` - Rate limit exceeded
-- `500 Internal Server Error` - Server error
-
-## 🔧 Best Practices
-
-### 1. Use API Keys for Integrations
-For machine-to-machine communication, always use API keys instead of user credentials.
-
-### 2. Handle Rate Limits Gracefully
-```python
-import time
-import requests
-
-def call_api_with_retry(url, headers, data, max_retries=3):
-    for attempt in range(max_retries):
-        response = requests.post(url, headers=headers, json=data)
-        
-        if response.status_code == 429:
-            retry_after = int(response.headers.get('Retry-After', 60))
-            time.sleep(retry_after)
-            continue
-            
-        return response
-    
-    raise Exception("Max retries exceeded")
-```
-
-### 3. Use Appropriate Timeouts
-```python
-import requests
-
-response = requests.post(
-    'http://localhost:8000/api/agents/1/execute',
-    json={'input': 'Hello'},
-    timeout=30  # 30 second timeout
-)
-```
-
-### 4. Validate Input Data
-Always validate and sanitize input data before sending to the API.
-
-### 5. Monitor API Usage
-Use the monitoring endpoints to track API usage and performance.
-
-## 🧪 Testing APIs
-
-### Using cURL
-```bash
-curl -X GET http://localhost:8000/api/agents \
-  -H "Authorization: Bearer YOUR_TOKEN" \
-  -H "Content-Type: application/json"
-```
-
-### Using Python
-```python
-import requests
-
-headers = {
-    'Authorization': 'Bearer YOUR_TOKEN',
-    'Content-Type': 'application/json'
-}
-
-response = requests.get(
-    'http://localhost:8000/api/agents',
-    headers=headers
-)
-
-print(response.json())
-```
-
-### Using Swagger UI
-
-Visit [http://localhost:8000/docs](http://localhost:8000/docs) when running locally to test APIs interactively.
-
-## 📖 Additional Resources
-
-- **[GitHub Repository](https://github.com/Sathisha/multi-agent-orchestrator)** - Source code and examples
-- **[Docker Hub](https://github.com/Sathisha/multi-agent-orchestrator/pkgs/container/multi-agent-orchestrator-backend)** - Pre-built Docker images
-- **[Deployment Guide](DEPLOYMENT.md)** - Production deployment instructions
-
-## 🆘 Support
-
-For issues, questions, or contributions:
-- Open an issue on [GitHub](https://github.com/Sathisha/multi-agent-orchestrator/issues)
-- Check existing documentation and examples
-- Review the [OpenAPI specification](https://sathisha.github.io/multi-agent-orchestrator/api/openapi.json)
-
----
-
-**Last Updated:** January 2026  
-**API Version:** v1  
-**Status:** ✅ Production Ready
+Errors are JSON with a `detail` field. Validation errors (`422`) list each bad field.

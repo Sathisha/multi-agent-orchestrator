@@ -26,5 +26,6 @@ You can expect an acknowledgement within 7 days and an update on the fix plan af
 ## Scope notes
 
 - Guardrails reduce, but cannot fully prevent, prompt injection and unsafe model output. Reports of reproducible guardrail bypasses are welcome.
-- Vulnerabilities in third-party components (Ollama, Keycloak, Kong, PostgreSQL and others) should be reported to those projects; tell us too if this project's configuration makes them exploitable.
+- Vulnerabilities in third-party components (Ollama, PostgreSQL, Redis and others) should be reported to those projects; tell us too if this project's configuration makes them exploitable.
+- Custom tool code runs in a sandbox (see [docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md)). Sandbox escapes, egress allow-list bypasses and ways to reach internal services from a tool are in scope.
 - Never commit real API keys. Use `.env` (ignored by git) based on `.env.example`.

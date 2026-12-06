@@ -30,36 +30,21 @@ plantuml -tpng diagram.puml
 plantuml -tsvg diagram.puml
 ```
 
-#### Alternative: Using the batch script
-```bash
-# Windows
-.\scripts\generate-diagrams.bat
-```
+## Diagrams
 
-## Diagram Categories
+| Source | PNG | Shows |
+|---|---|---|
+| `architecture-overview.puml` | regenerate | Services, the tool sandbox and model providers |
+| `architecture-security.puml` | regenerate | Auth, permissions, guardrails, encrypted keys and sandbox boundaries |
+| `flow-agent-execution.puml` | regenerate | One agent run: guardrail stages, context, native and prompt-based tool calling |
+| `flow-authentication.puml` | regenerate | Sign-in, token and API key checks, permission policy |
+| `flow-workflow-orchestration.puml` | yes | Chain execution |
+| `flow-interactive-workflow.puml` | `interactive-workflow.png` | The smartphone buying guide example |
+| `data-flow-llm-interaction.puml` | yes | LLM request and response data |
+| `data-flow-memory-embeddings.puml` | yes | Memory and embeddings |
+| `user-flow-agent-creation.puml` | yes | Creating an agent in the UI |
 
-### Architecture Diagrams
-- **architecture-overview.puml** - Overall system architecture with all major components
-- **architecture-microservices.puml** - Detailed microservices architecture and communication
-- **architecture-security.puml** - Security architecture (Keycloak, Casbin RBAC, API Gateway)
-
-### Code Flow Diagrams
-- **flow-agent-execution.puml** - Agent execution sequence diagram
-- **flow-workflow-orchestration.puml** - Workflow/chain orchestration flow
-- **flow-authentication.puml** - Authentication and authorization flow
-- **flow-llm-provider.puml** - LLM provider integration flow
-
-### User Flow Diagrams
-- **user-flow-registration.puml** - User registration and onboarding
-- **user-flow-agent-creation.puml** - Agent creation wizard flow
-- **user-flow-workflow-creation.puml** - Workflow/chain creation flow
-- **user-flow-model-management.puml** - LLM model management flow
-
-### Data Flow Diagrams
-- **data-flow-request-response.puml** - End-to-end data flow
-- **data-flow-llm-interaction.puml** - LLM request/response data flow
-- **data-flow-memory-embeddings.puml** - Memory and embedding system flow
-- **data-flow-guardrails.puml** - Guardrails validation flow
+The first four were redrawn in December 2026 for the current system (no Kong, Keycloak or Casbin in the request path). Their PNGs were removed because they showed the old design; run `make diagrams`, or `plantuml -tpng docs/diagrams/*.puml`, and commit the PNGs. The README uses Mermaid versions, which GitHub renders directly.
 
 ## Editing Diagrams
 

@@ -1,8 +1,8 @@
 # Quick Start: Using Built-in Tools with Agents
 
-## 1. Register Built-in Tools (One-time setup)
+## 1. Built-in Tools
 
-After deploying the application, register all built-in tools:
+The backend registers these every time it starts. To register them again by hand:
 
 ```bash
 make setup-tools
@@ -11,7 +11,7 @@ make setup-tools
 This will register:
 - **web_search** - Internet search via DuckDuckGo (no API key)
 - **calculator** - Perform basic math operations
-- **http_fetch** - Fetch content from any URL
+- **http_fetch** - Fetch content from any public URL (private and internal addresses are blocked when tools run in the sandbox)
 - **wikipedia** - Search Wikipedia
 - **datetime** - Get current date/time in any timezone
 - **json_parser** - Parse and extract JSON data
@@ -20,7 +20,8 @@ This will register:
 
 ```bash
 # Get authentication token
-TOKEN="your_auth_token"
+TOKEN=$(curl -s -X POST http://localhost:8001/api/v1/auth/login -H "Content-Type: application/json" \
+  -d '{"email": "you@example.com", "password": "..."}' | jq -r .access_token)
 
 # Get web_search tool ID
 SEARCH_TOOL_ID=$(curl -s http://localhost:8001/api/v1/tools \
@@ -38,7 +39,7 @@ curl -X POST http://localhost:8001/api/v1/agents \
     \"status\": \"active\",
     \"system_prompt\": \"You are a research assistant. When users ask questions, use web search to find current, accurate information. Always cite your sources.\",
     \"config\": {
-      \"model_name\": \"llama3:8b\",
+      \"model_name\": \"llama3.2\",
       \"llm_provider\": \"ollama\",
       \"temperature\": 0.3,
       \"max_tokens\": 1000
