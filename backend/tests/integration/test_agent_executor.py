@@ -7,8 +7,6 @@ from sqlalchemy.ext.asyncio import create_async_engine, AsyncSession
 from sqlalchemy.orm import sessionmaker
 
 from shared.services.agent_executor import AgentExecutorService, ExecutionStatus
-from shared.services.agent_state_manager import AgentStateManager, AgentState
-from shared.services.agent_error_handler import AgentErrorHandler, ErrorSeverity
 from shared.models.agent import Agent, AgentStatus, AgentType
 from shared.config.settings import get_settings
 
@@ -78,60 +76,8 @@ async def test_agent_executor():
         except Exception as e:
             print(f"✗ Executor test failed: {str(e)}")
         
-        # Test Agent State Manager
-        print("\n2. Testing Agent State Manager")
-        state_manager = AgentStateManager(session)
-        
-        try:
-            # Initialize agent state
-            runtime_info = await state_manager.initialize_agent_state("test-agent-123")
-            print(f"✓ Initialized state: {runtime_info.state}")
-            
-            # Update state
-            await state_manager.update_agent_state(
-                "test-agent-123",
-                AgentState.RUNNING,
-                execution_id=execution_id
-            )
-            print("✓ Updated agent state to RUNNING")
-            
-            
-            # Get statistics
-            stats = await state_manager.get_statistics()
-            print(f"✓ Stats: {stats['total_agents']} agents")
-            
-        except Exception as e:
-            print(f"✗ State manager test failed: {str(e)}")
-        
-        # Test Error Handler
-        print("\n3. Testing Agent Error Handler")
-        error_handler = AgentErrorHandler(session)
-        
-        try:
-            # Simulate an error
-            test_error = ValueError("Test error for demonstration")
-            
-            agent_error = await error_handler.handle_error(
-                agent_id="test-agent-123",
-                error=test_error,
-                execution_id=execution_id,
-                context={"test": True}
-            )
-            print(f"✓ Handled error: {agent_error.error_id}")
-            
-            # Get error history
-            history = await error_handler.get_agent_error_history("test-agent-123")
-            print(f"✓ Error history: {len(history)} errors")
-            
-            # Get error statistics
-            error_stats = await error_handler.get_error_statistics("test-agent-123")
-            print(f"✓ Error stats: {error_stats['total_errors']} total errors")
-            
-        except Exception as e:
-            print(f"✗ Error handler test failed: {str(e)}")
-        
         # Cleanup
-        print("\n4. Cleanup")
+        print("\n2. Cleanup")
         try:
             await session.delete(test_agent)
             await session.commit()

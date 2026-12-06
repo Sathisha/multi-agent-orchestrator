@@ -184,8 +184,9 @@ def test_build_tool_definitions_sanitises_and_dedupes_names():
     ("OpenAI", "openai", True),
     ("azure-openai", "azure-openai", True),
     ("Anthropic Claude", "anthropic", True),
-    ("Google Gemini", "google", False),
-    ("ollama", "ollama", False),
+    ("Google Gemini", "google", True),
+    ("ollama", "ollama", True),
+    ("mock", "mock", False),
     (None, "", False),
 ])
 def test_provider_key(raw, key, native):
@@ -266,7 +267,7 @@ async def test_executor_drops_injected_tool_result():
     assert result.output_data["tool_calls"][0]["withheld"] is True
 
 
-@pytest.mark.parametrize("provider,native", [("ollama", True), ("openai", False)])
+@pytest.mark.parametrize("provider,native", [("mock", True), ("openai", False)])
 async def test_executor_keeps_prompt_based_tools_otherwise(provider, native):
     executor, context, settings = _executor(provider=provider, native=native)
     service = _tool_service(4)

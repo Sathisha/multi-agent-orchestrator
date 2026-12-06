@@ -196,9 +196,9 @@ class GuardrailsSettings(BaseSettings):
 class AgentRuntimeSettings(BaseSettings):
     """Agent runtime settings.
 
-    native_tools switches direct agent runs to the provider's own tool calling
-    (OpenAI, Azure OpenAI, Anthropic). Other providers, and runs with the
-    switch off, keep the prompt-based tool selection.
+    native_tools switches agent runs to the provider's own tool calling
+    (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Ollama). With the switch
+    off, runs keep the prompt-based tool selection.
     """
 
     native_tools: bool = Field(default=False, description="Use native tool calling where the provider supports it")

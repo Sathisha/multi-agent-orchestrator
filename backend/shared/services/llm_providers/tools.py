@@ -224,3 +224,154 @@ def from_anthropic_content(content: Optional[List[Any]]) -> Tuple[str, List[Tool
         elif block_type == "text" or (block_type is None and hasattr(block, "text")):
             text += block.text
     return text, calls
+
+
+# --------------------------------------------------------------------------
+# Ollama (/api/chat)
+# --------------------------------------------------------------------------
+
+def _tool_names_by_id(messages: List[Any]) -> Dict[str, str]:
+    """Map tool call id -> tool name from earlier assistant turns."""
+    names: Dict[str, str] = {}
+    for msg in messages:
+        for call in getattr(msg, "tool_calls", None) or []:
+            names[call.id] = call.name
+    return names
+
+
+def to_ollama_messages(messages: List[Any]) -> List[Dict[str, Any]]:
+    """Map LLMMessage objects to Ollama chat messages (tool calls and results included)."""
+    names = _tool_names_by_id(messages)
+    out: List[Dict[str, Any]] = []
+    for msg in messages:
+        if msg.role == "tool":
+            entry: Dict[str, Any] = {"role": "tool", "content": msg.content}
+            if msg.tool_call_id in names:
+                entry["tool_name"] = names[msg.tool_call_id]
+            out.append(entry)
+            continue
+        entry = {"role": msg.role, "content": msg.content}
+        if getattr(msg, "images", None):
+            entry["images"] = msg.images
+        if msg.role == "assistant" and msg.tool_calls:
+            entry["tool_calls"] = [
+                {"function": {"name": c.name, "arguments": c.arguments}} for c in msg.tool_calls
+            ]
+        out.append(entry)
+    return out
+
+
+def apply_ollama_tool_params(payload: Dict[str, Any], request: Any) -> None:
+    """Ollama has no tool_choice: tools are sent unless the choice is "none"."""
+    if request.tools and request.tool_choice != "none":
+        payload["tools"] = to_openai_tools(request.tools)
+
+
+def from_ollama_message(message: Optional[Dict[str, Any]]) -> List[ToolCall]:
+    """Read tool calls from an Ollama chat response message. Ollama may omit ids; they are generated."""
+    calls = (message or {}).get("tool_calls") or []
+    result = []
+    for i, call in enumerate(calls):
+        fn = call.get("function") or {}
+        name = fn.get("name")
+        if not name:
+            continue
+        result.append(
+            ToolCall(
+                id=call.get("id") or f"call_{i}_{name}",
+                name=name,
+                arguments=_parse_arguments(fn.get("arguments"), name),
+            )
+        )
+    return result
+
+
+# --------------------------------------------------------------------------
+# Google Gemini (google-genai SDK)
+# --------------------------------------------------------------------------
+
+def to_gemini_contents(messages: List[Any]) -> Tuple[Optional[str], List[Any]]:
+    """Map LLMMessage objects to (system_instruction, contents) for google-genai."""
+    from google.genai import types
+
+    names = _tool_names_by_id(messages)
+    system_parts: List[str] = []
+    contents: List[Any] = []
+
+    for msg in messages:
+        if msg.role == "system":
+            system_parts.append(msg.content)
+        elif msg.role == "user":
+            contents.append(types.Content(role="user", parts=[types.Part(text=msg.content)]))
+        elif msg.role == "assistant":
+            parts = [types.Part(text=msg.content)] if msg.content else []
+            for c in msg.tool_calls or []:
+                parts.append(types.Part(function_call=types.FunctionCall(id=c.id, name=c.name, args=c.arguments)))
+            if parts:
+                contents.append(types.Content(role="model", parts=parts))
+        elif msg.role == "tool":
+            try:
+                response = json.loads(msg.content)
+            except (TypeError, ValueError):
+                response = None
+            if not isinstance(response, dict):
+                response = {"output": msg.content}
+            part = types.Part(
+                function_response=types.FunctionResponse(
+                    id=msg.tool_call_id, name=names.get(msg.tool_call_id, "tool"), response=response
+                )
+            )
+            # Consecutive results share one turn, answering the model's parallel calls together.
+            if contents and contents[-1].role == "tool":
+                contents[-1].parts.append(part)
+            else:
+                contents.append(types.Content(role="tool", parts=[part]))
+
+    system = "\n\n".join(p for p in system_parts if p) or None
+    return system, contents
+
+
+def gemini_tool_config_kwargs(request: Any) -> Dict[str, Any]:
+    """tools / tool_config keyword arguments for types.GenerateContentConfig."""
+    if not request.tools:
+        return {}
+    from google.genai import types
+
+    kwargs: Dict[str, Any] = {
+        "tools": [
+            types.Tool(
+                function_declarations=[
+                    types.FunctionDeclaration(
+                        name=t.name, description=t.description, parameters_json_schema=t.input_schema
+                    )
+                    for t in request.tools
+                ]
+            )
+        ],
+        # Only declarations are passed, but make sure the SDK never runs anything itself.
+        "automatic_function_calling": types.AutomaticFunctionCallingConfig(disable=True),
+    }
+    mode = {"auto": "AUTO", "required": "ANY", "none": "NONE"}.get(request.tool_choice or "")
+    if mode:
+        kwargs["tool_config"] = types.ToolConfig(
+            function_calling_config=types.FunctionCallingConfig(mode=mode)
+        )
+    return kwargs
+
+
+def from_gemini_response(response: Any) -> Tuple[str, List[ToolCall]]:
+    """Read text and function calls from a GenerateContentResponse without the SDK's mixed-part warning."""
+    text = ""
+    calls: List[ToolCall] = []
+    candidates = getattr(response, "candidates", None) or []
+    if not candidates or not getattr(candidates[0], "content", None):
+        return text, calls
+    for i, part in enumerate(candidates[0].content.parts or []):
+        fc = getattr(part, "function_call", None)
+        if fc is not None and fc.name:
+            calls.append(
+                ToolCall(id=fc.id or f"call_{i}_{fc.name}", name=fc.name, arguments=_parse_arguments(fc.args, fc.name))
+            )
+        elif getattr(part, "text", None) and not getattr(part, "thought", False):
+            text += part.text
+    return text, calls

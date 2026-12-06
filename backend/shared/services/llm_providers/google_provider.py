@@ -9,6 +9,7 @@ try:
 except ImportError:
     raise ImportError("google-genai package is required. Install with: pip install google-genai")
 
+from .tools import from_gemini_response, gemini_tool_config_kwargs, to_gemini_contents
 from .base import (
     BaseLLMProvider,
     LLMProviderConfig,
@@ -135,23 +136,15 @@ class GoogleProvider(BaseLLMProvider):
         try:
             model_name = self._resolve_model_name(request.model)
             
-            # Build content from messages
-            contents = []
-            system_instruction = None
-            
-            for msg in request.messages:
-                if msg.role == "system":
-                    system_instruction = msg.content
-                elif msg.role == "user":
-                    contents.append(types.Content(role="user", parts=[types.Part(text=msg.content)]))
-                elif msg.role == "assistant":
-                    contents.append(types.Content(role="model", parts=[types.Part(text=msg.content)]))
+            # Build content from messages (tool calls and results included)
+            system_instruction, contents = to_gemini_contents(request.messages)
             
             # Build config
             config = types.GenerateContentConfig(
                 temperature=request.temperature,
                 max_output_tokens=request.max_tokens,
-                system_instruction=system_instruction if system_instruction else None
+                system_instruction=system_instruction if system_instruction else None,
+                **gemini_tool_config_kwargs(request),
             )
             
             self.logger.info(f"[Google SDK] Generating with model {model_name}")
@@ -163,8 +156,9 @@ class GoogleProvider(BaseLLMProvider):
                 config=config
             )
             
-            # Extract content - response.text is the easiest way
-            if not response.text:
+            content, tool_calls = from_gemini_response(response)
+
+            if not content and not tool_calls:
                 # Check for safety blocks or other issues
                 if hasattr(response, 'candidates') and response.candidates:
                     candidate = response.candidates[0]
@@ -182,8 +176,6 @@ class GoogleProvider(BaseLLMProvider):
                     provider=self.provider_type.value,
                     error_code="NO_CONTENT"
                 )
-            
-            content = response.text
             
             # Extract usage metadata
             prompt_tokens = 0
@@ -217,6 +209,7 @@ class GoogleProvider(BaseLLMProvider):
             
             return LLMResponse(
                 content=content,
+                tool_calls=tool_calls,
                 model=request.model,
                 usage=llm_usage,
                 finish_reason=finish_reason,
