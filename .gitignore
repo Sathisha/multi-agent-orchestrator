@@ -430,6 +430,7 @@ backend/verify_gemini_rest.py
 !PROJECT_TODO.md
 !3p-dependencies.md
 !GEMINI.md
+!tool-runner/sandbox-requirements.txt
 !CONTRIBUTING.md
 !LICENSE
 !SECURITY.md

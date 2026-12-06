@@ -76,6 +76,11 @@ services:
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}
+      # Custom tool code runs in the tool-runner sandbox. Set TOOL_RUNNER_TOKEN in .env
+      # (for example `openssl rand -hex 32`); without it only built-in tools run, locally.
+      - TOOL_SANDBOX_BACKEND=${TOOL_SANDBOX_BACKEND:-runner}
+      - TOOL_RUNNER_URL=http://tool-runner:8080
+      - TOOL_RUNNER_TOKEN=${TOOL_RUNNER_TOKEN:-}
       # Auth and secrets. Set SECURITY_SECRET_KEY and SECURITY_ENCRYPTION_KEY in .env for any real deployment.
       - SECURITY_SECRET_KEY=${SECURITY_SECRET_KEY:-your-secret-key-change-in-production}
       - SECURITY_ENCRYPTION_KEY=${SECURITY_ENCRYPTION_KEY:-}
@@ -91,6 +96,7 @@ services:
         condition: service_healthy
     networks:
       - ai-agent-network
+      - tool-runner-net
     restart: unless-stopped
     deploy:
       resources:
@@ -99,6 +105,36 @@ services:
             - driver: nvidia
               count: all
               capabilities: [ gpu ]
+
+  # Builds (or pulls) the image each custom tool call runs in, then exits.
+  # Also creates the tool-egress network that sandboxes with network access use.
+  tool-sandbox-image:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-sathisha}/multi-agent-orchestrator-tool-sandbox:latest
+    entrypoint: ["true"]
+    restart: "no"
+    networks:
+      - tool-egress
+
+  # Starts one hardened, throwaway container per custom tool call.
+  # Holds no database or LLM credentials. It needs the Docker socket, so it is
+  # only on the internal tool-runner network, reachable from the backend alone.
+  tool-runner:
+    image: ghcr.io/${GITHUB_REPOSITORY_OWNER:-sathisha}/multi-agent-orchestrator-tool-runner:latest
+    container_name: ai-agent-framework-tool-runner
+    environment:
+      - TOOL_RUNNER_TOKEN=${TOOL_RUNNER_TOKEN:-}
+      - TOOL_SANDBOX_IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER:-sathisha}/multi-agent-orchestrator-tool-sandbox:latest
+      # Set to runsc to run tools under gVisor (Linux hosts with gVisor installed).
+      - TOOL_SANDBOX_RUNTIME=${TOOL_SANDBOX_RUNTIME:-}
+      - TOOL_SANDBOX_EGRESS_NETWORK=tool-egress
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      tool-sandbox-image:
+        condition: service_completed_successfully
+    networks:
+      - tool-runner-net
+    restart: unless-stopped
 
   # Frontend Application
   frontend:
@@ -234,4 +270,13 @@ volumes:
 
 networks:
   ai-agent-network:
+    driver: bridge
+  # Backend <-> tool-runner only; no route out.
+  tool-runner-net:
+    driver: bridge
+    internal: true
+  # Internet access for sandboxed tools that need it. Nothing else is attached,
+  # so tools cannot reach Postgres, Redis, Ollama or Keycloak by name.
+  tool-egress:
+    name: tool-egress
     driver: bridge
