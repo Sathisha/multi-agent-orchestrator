@@ -1,155 +1,111 @@
 # Deployment Guide
 
-This guide explains how to deploy the AI Agent Framework using Docker Compose and pre-built images from the GitHub Container Registry.
+How to run Multi-Agent Orchestrator on a server with Docker Compose. Upgrading an existing install? Start with [docs/UPGRADING.md](docs/UPGRADING.md).
 
-## Deployment Options
+## Option 1: the deployment package (recommended)
 
-### Option 1: Standalone Deployment Package (Recommended)
+[`deployment/`](deployment/README.md) is self-contained: a compose file that pulls pre-built images from GHCR, an `.env.example` and the config files the services mount.
 
-The simplest way to deploy is using the pre-packaged `deployment` folder, which includes all necessary configuration files.
-
-**What you need:**
-- The `deployment` folder from this repository
-- Docker and Docker Compose installed on your server
-
-**Files included in deployment package:**
-```
-deployment/
-├── docker-compose.prod.yml          # Production compose file
-├── .env.example                     # Environment template
-├── README.md                        # Deployment instructions
-└── infrastructure/                  # Configuration files
-    └── docker/
-        ├── kong/kong.yml
-        ├── prometheus/prometheus.yml
-        └── superset/superset_config.py
-```
-
-**Quick start:**
-1. Copy the `deployment` folder to your server
-2. Navigate to the folder: `cd deployment`
-3. Configure environment: `cp .env.example .env` and edit as needed
-4. Start services: `docker-compose -f docker-compose.prod.yml up -d`
-
-See `deployment/README.md` for detailed instructions.
-
-### Option 2: Full Repository Clone
-
-If you plan to modify the application or contribute to development:
-
-1.  **Clone the Repository**:
-    ```bash
-    git clone https://github.com/sathisha/multi-agent-orchestrator.git
-    cd multi-agent-orchestrator
-    ```
-
-2.  **Configure Environment Variables**
-
-    Create a `.env` file based on `.env.example`:
-    ```bash
-    cp .env.example .env
-    ```
-
-    **Critical Variables:**
-    - `OPENAI_API_KEY`: Required if using OpenAI models
-    - `POSTGRES_PASSWORD`: Set a strong password for production
-    - `SUPERSET_SECRET_KEY`: Set a secure key for Superset
-    - `SECURITY_SECRET_KEY`: Long random string used to sign login tokens
-    - `SECURITY_ENCRYPTION_KEY`: Fernet key that encrypts stored LLM API keys. Generate one with
-      `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
-      Keep it safe: if it changes, stored keys can't be decrypted and must be re-entered.
-    - `SECURITY_ALLOW_SELF_REGISTRATION`: `false` by default, so only admins create accounts
-    - `GITHUB_REPOSITORY_OWNER`: (Optional) Defaults to `sathisha`
-
-3.  **Start Services**
-
-    Run the production compose file:
-    ```bash
-    docker-compose -f docker-compose.prod.yml up -d
-    ```
-
-    This will pull the latest images from `ghcr.io` and start all services.
-
-## Accessing the Application
-
-Once deployed, access the application at:
-
-- **Frontend**: http://localhost:3000
-- **Backend API**: http://localhost:8000 (or :8001 depending on configuration)
-- **API Documentation**: http://localhost:8000/docs
-- **Superset**: http://localhost:8088 (default: admin/admin)
-- **Prometheus**: http://localhost:9090
-
-## Updating the Application
-
-To update to the latest version:
-
-1.  Pull the latest images:
-    ```bash
-    docker-compose -f docker-compose.prod.yml pull
-    ```
-
-2.  Restart the services:
-    ```bash
-    docker-compose -f docker-compose.prod.yml up -d
-    ```
-
-## GitHub Actions (CI/CD)
-
-The repository includes a GitHub Actions workflow (`.github/workflows/docker-publish.yml`) that automatically builds and pushes Docker images to the GitHub Container Registry (ghcr.io) whenever changes are pushed to the `main` branch.
-
-### Images Published
-
-The workflow builds and publishes three images:
-- `ghcr.io/<owner>/multi-agent-orchestrator-backend:latest`
-- `ghcr.io/<owner>/multi-agent-orchestrator-frontend:latest`
-- `ghcr.io/<owner>/multi-agent-orchestrator-ollama:latest`
-
-### Authentication
-
-The workflow uses `GITHUB_TOKEN` to authenticate with GHCR during the build process. No additional secrets configuration is required for public repositories.
-
-For private repositories, deployment servers will need to authenticate:
 ```bash
-docker login ghcr.io -u USERNAME -p GITHUB_PAT
+cd deployment
+cp .env.example .env        # then fill it in, see below
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml exec ollama ollama pull llama-guard3:1b
 ```
 
-**Required PAT Scopes:**
-- `write:packages` (to upload images)
-- `read:packages` (to download images)
-- `delete:packages` (optional, to remove old images)
+The last step is needed because the published Ollama image pulls `nomic-embed-text` and `llama3.2` but not the guardrail model yet; without it every agent run is blocked.
 
-## Production Considerations
+## Option 2: build from source
 
-### Security
-- Change all default passwords in `.env`
-- Create the first admin with `docker-compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<strong password>'`, then create other users from the Users page. New users get the `standard_user` role (view and run agents and workflows); give `service_user` to people who build agents and workflows, and `super_admin` to administrators.
-- Use HTTPS via a reverse proxy (nginx, Traefik, Caddy)
-- Restrict network access with firewall rules
-- Regular security updates
-
-### Performance
-- Allocate sufficient resources (minimum 8GB RAM, 16GB recommended)
-- GPU support is optional but recommended for LLM inference
-- Consider using external managed databases for production scale
-
-### Monitoring
-- Prometheus metrics are available at `:9090`
-- Superset dashboards at `:8088`
-- Backend health check at `/health`
-
-### Backups
-Backup critical data regularly:
 ```bash
-# Database backup
-docker-compose -f docker-compose.prod.yml exec postgres pg_dump -U postgres ai_agent_framework > backup.sql
-
-# Volume backup
-docker run --rm -v deployment_postgres_data:/data -v $(pwd):/backup alpine tar czf /backup/postgres_backup.tar.gz /data
+git clone https://github.com/Sathisha/multi-agent-orchestrator.git
+cd multi-agent-orchestrator
+cp .env.example .env
+docker compose up -d --build
 ```
+
+`docker-compose.yml` mounts `./backend` into the backend container for live reload, so it suits development more than production.
+
+## Settings you must change
+
+| Variable | |
+|---|---|
+| `SECURITY_SECRET_KEY` | Signs login tokens. The sample value is public. `openssl rand -hex 32` |
+| `SECURITY_ENCRYPTION_KEY` | Encrypts stored LLM API keys. Keep it: if it changes, stored keys are lost. `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
+| `POSTGRES_PASSWORD` | Database password |
+| `TOOL_RUNNER_TOKEN` | Backend to tool sandbox secret, at least 32 characters. `openssl rand -hex 32` |
+| `FORCE_SEEDING` | `true` by default, which creates sample data and an `admin@example.com` / `admin` account. Create your own admin and set it to `false`, or change that password at once. |
+
+The full list is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+Create the first administrator:
+
+```bash
+docker compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<strong password>'
+```
+
+Then add other users on the **Users** page. New users get `standard_user` (view and run agents and workflows). Give `service_user` to people who build agents and workflows, and `super_admin` to administrators. See [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
+
+## Accessing the application
+
+| Service | Default |
+|---|---|
+| Web UI | http://localhost:3000 |
+| Backend API | http://localhost:8001 (`/docs` for Swagger) |
+| Prometheus | http://localhost:9090 |
+
+## Hardening checklist
+
+The compose files are not locked down yet. Before exposing a server:
+
+- **Put a TLS reverse proxy** (nginx, Traefik, Caddy) in front of the web UI and API.
+- **Firewall every other port.** Compose publishes Postgres (5432), Redis (6379, no password), Ollama (11434), Kong (8000, 8002), Superset (8088), the MCP bridge (8090), Prometheus (9090) and Fluentd (24224) on all interfaces, and the development compose adds Keycloak (8080). Only 3000 and 8001 need to be reachable.
+- **Stop the services the application doesn't use**: `docker compose stop kong superset` (and `keycloak` in the development compose). Superset ships with `admin` / `admin`.
+- **Add the host's public IP to `TOOL_EGRESS_DENY_CIDRS`** so sandboxed tools can't reach published ports on it.
+- **On Linux, install gVisor** and set `TOOL_SANDBOX_RUNTIME=runsc` before enabling user-written tools.
+- **The tool runner mounts the Docker socket**, which is root-equivalent on the host. Consider rootless Docker or a socket proxy ([docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md)).
+
+## Updating
+
+```bash
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml up -d
+```
+
+Migrations run automatically on start. Read [docs/UPGRADING.md](docs/UPGRADING.md) for steps a release needs before you pull.
+
+## Images
+
+`.github/workflows/docker-publish.yml` builds and pushes these to `ghcr.io/<owner>/` on version tags (`v*.*.*`):
+
+- `multi-agent-orchestrator-backend`
+- `multi-agent-orchestrator-frontend`
+- `multi-agent-orchestrator-ollama`
+- `multi-agent-orchestrator-mcp-bridge`
+- `multi-agent-orchestrator-tool-runner` (also runs the egress proxy)
+- `multi-agent-orchestrator-tool-sandbox`
+
+The workflow's branch trigger is `main`, but the default branch is `master`, so pushes to `master` don't publish `:latest`. For private forks, log in on the server first: `docker login ghcr.io -u <user>` with a PAT that has `read:packages`.
+
+## Resources
+
+- 16 GB RAM recommended; Ollama reserves 4 GB and may use 8 GB.
+- GPU optional. Without an NVIDIA GPU, remove the `deploy.resources.reservations.devices` blocks from the backend and Ollama services.
+- Disk: about 4 GB for the default models, plus data.
+
+## Backups
+
+```bash
+# Database
+docker compose -f docker-compose.prod.yml exec postgres pg_dump -U postgres ai_agent_framework > backup.sql
+
+# Vector store and models (volume names start with the Compose project name; see `docker volume ls`)
+docker run --rm -v deployment_chroma_data:/data -v "$(pwd)":/backup alpine tar czf /backup/chroma.tar.gz /data
+```
+
+Keep `.env` (above all `SECURITY_ENCRYPTION_KEY`) with the backup: the database alone can't decrypt stored API keys.
 
 ## Support
 
-- Full documentation: See repository README.md
-- Issues: https://github.com/sathisha/multi-agent-orchestrator/issues
-- Deployment package: See `deployment/README.md` for detailed instructions
+- Issues: https://github.com/Sathisha/multi-agent-orchestrator/issues
+- Security problems: see [SECURITY.md](SECURITY.md)

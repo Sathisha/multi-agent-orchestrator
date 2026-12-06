@@ -6,16 +6,20 @@ A VS Code-style React application for managing AI agents, workflows, and tools.
 
 - **VS Code-Style Interface**: Familiar layout with Activity Bar, Side Panel, Main Editor, and Terminal
 - **Agent Management**: Create, configure, and monitor AI agents
-- **Workflow Designer**: Visual BPMN workflow orchestration
+- **Workflow Designer**: visual chain editor built on React Flow
 - **Tool Development**: Custom tool creation and MCP server integration
 - **System Monitoring**: Real-time performance and health monitoring
+- **Role-aware UI**: pages and actions the user's role can't use are hidden (`src/auth/permissions.ts`, `PermissionGuard`, `RequirePermission`)
+- **Guardrail results**: blocked runs are shown in chat, the chain canvas and execution history (`src/utils/guardrails.ts`)
 
 ## Technology Stack
 
 - **React 18+** with TypeScript
 - **Material-UI** for components
 - **Monaco Editor** for code editing
-- **React Query** for state management
+- **TanStack Query v5** for server state
+- **React Flow** for the chain editor
+- **Vitest** for tests
 - **Vite** for build tooling
 
 ## Development
@@ -31,8 +35,12 @@ A VS Code-style React application for managing AI agents, workflows, and tools.
 # Install the exact versions in package-lock.json
 npm ci
 
-# Start development server
+# Start development server (proxies /api to the backend)
 npm run dev
+
+# Type check and tests
+npx tsc --noEmit
+npm test
 
 # Build for production
 npm run build
@@ -41,40 +49,37 @@ npm run build
 npm run preview
 ```
 
-### Docker Development
+`npm run lint` is broken until the ESLint 9 flat config is added.
+
+### Docker
 
 ```bash
-# Start development container with hot reload
-docker-compose --profile dev up frontend-dev
-
-# Start production container
-docker-compose --profile frontend up frontend
-
-# Start both backend and frontend for full development
-docker-compose --profile dev up backend frontend-dev
+# Build and run the nginx image with the rest of the stack (from the repository root)
+docker compose up -d --build frontend
 ```
+
+There is no hot-reload container; use `npm run dev` for that.
 
 ## Project Structure
 
 ```
 src/
-├── components/          # Reusable UI components
-│   ├── layout/         # Layout components (ActivityBar, SidePanel, etc.)
-│   └── explorers/      # Explorer components for each workspace
-├── workspaces/         # Main workspace views
-│   ├── AgentWorkspace.tsx
-│   ├── WorkflowWorkspace.tsx
-│   ├── ToolsWorkspace.tsx
-│   └── MonitoringWorkspace.tsx
-├── services/           # API client services
-├── hooks/              # Custom React hooks
-├── types/              # TypeScript type definitions
-└── utils/              # Utility functions
+├── api/                # API client functions
+├── auth/               # Auth context helpers and the permission table
+├── components/         # Shared UI (layout, chain editor, guardrails, wizards, ...)
+├── context(s)/         # React contexts
+├── hooks/              # Custom hooks
+├── routes/             # Route guards (RequirePermission)
+├── types/              # TypeScript types
+├── utils/              # Helpers, including guardrail result parsing
+└── workspaces/         # One per page: Agents, Chains, Chat, Tools, Models, MCP, Knowledge, Monitoring, Users
 ```
 
 ## API Integration
 
-The frontend connects to the backend API through Kong Gateway at `http://localhost:8000` by default. API calls are proxied through Vite during development and through Nginx in production. Kong routes `/api` requests to the backend service.
+The frontend calls relative `/api/v1/...` URLs. In development Vite proxies `/api` to `http://backend:8000` (see `vite.config.ts`; change the target to `http://localhost:8001` when the backend runs in Compose and Vite on your host). In the Docker image nginx proxies `/api/` to `backend:8000`. Kong is not involved.
+
+Every call except login and token refresh sends the user's access token; `src/auth/` holds the auth context and the permission table, which must mirror `_mount` in `backend/shared/api/__init__.py`.
 
 ## Styling
 

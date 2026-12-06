@@ -4,7 +4,7 @@ Guardrails run on every agent execution. There is no switch to turn them off, an
 
 ## Where they run
 
-All agent runs go through `AgentExecutorService._execute_agent_logic` (`shared/services/agent_executor.py`): the execute API, background runs, workflows, and every agent node in a chain. The checks there are:
+All agent runs go through `AgentExecutorService._execute_agent_logic` (`backend/shared/services/agent_executor.py`): the execute API, background runs, workflows, and every agent node in a chain. The checks there are:
 
 | Stage | What is checked | On a violation |
 |---|---|---|
@@ -25,11 +25,11 @@ The frontend shows these in the agent test chat, the chain canvas and execution 
 
 ## Providers
 
-`shared/services/guardrail_pipeline.py` defines a `GuardrailProvider` interface. The pipeline runs them in order:
+`backend/shared/services/guardrail_pipeline.py` defines a `GuardrailProvider` interface. The pipeline runs them in order:
 
 1. **`RuleBasedPrefilter`**. These are fast, high-precision rules: known prompt-injection and jailbreak phrasings, the agent's blocked topics, and PII (email, payment card with a Luhn check, US SSN, phone). PII is redacted by default.
 2. **A classifier**, chosen with `GUARDRAILS_CLASSIFIER`:
-   - `llama_guard` (default): Meta Llama Guard 3 served by the bundled Ollama (`llama-guard3:1b`, pulled at startup). It classifies the input and output against the 14 MLCommons hazard categories (S1–S14).
+   - `llama_guard` (default): Meta Llama Guard 3 served by the bundled Ollama (`llama-guard3:1b`). The development `docker-compose.yml` pulls it when Ollama starts. The published Ollama image used by `deployment/docker-compose.prod.yml` does not pull it yet, so run `docker compose exec ollama ollama pull llama-guard3:1b` once after deploying, or every run is blocked. It classifies the input and output against the 14 MLCommons hazard categories (S1–S14).
    - `openai_moderation`: the OpenAI moderation endpoint (`omni-moderation-latest`). It needs `GUARDRAILS_OPENAI_API_KEY` or `OPENAI_API_KEY`.
    - `none`: rules only. It is refused unless `GUARDRAILS_ALLOW_RULES_ONLY=true`, and is meant only for local development and tests.
 
@@ -65,8 +65,21 @@ These endpoints require a signed-in user:
 
 ## Tests
 
-- `tests/unit/test_guardrail_pipeline.py` covers the providers, fail-closed behaviour and the executor wiring. It also has a fixed prompt-injection suite that the rule pre-filter alone must block, and a benign suite it must allow.
+- `backend/tests/unit/test_guardrail_pipeline.py` covers the providers, fail-closed behaviour and the executor wiring. It also has a fixed prompt-injection suite that the rule pre-filter alone must block, and a benign suite it must allow.
 - Tests that run the real executor without a classifier should set `executor._guardrails` to a rules-only pipeline, or set `GUARDRAILS_CLASSIFIER=none` and `GUARDRAILS_ALLOW_RULES_ONLY=true`.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GUARDRAILS_CLASSIFIER` | `llama_guard` | `llama_guard`, `openai_moderation` or `none` |
+| `GUARDRAILS_LLAMA_GUARD_MODEL` | `llama-guard3:1b` | Ollama model tag |
+| `GUARDRAILS_OLLAMA_BASE_URL` | `OLLAMA_BASE_URL` | Where Llama Guard is served |
+| `GUARDRAILS_OPENAI_API_KEY` | `OPENAI_API_KEY` | Key for `openai_moderation` |
+| `GUARDRAILS_PII_MODE` | `redact` | Default PII handling: `redact`, `block` or `allow` |
+| `GUARDRAILS_ALLOW_RULES_ONLY` | `false` | Must be `true` before `none` is accepted |
+| `GUARDRAILS_TIMEOUT_SECONDS` | `15` | Per-check classifier timeout |
+| `GUARDRAILS_POLICY_VERSION` | set in code | Recorded with every decision |
 
 ## Not yet covered
 

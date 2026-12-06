@@ -34,6 +34,7 @@ from mcp.shared._httpx_utils import create_mcp_http_client
 from mcp.shared.message import SessionMessage
 
 from ..config.settings import get_settings
+from ..core.outbound import validate_outbound_url
 from ..logging.config import get_logger
 
 logger = get_logger(__name__)
@@ -186,6 +187,9 @@ async def websocket_transport(url: str, headers: Optional[Mapping[str, str]] = N
 async def open_client(config: MCPServerConfig) -> AsyncIterator[Client]:
     """Connect to a server and yield a ready SDK Client."""
     timeout = _timeout(config)
+    if config.transport != STDIO:
+        # Refuse private and internal addresses (SSRF); see shared/core/outbound.py.
+        await validate_outbound_url(config.url)
     async with AsyncExitStack() as stack:
         if config.transport == STREAMABLE_HTTP:
             http_client = await stack.enter_async_context(

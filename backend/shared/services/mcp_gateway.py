@@ -26,6 +26,7 @@ from ..models.tool import (
     ToolType,
     merge_masked_secrets,
 )
+from ..core.outbound import validate_outbound_url
 from . import mcp_client
 from .mcp_client import MCPConfigError, MCPServerConfig
 
@@ -156,7 +157,9 @@ class MCPGatewayService:
 
     async def create_mcp_server(self, user_id: UUID, server_request: MCPServerRequest) -> MCPServerResponse:
         data = server_request.model_dump()
-        mcp_client.normalize_transport(data.get("protocol"))  # reject unknown transports early
+        # Reject unknown transports, and private or internal URLs (SSRF), early.
+        if mcp_client.normalize_transport(data.get("protocol")) != mcp_client.STDIO:
+            await validate_outbound_url(data["base_url"])
         async with get_database_session() as session:
             duplicate = await session.execute(select(MCPServer).where(MCPServer.name == server_request.name))
             if duplicate.scalar_one_or_none():
@@ -212,8 +215,9 @@ class MCPGatewayService:
                 raise ValueError(f"MCP server with ID {server_id} not found")
 
             update = server_request.model_dump(exclude_unset=True)
-            if "protocol" in update:
-                mcp_client.normalize_transport(update["protocol"])
+            transport = mcp_client.normalize_transport(update.get("protocol", server.protocol))
+            if transport != mcp_client.STDIO and update.get("base_url"):
+                await validate_outbound_url(update["base_url"])
             for secret_field in ("auth_config", "env_vars"):
                 if secret_field in update:
                     update[secret_field] = merge_masked_secrets(getattr(server, secret_field), update[secret_field])

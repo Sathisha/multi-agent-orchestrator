@@ -24,6 +24,12 @@ from shared.services.mcp_client import (
 TOKEN = "test-token"
 
 
+@pytest.fixture(autouse=True)
+def _trust_localhost(monkeypatch):
+    # The test servers listen on 127.0.0.1, which the SSRF guard refuses by default.
+    monkeypatch.setenv("OUTBOUND_ALLOWED_PRIVATE_HOSTS", "127.0.0.1")
+
+
 def _build_server() -> MCPServer:
     server = MCPServer("test-server", instructions="Use add for sums.")
 
@@ -210,6 +216,15 @@ def test_auth_headers():
     assert auth_headers({"type": "basic", "username": "u", "password": "p"}) == {"Authorization": "Basic dTpw"}
     assert auth_headers({"headers": {"X-Tenant": "a"}}) == {"X-Tenant": "a"}
     assert auth_headers(None) == {}
+
+
+async def test_private_address_is_refused(monkeypatch):
+    from shared.core.outbound import OutboundURLRejected
+
+    monkeypatch.setenv("OUTBOUND_ALLOWED_PRIVATE_HOSTS", "")
+    config = MCPServerConfig(transport="streamable-http", url="http://169.254.169.254/mcp")
+    with pytest.raises(OutboundURLRejected):
+        await mcp_client.discover(config)
 
 
 def test_url_must_be_http_or_ws():
