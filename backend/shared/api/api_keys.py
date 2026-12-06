@@ -46,8 +46,7 @@ async def create_api_key(
             name=api_key_data.name,
             description=api_key_data.description,
             expires_at=api_key_data.expires_at,
-            permissions=api_key_data.permissions,
-            tenant_id=current_user.tenant_id
+            permissions=api_key_data.permissions
         )
         
         return APIKeyCreateResponse(
@@ -214,7 +213,6 @@ async def list_all_api_keys(
     skip: int = Query(0, ge=0),
     limit: int = Query(100, ge=1, le=1000),
     user_id: Optional[UUID] = Query(None, description="Filter by user ID"),
-    tenant_id: Optional[UUID] = Query(None, description="Filter by tenant ID"),
     current_user: UserResponse = Depends(get_current_user),
     db: AsyncSession = Depends(get_async_db)
 ):

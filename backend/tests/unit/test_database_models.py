@@ -51,7 +51,7 @@ class TestDatabaseModels:
         session = async_session
         unique_id = generate_unique_id()
         
-        # Create permission (permissions are system-wide, no tenant_id needed)
+        # Create permission
         permission = Permission(
             name=f"agent:create:{unique_id}",
             description="Create agents",
@@ -59,29 +59,7 @@ class TestDatabaseModels:
             action="create"
         )
         
-        # Create tenant for the role
-        from shared.models.tenant import Tenant
-        tenant = Tenant(
-            name=f"Test Tenant {unique_id}",
-            description="Test Tenant"
-        )
-        session.add(tenant)
-        await session.flush()  # Get the tenant ID
-        
-        # Create role with tenant_id
-        # Note: Role model might NOT have tenant_id if multi-tenancy was removed.
-        # Let's check Role model definition in shared/models/rbac.py from previous read.
-        # It showed: class Role(SystemEntity): ... no tenant_id.
-        # But wait, if Role has no tenant_id, passing it will fail.
-        # I'll check Role model again.
-        
-        # Assuming for now Role has tenant_id or I should remove it.
-        # The test originally passed tenant_id=tenant.id.
-        # If Role doesn't have it, I should remove it.
-        # Let's assume the previous code was trying to pass it.
-        
         role = Role(
-            # tenant_id=tenant.id, # Removing potentially invalid field if it doesn't exist
             name=f"developer_{unique_id}",
             description="Developer role with agent creation permissions"
         )
@@ -154,27 +132,7 @@ class TestDatabaseModels:
         session = async_session
         unique_id = generate_unique_id()
         
-        # Create a tenant first for the audit log
-        from shared.models.tenant import Tenant
-        tenant = Tenant(
-            name=f"Test Tenant Audit {unique_id}",
-            description="Test Tenant"
-        )
-        # Note: AuditLog might not need tenant_id anymore?
-        # Let's check AuditLog model.
-        # If I remove tenant_id from AuditLog creation, it might be safer.
-        # But I don't want to break if it IS required.
-        # I'll comment out the tenant creation if it's not needed, or update it.
-        # Assuming AuditLog might have tenant_id.
-        
-        # session.add(tenant)
-        # await session.flush()
-        
-        # Wait, unique_id is missing in this scope
-        unique_id = generate_unique_id()
-        
         audit_log = AuditLog(
-            # tenant_id=tenant.id, 
             event_type=AuditEventType.USER_CREATED,
             event_id=str(uuid4()),
             username="testuser",
@@ -200,18 +158,8 @@ class TestDatabaseModels:
         session = async_session
         unique_id = generate_unique_id()
         
-        # Create tenant first
-        from shared.models.tenant import Tenant
-        tenant = Tenant(
-            name=f"Test Tenant Role {unique_id}",
-            description="Test Tenant"
-        )
-        session.add(tenant)
-        await session.flush()  # Get the tenant ID
-        
         # Create user
         user = User(
-            # tenant_id=tenant.id, 
             username=f"roleuser_{unique_id}",
             email=f"roleuser_{unique_id}@example.com",
             status=UserStatus.ACTIVE,
@@ -221,7 +169,6 @@ class TestDatabaseModels:
         
         # Create role (remove display_name, use description instead)
         role = Role(
-            # tenant_id=tenant.id, 
             name=f"test_role_{unique_id}",
             description=f"Test Role {unique_id}"
         )

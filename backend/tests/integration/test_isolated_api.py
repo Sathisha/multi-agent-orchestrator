@@ -276,7 +276,7 @@ def main():
         print("• Comprehensive service layer with validation and execution")
         print("• Full REST API endpoints for both tool registry and MCP gateway")
         print("• Database migration for new tables")
-        print("• Multi-tenant support throughout")
+        print("• Role-based access control")
         print("• Security and audit integration")
         print("• Tool templates for development")
         print("• Async processing and error handling")

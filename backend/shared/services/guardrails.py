@@ -13,7 +13,6 @@ from dataclasses import dataclass
 import hashlib
 import time
 
-from ..models.tenant import Tenant
 from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
 from .base import BaseService
 

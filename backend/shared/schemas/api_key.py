@@ -13,7 +13,6 @@ class APIKeyRequest(BaseModel):
 class APIKeyResponse(BaseModel):
     id: UUID
     user_id: UUID
-    tenant_id: Optional[UUID] = None
     name: str
     description: Optional[str] = None
     key_prefix: str

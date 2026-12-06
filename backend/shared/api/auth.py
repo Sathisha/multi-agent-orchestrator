@@ -904,9 +904,3 @@ async def list_permissions(
     
     from ..schemas.auth import PermissionResponse
     return [PermissionResponse.from_orm(perm) for perm in permissions]
-
-
-# Temporary compatibility function
-def require_tenant_authentication():
-    """Temporary function for compatibility."""
-    return None
