@@ -26,6 +26,7 @@ import {
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from 'react-query'
 import { getTool, executeTool, updateTool, Tool, CreateToolRequest } from '../api/tools'
+import ToolAccessSettings, { AccessDraft, accessRequest, draftFromTool } from '../components/tools/ToolAccessSettings'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -49,6 +50,7 @@ const ToolDetailWorkspace: React.FC = () => {
     const [tabValue, setTabValue] = useState(0)
     const [isEditing, setIsEditing] = useState(false)
     const [editedTool, setEditedTool] = useState<Tool | null>(null)
+    const [accessDraft, setAccessDraft] = useState<AccessDraft>(draftFromTool({}))
 
     // Test execution state
     const [testInputs, setTestInputs] = useState('{}')
@@ -64,6 +66,7 @@ const ToolDetailWorkspace: React.FC = () => {
             enabled: !!toolId,
             onSuccess: (data) => {
                 setEditedTool(data)
+                setAccessDraft(draftFromTool(data))
             }
         }
     )
@@ -105,6 +108,8 @@ const ToolDetailWorkspace: React.FC = () => {
 
     const handleSave = () => {
         if (!editedTool) return
+        const access = accessRequest(accessDraft)
+        if (access.problems.length) return
 
         updateMutation.mutate({
             id: editedTool.id,
@@ -115,13 +120,15 @@ const ToolDetailWorkspace: React.FC = () => {
                 input_schema: editedTool.input_schema,
                 output_schema: editedTool.output_schema,
                 entry_point: editedTool.entry_point,
-                timeout_seconds: editedTool.timeout_seconds
+                timeout_seconds: editedTool.timeout_seconds,
+                ...access.fields
             }
         })
     }
 
     const handleCancelEdit = () => {
         setEditedTool(tool || null)
+        setAccessDraft(draftFromTool(tool || {}))
         setIsEditing(false)
     }
 
@@ -207,7 +214,7 @@ const ToolDetailWorkspace: React.FC = () => {
                                     variant="contained"
                                     startIcon={<SaveIcon />}
                                     onClick={handleSave}
-                                    disabled={updateMutation.isLoading}
+                                    disabled={updateMutation.isLoading || accessRequest(accessDraft).problems.length > 0}
                                     sx={{
                                         backgroundColor: '#007acc',
                                         '&:hover': {
@@ -332,6 +339,22 @@ const ToolDetailWorkspace: React.FC = () => {
                             </Box>
                         </CardContent>
                     </Card>
+
+                    <ToolAccessSettings
+                        tool={tool}
+                        editing={isEditing}
+                        draft={accessDraft}
+                        onChange={setAccessDraft}
+                    />
+                    {updateMutation.isError && (
+                        <Alert severity="error" sx={{ mb: 2 }}>
+                            {(() => {
+                                const detail = (updateMutation.error as any)?.response?.data?.detail
+                                if (Array.isArray(detail)) return detail.map((d: any) => d.msg).join('. ')
+                                return detail || 'Could not save the tool'
+                            })()}
+                        </Alert>
+                    )}
 
                     {/* Schemas */}
                     <Card sx={{ backgroundColor: '#252526', border: '1px solid #2d2d30', mb: 2 }}>
