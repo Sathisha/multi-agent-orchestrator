@@ -195,6 +195,19 @@ class AgentRuntimeSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="AGENT_RUNTIME_")
 
 
+class MCPSettings(BaseSettings):
+    """MCP client settings.
+
+    stdio servers run as child processes of the backend, so they are off
+    unless an operator turns them on.
+    """
+
+    stdio_enabled: bool = Field(default=False, description="Allow MCP servers that run as local commands (stdio)")
+    timeout_seconds: float = Field(default=30.0, gt=0, le=600, description="Connect and per-request timeout for MCP servers")
+
+    model_config = SettingsConfigDict(env_prefix="MCP_")
+
+
 class Settings(BaseSettings):
     """Main application settings."""
     
@@ -216,6 +229,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
+    mcp: MCPSettings = Field(default_factory=MCPSettings)
 
     # Zeebe settings
     zeebe_gateway_host: str = Field(default="zeebe", description="Zeebe gateway host")

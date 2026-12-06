@@ -1,5 +1,7 @@
 # MCP Integration Roadmap
 
+> Out of date: the backend now uses the official MCP SDK client (Streamable HTTP, SSE, stdio and the bridge's WebSocket). See [../MCP_SERVERS.md](../MCP_SERVERS.md).
+
 ## Current Status
 - **Backend**: ✅ **Ready**. Implements `MCPGatewayService` acting as an MCP Client. Supports HTTP/HTTPS and WS/WSS protocols. Database models and API endpoints exist.
 - **Frontend**: ❌ **Missing**. No UI for managing servers, discovering tools, or connecting.
