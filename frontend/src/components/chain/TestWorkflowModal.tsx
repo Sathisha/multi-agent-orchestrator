@@ -44,6 +44,8 @@ import { executeChain, getExecution, getExecutionLogs, cancelExecution } from '.
 import { getModels } from '../../api/llmModels';
 import { Chain, ChainExecutionStatusResponse, ChainExecutionLog, ChainExecution } from '../../types/chain';
 import ChainCanvas from './ChainCanvas';
+import BlockedRunNotice from '../guardrails/BlockedRunNotice';
+import { isBlockedRecord } from '../../utils/guardrails';
 
 interface TestWorkflowModalProps {
     open: boolean;
@@ -188,28 +190,35 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
 
     const updateVisuals = (statusData: ChainExecution) => {
         // Update Nodes
+        const nodeStates: Record<string, string> = statusData.node_results?.['__states__'] || {};
         setNodes((currentNodes) => currentNodes.map(node => {
             let nodeStatus = 'pending';
             if (statusData.current_node_id === node.id) nodeStatus = 'running';
             else if (statusData.completed_nodes?.includes(node.id)) nodeStatus = 'completed';
 
-            // Check status from node_results if available (more reliable for completed)
-            if (statusData.node_results && statusData.node_results[node.id]) {
-                // If it has a result, it's completed (unless failed status elsewhere?)
-            }
-
-            // Handle failures
-            if (statusData.status === 'failed' && nodeStatus === 'running') nodeStatus = 'failed';
-
             // Get output
             const output = statusData.node_results ? statusData.node_results[node.id] : null;
+
+            // Per-node states from the backend win when present
+            const backendState = nodeStates[node.id]?.toLowerCase();
+            if (backendState && ['completed', 'failed', 'blocked', 'skipped'].includes(backendState)) {
+                nodeStatus = backendState;
+            }
+
+            // A node whose result says guardrails blocked it
+            if (isBlockedRecord(output)) nodeStatus = 'blocked';
+
+            // Handle failures and blocks at the node the run stopped on
+            if (statusData.status === 'failed' && nodeStatus === 'running') nodeStatus = 'failed';
+            if (statusData.status === 'blocked' && nodeStatus === 'running') nodeStatus = 'blocked';
 
             return {
                 ...node,
                 data: {
                     ...node.data,
                     status: nodeStatus,
-                    output: output
+                    output: output,
+                    errorMessage: nodeStatus === 'failed' || nodeStatus === 'blocked' ? statusData.error_message : undefined
                 }
             };
         }));
@@ -317,14 +326,23 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                 <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>Node Outputs</Typography>
                 {nodeEntries.map(([nodeId, result]: [string, any]) => {
                     const nodeLabel = chain.nodes.find(n => n.node_id === nodeId)?.label || nodeId;
+                    const blocked = isBlockedRecord(result);
                     return (
-                        <Accordion key={nodeId} defaultExpanded={false}>
+                        <Accordion key={nodeId} defaultExpanded={blocked}>
                             <AccordionSummary expandIcon={<ExpandMore />}>
                                 <Typography variant="body2" sx={{ fontWeight: 500 }}>
                                     {nodeLabel}
                                 </Typography>
+                                {blocked && (
+                                    <Chip label="blocked" size="small" color="warning" sx={{ ml: 1, height: 20, fontSize: '0.65rem' }} />
+                                )}
                             </AccordionSummary>
                             <AccordionDetails>
+                                {blocked && (
+                                    <Box sx={{ mb: 2 }}>
+                                        <BlockedRunNotice source={result} errorMessage={result.error} title="This node was blocked by guardrails" />
+                                    </Box>
+                                )}
                                 <Box sx={{ fontFamily: 'monospace', fontSize: '0.85rem' }}>
                                     {result.input && (
                                         <Box sx={{ mb: 2 }}>
@@ -427,7 +445,8 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                 color={
                                     status.status === 'completed' ? 'success' :
                                         status.status === 'failed' ? 'error' :
-                                            status.status === 'running' ? 'primary' : 'default'
+                                            status.status === 'blocked' ? 'warning' :
+                                                status.status === 'running' ? 'primary' : 'default'
                                 }
                             />
                         )}
@@ -548,7 +567,15 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                         </>
                                     )}
 
-                                    {status?.error_message && (
+                                    {status?.status === 'blocked' ? (
+                                        <Box sx={{ mt: 2 }}>
+                                            <BlockedRunNotice
+                                                title="This run was blocked by guardrails"
+                                                source={Object.values(status.node_results || {}).find(isBlockedRecord)}
+                                                errorMessage={status.error_message}
+                                            />
+                                        </Box>
+                                    ) : status?.error_message && (
                                         <Alert severity="error" sx={{ mt: 2 }}>
                                             {status.error_message}
                                         </Alert>

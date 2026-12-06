@@ -31,6 +31,8 @@ import { getRoles } from '../api/users'
 import { getAgentRoles, assignAgentRole, revokeAgentRole, AgentRoleAssignRequest } from '../api/agents'
 import { getRAGSources, getAgentSources, assignSourceToAgent, removeSourceFromAgent, RAGSource } from '../api/rag'
 import Editor from '@monaco-editor/react'
+import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import { isBlockedStatus } from '../utils/guardrails'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -79,7 +81,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const [showRefinementReview, setShowRefinementReview] = useState(false)
 
     // Chat state
-    const [chatMessages, setChatMessages] = useState<Array<{ role: string, content: string, status?: string }>>([])
+    const [chatMessages, setChatMessages] = useState<Array<{ role: string, content: string, status?: string, guardrails?: unknown, errorMessage?: string }>>([])
     const [chatInput, setChatInput] = useState('')
     const [isExecuting, setIsExecuting] = useState(false)
     const [currentExecutionId, setCurrentExecutionId] = useState<string | null>(null)
@@ -304,6 +306,21 @@ const AgentDetailWorkspace: React.FC = () => {
                             if (lastMsg && lastMsg.role === 'assistant' && lastMsg.status === 'thinking') {
                                 lastMsg.content = output;
                                 lastMsg.status = undefined;
+                            }
+                            return newMessages;
+                        });
+                        setIsExecuting(false);
+                        setCurrentExecutionId(null);
+                        if (pollInterval) clearInterval(pollInterval);
+                    } else if (isBlockedStatus(status.status)) {
+                        setChatMessages(prev => {
+                            const newMessages = [...prev];
+                            const lastMsg = newMessages[newMessages.length - 1];
+                            if (lastMsg && lastMsg.role === 'assistant' && lastMsg.status === 'thinking') {
+                                lastMsg.content = '';
+                                lastMsg.status = 'blocked';
+                                lastMsg.guardrails = status.output_data;
+                                lastMsg.errorMessage = status.error_message;
                             }
                             return newMessages;
                         });
@@ -851,6 +868,8 @@ const AgentDetailWorkspace: React.FC = () => {
                                                         <CircularProgress size={12} thickness={5} sx={{ color: '#bbb' }} />
                                                         <Typography variant="body2" sx={{ color: '#969696', fontStyle: 'italic' }}>Thinking...</Typography>
                                                     </Box>
+                                                ) : msg.status === 'blocked' ? (
+                                                    <BlockedRunNotice source={msg.guardrails} errorMessage={msg.errorMessage} />
                                                 ) : (
                                                     <Typography variant="body2" sx={{ whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{msg.content}</Typography>
                                                 )}

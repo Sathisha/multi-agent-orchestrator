@@ -1,22 +1,28 @@
 import React, { memo } from 'react'
 import { Handle, Position, NodeProps } from 'reactflow'
 import { Box, Typography, Chip, Tooltip } from '@mui/material'
-import { SmartToy as AgentIcon } from '@mui/icons-material'
+import { SmartToy as AgentIcon, GppBad as BlockedIcon } from '@mui/icons-material'
+import { describeBlockedRun, isBlockedRecord } from '../../utils/guardrails'
 
 interface AgentNodeData {
     label: string
     agentId?: string
     agentName?: string
     nodeType: string
-    status?: 'pending' | 'running' | 'completed' | 'failed' | 'skipped'
+    status?: NodeRunStatus
     output?: string | object
+    /** Error message for the run that stopped at this node, if any. */
+    errorMessage?: string
 }
+
+export type NodeRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'skipped'
 
 const getStatusColor = (status?: string) => {
     switch (status) {
         case 'running': return '#2196f3'
         case 'completed': return '#4caf50'
         case 'failed': return '#f44336'
+        case 'blocked': return '#ff9800'
         case 'skipped': return '#9e9e9e'
         default: return '#007acc'
     }
@@ -46,6 +52,9 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
     } else if (data.status === 'failed') {
         backgroundColor = '#ef5350'
         borderColor = '#d32f2f'
+    } else if (data.status === 'blocked') {
+        backgroundColor = '#ef6c00'
+        borderColor = '#e65100'
     } else if (data.status === 'running') {
         borderColor = '#2196f3'
     }
@@ -54,8 +63,19 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
         ? (typeof data.output === 'string' ? data.output : JSON.stringify(data.output, null, 2))
         : null
 
+    const isBlocked = data.status === 'blocked' || isBlockedRecord(data.output)
+    const blockedInfo = isBlocked ? describeBlockedRun(data.output, data.errorMessage) : null
+
     // Determine tooltip content
-    const tooltipContent = outputText ? (
+    const tooltipContent = blockedInfo ? (
+        <Box sx={{ p: 1, maxWidth: 320 }}>
+            <Typography variant="caption" sx={{ display: 'block', mb: 0.5, fontWeight: 'bold' }}>Blocked by guardrails</Typography>
+            <Typography variant="caption" sx={{ display: 'block' }}>{blockedInfo.summary}</Typography>
+            {blockedInfo.detail && (
+                <Typography variant="caption" sx={{ display: 'block', mt: 0.5, opacity: 0.8 }}>{blockedInfo.detail}</Typography>
+            )}
+        </Box>
+    ) : outputText ? (
         <Box sx={{ p: 1, maxHeight: 400, overflow: 'auto' }}>
             <Typography variant="caption" sx={{ display: 'block', mb: 1, fontWeight: 'bold' }}>Output:</Typography>
             <Box component="pre" sx={{ m: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: '0.75rem' }}>
@@ -140,6 +160,7 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
 
                     {data.status && (
                         <Chip
+                            icon={isBlocked ? <BlockedIcon sx={{ fontSize: '0.8rem', color: `${colors.text} !important` }} /> : undefined}
                             label={data.status}
                             size="small"
                             sx={{

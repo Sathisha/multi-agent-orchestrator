@@ -43,6 +43,8 @@ import { listChains } from '../api/chains'
 import { getModels } from '../api/llmModels'
 import { ChatSession, ChatMessage } from '../types/chat'
 import { ChainListItem } from '../types/chain'
+import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import { isBlockedRecord } from '../utils/guardrails'
 
 const ChatWorkspace: React.FC = () => {
     const theme = useTheme()
@@ -281,7 +283,11 @@ const ChatWorkspace: React.FC = () => {
                                         borderRadius: 2
                                     }}
                                 >
-                                    <ReactMarkdown>{msg.content}</ReactMarkdown>
+                                    {isBlockedRecord(msg.message_metadata) ? (
+                                        <BlockedRunNotice source={msg.message_metadata} errorMessage={msg.content} dense />
+                                    ) : (
+                                        <ReactMarkdown>{msg.content}</ReactMarkdown>
+                                    )}
                                 </Paper>
                                 {msg.role === 'user' && (
                                     <Avatar sx={{ bgcolor: theme.palette.secondary.main, width: 32, height: 32 }}>

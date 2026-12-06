@@ -18,7 +18,7 @@ from shared.schemas.chat import (
 )
 from shared.api.auth import get_current_user
 from shared.models.user import User
-from shared.services.chain_orchestrator import ChainOrchestratorService, ChainExecutionError
+from shared.services.chain_orchestrator import ChainOrchestratorService, ChainExecutionError, ChainNodeBlockedError
 from shared.api.v1.endpoints.chains import get_chain_orchestrator_service
 
 logger = logging.getLogger(__name__)
@@ -247,6 +247,19 @@ async def send_message(
         await session.refresh(assistant_msg)
         
         return assistant_msg
+
+    except ChainNodeBlockedError as e:
+        logger.warning(f"Chat execution blocked by guardrails: {e}")
+        err_msg = ChatMessage(
+            session_id=session_id,
+            role=MessageRole.ASSISTANT,
+            content=f"This request was blocked by guardrails. {str(e)}",
+            message_metadata={"error": True, "blocked": True, "guardrails": e.guardrails}
+        )
+        session.add(err_msg)
+        await session.commit()
+        await session.refresh(err_msg)
+        return err_msg
 
     except Exception as e:
         logger.error(f"Error in chat execution: {e}", exc_info=True)

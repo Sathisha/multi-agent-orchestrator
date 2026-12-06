@@ -25,6 +25,7 @@ export enum ChainExecutionStatus {
     FAILED = 'failed',
     CANCELLED = 'cancelled',
     PAUSED = 'paused',
+    BLOCKED = 'blocked', // stopped by guardrails at an agent node
 }
 
 // ============================================================================

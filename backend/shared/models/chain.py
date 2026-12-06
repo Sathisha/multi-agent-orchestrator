@@ -38,6 +38,7 @@ class ChainExecutionStatus(str, Enum):
     FAILED = "failed"
     CANCELLED = "cancelled"
     PAUSED = "paused"
+    BLOCKED = "blocked"  # stopped by guardrails at an agent node
 
 
 class Chain(SystemEntity):
