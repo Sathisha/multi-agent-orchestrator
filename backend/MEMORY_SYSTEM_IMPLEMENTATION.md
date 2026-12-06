@@ -281,7 +281,7 @@ print(f"Removed {removed_count} low-importance memories")
 
 ```bash
 cd backend
-pip install -r requirements.txt
+uv sync --extra local-embeddings
 ```
 
 ### 2. Run Database Migrations

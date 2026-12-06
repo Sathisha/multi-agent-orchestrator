@@ -84,7 +84,7 @@ def verify_project_structure():
     """Verify that the project structure is correct within the container."""
     required_paths = [
         "main.py",
-        "requirements.txt",
+        "uv.lock",
         "shared/config/settings.py",
         "shared/database/connection.py",
         "shared/logging/config.py",

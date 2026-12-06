@@ -13,18 +13,23 @@ RUN apt-get update && apt-get install -y \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean
 
-# Dependencies layer - only rebuilds when requirements.txt changes
+# Dependencies layer - only rebuilds when pyproject.toml or uv.lock change
 FROM base as dependencies
 
-# Copy requirements first (separate layer for caching)
-COPY requirements.txt .
-
-# Install CPU-only PyTorch first to avoid pulling CUDA dependencies (saves ~6GB)
-# This is sufficient since the backend delegates all GPU work to Ollama/external APIs
-RUN pip install --no-cache-dir --upgrade pip setuptools wheel && \
-    pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cpu && \
-    pip install --no-cache-dir --use-deprecated=legacy-resolver -r requirements.txt && \
-    pip cache purge
+# uv.lock pins every package, direct and transitive, by version and sha256 hash.
+# --frozen installs exactly that and fails if the lock is out of date.
+# EXTRAS=local-embeddings adds sentence-transformers and PyTorch (several GB),
+# needed only when MEMORY_EMBEDDING_PROVIDER=local. The default image leaves it out.
+ARG EXTRAS=""
+ENV UV_PROJECT_ENVIRONMENT=/usr/local \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_LINK_MODE=copy
+COPY pyproject.toml uv.lock ./
+RUN pip install --no-cache-dir uv==0.13.13 && \
+    uv sync --frozen --no-dev --no-install-project --inexact --no-cache \
+        ${EXTRAS:+--extra "$EXTRAS"} && \
+    pip uninstall -y uv && \
+    pip check
 
 # Application layer - rebuilds when code changes
 FROM dependencies as application

@@ -26,6 +26,7 @@ See TEST_GUIDE.md for detailed information.
 import asyncio
 import os
 import sys
+import uuid
 from typing import AsyncGenerator, Generator
 from unittest.mock import MagicMock, AsyncMock, patch
 
@@ -73,7 +74,14 @@ class StringyUUID(sqlalchemy.types.TypeDecorator):
             return None
         return str(value)
     def process_result_value(self, value, dialect):
-        return value
+        # Return UUIDs, as the real column does. SQLAlchemy >= 2.0.30 matches
+        # bulk-insert sentinels by value and fails if a str comes back.
+        if value is None or isinstance(value, uuid.UUID):
+            return value
+        try:
+            return uuid.UUID(str(value))
+        except ValueError:
+            return value
 
 postgresql.UUID = StringyUUID
 

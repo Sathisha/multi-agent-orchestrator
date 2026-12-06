@@ -52,7 +52,7 @@ def verify_project_structure():
     """Verify that the project structure is correct."""
     required_paths = [
         "backend/main.py",
-        "backend/requirements.txt",
+        "backend/uv.lock",
         "backend/shared/config/settings.py",
         "backend/shared/database/connection.py",
         "backend/shared/logging/config.py",
