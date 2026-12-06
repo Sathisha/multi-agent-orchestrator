@@ -23,19 +23,23 @@ import {
   Security as AuditIcon,
   Speed as PerformanceIcon,
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getDashboardStats, getHealthStatus } from '../../api/monitoring'
 
 const MonitoringExplorer: React.FC = () => {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['system-health']))
 
-  const { data: dashboardStats } = useQuery('dashboard-stats-explorer', getDashboardStats, {
-    refetchInterval: 30000
+  const { data: dashboardStats } = useQuery({
+    queryKey: ['dashboard-stats-explorer'],
+    queryFn: getDashboardStats,
+    refetchInterval: 30000,
   })
 
   // We can fetch basic health for the CPU/Memory stats if we want them in the explorer too
-  const { data: health } = useQuery('health-status-explorer', getHealthStatus, {
-    refetchInterval: 60000
+  const { data: health } = useQuery({
+    queryKey: ['health-status-explorer'],
+    queryFn: getHealthStatus,
+    refetchInterval: 60000,
   })
 
   const systemResources = health?.health_checks?.system_resources?.details || {}

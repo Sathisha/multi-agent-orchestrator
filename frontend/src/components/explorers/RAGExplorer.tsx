@@ -23,7 +23,7 @@ import {
     Language as WebIcon,
     MenuBook,
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getRAGSources } from '../../api/rag'
 import { useNavigate } from 'react-router-dom'
 
@@ -31,7 +31,7 @@ const RAGExplorer: React.FC = () => {
     const navigate = useNavigate()
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['sources']))
 
-    const { data: sources, isLoading } = useQuery('rag-sources', getRAGSources)
+    const { data: sources, isLoading } = useQuery({ queryKey: ['rag-sources'], queryFn: getRAGSources })
 
     const toggleFolder = (folderId: string) => {
         const newExpanded = new Set(expandedFolders)

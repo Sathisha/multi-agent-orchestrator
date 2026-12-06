@@ -26,7 +26,7 @@ import {
     ListItemText
 } from '@mui/material';
 import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon, Refresh as RefreshIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material';
-import { useQuery, useMutation, useQueryClient } from 'react-query';
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getModels, createModel, updateModel, deleteModel, discoverOllamaModels, testLLMModel, getTestStatus, LLMModel, LLMModelCreate, LLMModelUpdate, OllamaModel } from '../api/llmModels';
 
 
@@ -39,25 +39,28 @@ const LLMModelsWorkspace: React.FC = () => {
     const [discoveredOllamaModels, setDiscoveredOllamaModels] = useState<OllamaModel[]>([]);
     const [ollamaDiscoveryLoading, setOllamaDiscoveryLoading] = useState(false);
 
-    const { data: models, isLoading } = useQuery('llm_models', getModels);
+    const { data: models, isLoading } = useQuery({ queryKey: ['llm_models'], queryFn: getModels });
 
-    const createMutation = useMutation((newData: LLMModelCreate) => createModel(newData), {
+    const createMutation = useMutation({
+        mutationFn: (newData: LLMModelCreate) => createModel(newData),
         onSuccess: () => {
-            queryClient.invalidateQueries('llm_models');
+            queryClient.invalidateQueries({ queryKey: ['llm_models'] });
             setCreateDialogOpen(false);
         },
     });
 
-    const updateMutation = useMutation((updateData: LLMModelUpdate) => updateModel(selectedModel!.id, updateData), {
+    const updateMutation = useMutation({
+        mutationFn: (updateData: LLMModelUpdate) => updateModel(selectedModel!.id, updateData),
         onSuccess: () => {
-            queryClient.invalidateQueries('llm_models');
+            queryClient.invalidateQueries({ queryKey: ['llm_models'] });
             setEditDialogOpen(false);
         },
     });
 
-    const deleteMutation = useMutation(deleteModel, {
+    const deleteMutation = useMutation({
+        mutationFn: deleteModel,
         onSuccess: () => {
-            queryClient.invalidateQueries('llm_models');
+            queryClient.invalidateQueries({ queryKey: ['llm_models'] });
         },
     });
 

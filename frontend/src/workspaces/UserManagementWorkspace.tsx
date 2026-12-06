@@ -20,7 +20,7 @@ import {
     AdminPanelSettings as AdminIcon,
     PersonAdd as PersonAddIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getUsers, createUser, deleteUser, updateUser,
     getRoles, CreateUserRequest, UpdateUserRequest,
@@ -61,34 +61,34 @@ const UserManagementWorkspace: React.FC = () => {
     const [editUserRoles, setEditUserRoles] = useState<string[]>([])
 
     // Queries
-    const { data: roles, isLoading: rolesLoading } = useQuery('roles', getRoles)
+    const { data: roles, isLoading: rolesLoading } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
     const availableRoles = (roles && roles.length > 0) ? roles : (DEFAULT_ROLES as unknown as Role[])
-    const { data: users, isLoading, refetch } = useQuery('users', getUsers)
+    const { data: users, isLoading, refetch } = useQuery({ queryKey: ['users'], queryFn: getUsers })
 
     // Mutations
-    const createMutation = useMutation(createUser, {
+    const createMutation = useMutation({
+        mutationFn: createUser,
         onSuccess: () => {
-            queryClient.invalidateQueries('users')
+            queryClient.invalidateQueries({ queryKey: ['users'] })
             setCreateDialogOpen(false)
             resetCreateForm()
         },
     })
 
-    const updateMutation = useMutation(
-        ({ userId, data }: { userId: string; data: UpdateUserRequest }) => updateUser(userId, data),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries('users')
-                setEditDialogOpen(false)
-                setSelectedUser(null)
-            }
-        }
-    )
-
-    const deleteMutation = useMutation(deleteUser, {
+    const updateMutation = useMutation({
+        mutationFn: ({ userId, data }: { userId: string; data: UpdateUserRequest }) => updateUser(userId, data),
         onSuccess: () => {
-            queryClient.invalidateQueries('users')
-        }
+            queryClient.invalidateQueries({ queryKey: ['users'] })
+            setEditDialogOpen(false)
+            setSelectedUser(null)
+        },
+    })
+
+    const deleteMutation = useMutation({
+        mutationFn: deleteUser,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['users'] })
+        },
     })
 
     const resetCreateForm = () => {
@@ -645,7 +645,7 @@ const UserManagementWorkspace: React.FC = () => {
                     <Button onClick={() => setCreateDialogOpen(false)} sx={{ color: '#969696' }}>Cancel</Button>
                     <Button
                         onClick={handleCreate}
-                        disabled={!newUserEmail || !newUserPassword || !newUserFullName || createMutation.isLoading}
+                        disabled={!newUserEmail || !newUserPassword || !newUserFullName || createMutation.isPending}
                         variant="contained"
                         sx={{ backgroundColor: '#007acc' }}
                     >
@@ -726,7 +726,7 @@ const UserManagementWorkspace: React.FC = () => {
                     <Button onClick={() => setEditDialogOpen(false)} sx={{ color: '#969696' }}>Cancel</Button>
                     <Button
                         onClick={handleEdit}
-                        disabled={updateMutation.isLoading}
+                        disabled={updateMutation.isPending}
                         variant="contained"
                         sx={{ backgroundColor: '#007acc' }}
                     >

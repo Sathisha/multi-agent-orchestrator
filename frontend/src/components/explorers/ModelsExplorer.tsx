@@ -16,13 +16,13 @@ import {
     Dns as LLMIcon,
     Add as AddIcon,
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getModels } from '../../api/llmModels'
 import { useNavigate } from 'react-router-dom'
 
 const ModelsExplorer: React.FC = () => {
     const navigate = useNavigate()
-    const { data: models, isLoading } = useQuery('llm_models', getModels)
+    const { data: models, isLoading } = useQuery({ queryKey: ['llm_models'], queryFn: getModels })
 
     return (
         <Box sx={{ p: 1, userSelect: 'none' }}>

@@ -1,4 +1,4 @@
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getCurrentUser } from '../api/auth'
 
 /**
@@ -12,9 +12,11 @@ import { getCurrentUser } from '../api/auth'
  * }
  */
 export const usePermissions = () => {
-    const { data: currentUser, isLoading } = useQuery('currentUser', getCurrentUser, {
+    const { data: currentUser, isLoading } = useQuery({
+        queryKey: ['currentUser'],
+        queryFn: getCurrentUser,
         staleTime: 5 * 60 * 1000, // 5 minutes
-        retry: false
+        retry: false,
     })
 
     const isAdmin = currentUser?.is_system_admin || false

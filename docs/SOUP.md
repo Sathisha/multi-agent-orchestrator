@@ -244,6 +244,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | @monaco-editor/react | 4.7.0 | runtime | MIT | Code editor for tools and prompts | medium | 2026-12-06 | dompurify forced to >=3.5.1 via overrides |
 | @mui/icons-material | 5.18.0 | runtime | MIT | Icons | low | 2026-12-06 |  |
 | @mui/material | 5.18.0 | runtime | MIT | UI components | low | 2026-12-06 |  |
+| @tanstack/react-query | 5.108.6 | runtime | MIT | Server state caching | medium | 2026-12-06 | v5; replaced end-of-life react-query v3 and its 4 moderate advisories |
 | @testing-library/dom | 10.4.2 | dev | MIT | Test utilities | low | 2026-12-06 |  |
 | @testing-library/jest-dom | 6.10.0 | dev | MIT | Test utilities | low | 2026-12-06 |  |
 | @testing-library/react | 16.3.3 | dev | MIT | Test utilities | low | 2026-12-06 |  |
@@ -264,7 +265,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | react | 18.3.1 | runtime | MIT | UI framework | medium | 2026-12-06 |  |
 | react-dom | 18.3.1 | runtime | MIT | UI framework DOM renderer | medium | 2026-12-06 |  |
 | react-markdown | 9.1.0 | runtime | MIT | Renders LLM output as Markdown | high | 2026-12-06 |  |
-| react-query | 3.39.3 | runtime | MIT | Server state caching | medium | 2026-12-06 | v3 is end of life; 4 moderate advisories in its node-only broadcast-channel > rimraf > glob chain, not in the browser bundle. Fix: migrate to @tanstack/react-query v5; moderate: via broadcast-channel |
 | react-router-dom | 7.18.7 | runtime | MIT | Client-side routing | high | 2026-12-06 |  |
 | reactflow | 11.11.4 | runtime | MIT | Chain graph editor | low | 2026-12-06 |  |
 | recharts | 2.15.4 | runtime | MIT | Charts | low | 2026-12-06 |  |
@@ -274,7 +274,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | vitest | 5.1.2 | dev | MIT | Test runner | low | 2026-12-06 |  |
 | web-vitals | 3.5.2 | runtime | Apache-2.0 | Performance metrics | low | 2026-12-06 |  |
 
-<details><summary>593 transitive npm packages</summary>
+<details><summary>576 transitive npm packages</summary>
 
 | Name | Version | Licence | Notes |
 |---|---|---|---|
@@ -367,6 +367,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | @rolldown/binding-win32-arm64-msvc | 1.3.4 | MIT |  |
 | @rolldown/binding-win32-x64-msvc | 1.3.4 | MIT |  |
 | @rolldown/pluginutils | 1.1.1 | MIT |  |
+| @tanstack/query-core | 5.108.6 | MIT |  |
 | dom-accessibility-api | 0.6.3 | MIT |  |
 | @types/aria-query | 5.0.4 | MIT |  |
 | @types/chai | 5.2.3 | MIT |  |
@@ -455,9 +456,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | baseline-browser-mapping | 2.11.42 | Apache-2.0 |  |
 | bcp-47 | 2.1.2 | MIT |  |
 | bcp-47-match | 2.0.3 | MIT |  |
-| big-integer | 1.6.52 | Unlicense |  |
 | brace-expansion | 5.1.2 | MIT |  |
-| broadcast-channel | 3.7.0 | MIT | moderate: via rimraf |
 | browserslist | 4.29.6 | MIT |  |
 | call-bind | 1.0.9 | MIT |  |
 | call-bind-apply-helpers | 1.0.2 | MIT |  |
@@ -516,7 +515,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | delayed-stream | 1.0.0 | MIT |  |
 | dequal | 2.0.3 | MIT |  |
 | detect-libc | 2.1.2 | Apache-2.0 |  |
-| detect-node | 2.1.0 | MIT |  |
 | devlop | 1.1.0 | MIT |  |
 | doctrine | 2.1.0 | Apache-2.0 |  |
 | dom-accessibility-api | 0.5.16 | MIT |  |
@@ -566,7 +564,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | follow-redirects | 1.16.3 | MIT |  |
 | for-each | 0.3.5 | MIT |  |
 | form-data | 4.0.6 | MIT |  |
-| fs.realpath | 1.0.0 | ISC |  |
 | fsevents | 2.3.3 | MIT |  |
 | function-bind | 1.1.2 | MIT |  |
 | function.prototype.name | 1.2.0 | MIT |  |
@@ -576,7 +573,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | get-intrinsic | 1.3.0 | MIT |  |
 | get-proto | 1.0.1 | MIT |  |
 | get-symbol-description | 1.1.0 | MIT |  |
-| glob | 7.2.3 | ISC | moderate: Glob: Absolute `ignore` pattern silently bypassed when `root`/`cwd` path contains braces |
 | glob-parent | 6.0.2 | ISC |  |
 | globals | 14.0.0 | MIT |  |
 | globalthis | 1.0.4 | MIT |  |
@@ -602,8 +598,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | import-fresh | 3.3.1 | MIT |  |
 | imurmurhash | 0.1.4 | MIT |  |
 | indent-string | 4.0.0 | MIT |  |
-| inflight | 1.0.6 | ISC |  |
-| inherits | 2.0.4 | ISC |  |
 | inline-style-parser | 0.2.9 | MIT |  |
 | internal-slot | 1.1.0 | MIT |  |
 | internmap | 2.0.3 | ISC |  |
@@ -642,7 +636,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | isarray | 2.0.5 | MIT |  |
 | isexe | 2.0.0 | ISC |  |
 | iterator.prototype | 1.1.5 | MIT |  |
-| js-sha3 | 0.8.0 | MIT |  |
 | js-tokens | 4.0.0 | MIT |  |
 | js-yaml | 4.3.2 | MIT |  |
 | lru-cache | 11.5.4 | BlueOak-1.0.0 |  |
@@ -679,7 +672,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | lz-string | 1.5.0 | MIT |  |
 | magic-string | 1.4.5 | MIT |  |
 | marked | 14.0.0 | MIT |  |
-| match-sorter | 6.3.4 | MIT |  |
 | math-intrinsics | 1.1.0 | MIT |  |
 | mdast-util-from-markdown | 2.1.0 | MIT |  |
 | mdast-util-mdx-expression | 2.0.1 | MIT |  |
@@ -711,7 +703,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | micromark-util-subtokenize | 2.1.0 | MIT |  |
 | micromark-util-symbol | 2.0.1 | MIT |  |
 | micromark-util-types | 2.0.3 | MIT |  |
-| microseconds | 0.2.0 | MIT |  |
 | mime-db | 1.52.0 | MIT |  |
 | mime-types | 2.1.35 | MIT |  |
 | min-indent | 1.0.1 | MIT |  |
@@ -719,7 +710,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | monaco-editor | 0.58.0 | MIT |  |
 | mrmime | 2.0.1 | MIT |  |
 | ms | 2.1.3 | MIT |  |
-| nano-time | 1.0.0 | ISC |  |
 | nanoid | 3.3.20 | MIT |  |
 | napi-windows-process-start-time | 0.1.0 | MIT |  |
 | natural-compare | 1.4.0 | MIT |  |
@@ -732,9 +722,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | object.entries | 1.1.9 | MIT |  |
 | object.fromentries | 2.0.8 | MIT |  |
 | object.values | 1.2.1 | MIT |  |
-| oblivious-set | 1.0.0 | MIT |  |
 | obug | 3.0.0 | MIT |  |
-| once | 1.4.0 | ISC |  |
 | optionator | 0.9.4 | MIT |  |
 | own-keys | 1.0.2 | MIT |  |
 | p-limit | 3.1.0 | MIT |  |
@@ -746,7 +734,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | parse5 | 8.1.1 | MIT |  |
 | parse5-parser-stream | 8.1.1 | MIT |  |
 | path-exists | 4.0.0 | MIT |  |
-| path-is-absolute | 1.0.1 | MIT |  |
 | path-key | 3.1.1 | MIT |  |
 | path-parse | 1.0.7 | MIT |  |
 | path-type | 4.0.0 | MIT |  |
@@ -774,10 +761,8 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | regexp.prototype.flags | 1.5.4 | MIT |  |
 | remark-parse | 11.0.0 | MIT |  |
 | remark-rehype | 11.1.2 | MIT |  |
-| remove-accents | 0.5.0 | MIT |  |
 | resolve | 1.22.14 | MIT |  |
 | resolve-from | 4.0.0 | MIT |  |
-| rimraf | 3.0.2 | ISC | moderate: via glob |
 | rolldown | 1.3.4 | MIT |  |
 | safe-array-concat | 1.1.4 | MIT |  |
 | safe-push-apply | 1.0.0 | MIT |  |
@@ -842,7 +827,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | unist-util-stringify-position | 4.0.0 | MIT |  |
 | unist-util-visit | 5.2.0 | MIT |  |
 | unist-util-visit-parents | 6.1.0 | MIT |  |
-| unload | 2.2.0 | Apache-2.0 |  |
 | update-browserslist-db | 1.4.0 | MIT |  |
 | uri-js | 4.4.1 | BSD-2-Clause |  |
 | use-sync-external-store | 1.7.0 | MIT |  |
@@ -861,7 +845,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | which-typed-array | 1.1.24 | MIT |  |
 | why-is-node-running | 3.2.1 | MIT |  |
 | word-wrap | 1.2.5 | MIT |  |
-| wrappy | 1.0.2 | ISC |  |
 | xml-name-validator | 5.0.0 | Apache-2.0 |  |
 | xmlchars | 2.2.0 | MIT |  |
 | yallist | 3.1.1 | ISC |  |
