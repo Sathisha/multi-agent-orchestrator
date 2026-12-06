@@ -1,4 +1,4 @@
-FROM node:20-alpine
+FROM node:25-alpine
 
 # Install necessary tools
 RUN apk add --no-cache \
