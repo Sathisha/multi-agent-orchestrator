@@ -1,6 +1,8 @@
 
 from typing import Dict, Any, List, Optional
 import httpx
+
+from ..core.outbound import validate_outbound_url
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.client.sse import sse_client
@@ -37,6 +39,7 @@ class MCPClientService:
             "capabilities": []
         }
 
+        await validate_outbound_url(url)
         try:
             if transport == "stdio":
                 # Assuming internal bridge or local execution
@@ -84,6 +87,7 @@ class MCPClientService:
         }
 
     async def read_resource(self, url: str, transport: str, uri: str) -> Any:
+        await validate_outbound_url(url)
         try:
             async with sse_client(url) as (read_stream, write_stream):
                 async with ClientSession(read_stream, write_stream) as session:
@@ -95,6 +99,7 @@ class MCPClientService:
             raise e
 
     async def get_prompt(self, url: str, transport: str, name: str, args: Dict) -> Any:
+        await validate_outbound_url(url)
         try:
             async with sse_client(url) as (read_stream, write_stream):
                 async with ClientSession(read_stream, write_stream) as session:
@@ -106,6 +111,7 @@ class MCPClientService:
             raise e
     
     async def call_tool(self, url: str, transport: str, name: str, args: Dict) -> Any:
+        await validate_outbound_url(url)
         try:
             async with sse_client(url) as (read_stream, write_stream):
                 async with ClientSession(read_stream, write_stream) as session:
