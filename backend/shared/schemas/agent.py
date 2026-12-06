@@ -33,10 +33,10 @@ class AgentConfig(BaseModel):
     llm_model_id: Optional[UUID] = None # Link to the LLMModel
     name: str
     description: Optional[str] = None
-    temperature: float = 0.7
-    max_tokens: int = 1000
-    top_p: Optional[float] = None  # Nucleus sampling parameter (0.0-1.0)
-    top_k: Optional[int] = None  # Top-k sampling parameter
+    temperature: float = Field(default=0.7, ge=0.0, le=2.0)
+    max_tokens: int = Field(default=1000, ge=1)
+    top_p: Optional[float] = Field(default=None, ge=0.0, le=1.0)  # Nucleus sampling parameter (0.0-1.0)
+    top_k: Optional[int] = Field(default=None, ge=1)  # Top-k sampling parameter
     stop_sequences: Optional[List[str]] = None  # Stop sequences for generation
     system_prompt: Optional[str] = None
     tools: List[str] = []
