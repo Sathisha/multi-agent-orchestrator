@@ -52,9 +52,16 @@ async def register_user(
 ):
     """
     Register a new user.
-    
-    Creates a new user account with basic user role.
+
+    Only available when SECURITY_ALLOW_SELF_REGISTRATION is true. The new
+    user gets the default role (standard_user unless changed).
     """
+    if not settings.security.allow_self_registration:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Self-registration is disabled. Ask an administrator for an account."
+        )
+
     auth_service = AuthService(db)
     rbac_service = RBACService(db)
     
@@ -68,10 +75,9 @@ async def register_user(
         
         # Assign default user role
         try:
-            # Get or create default user role
-            user_role = await rbac_service.get_role_by_name("user")
-            if user_role:
-                await rbac_service.assign_role_to_user(user.id, user_role.id)
+            default_role = await rbac_service.get_default_role()
+            if default_role:
+                await rbac_service.assign_role_to_user(user.id, default_role.id)
         except Exception as e:
             # Log but don't fail registration if role assignment fails
             import logging
@@ -485,6 +491,10 @@ async def create_user_admin(
                     await rbac_service.assign_role_to_user(user.id, role_id)
                 except Exception as e:
                     logger.warning(f"Failed to assign role {role_id} to user {user.id}: {e}")
+        else:
+            default_role = await rbac_service.get_default_role()
+            if default_role:
+                await rbac_service.assign_role_to_user(user.id, default_role.id)
         
         # Fetch user with roles
         from sqlalchemy.orm import selectinload

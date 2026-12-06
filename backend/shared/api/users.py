@@ -57,7 +57,7 @@ async def list_users(
             roles=user_roles,
             created_at=user.created_at,
             updated_at=user.updated_at,
-            last_login_at=user.last_login_at
+            last_login_at=user.last_login
         ))
         
     return response
@@ -124,7 +124,7 @@ async def create_user(
         roles=user_roles,
         created_at=user.created_at,
         updated_at=user.updated_at,
-        last_login_at=user.last_login_at
+        last_login_at=user.last_login
     )
 
 @router.get("/{user_id}", response_model=UserResponse)
@@ -161,7 +161,7 @@ async def get_user(
         roles=user_roles,
         created_at=user.created_at,
         updated_at=user.updated_at,
-        last_login_at=user.last_login_at
+        last_login_at=user.last_login
     )
 
 @router.put("/{user_id}", response_model=UserResponse)
@@ -228,7 +228,7 @@ async def update_user(
         roles=user_roles,
         created_at=user.created_at,
         updated_at=user.updated_at,
-        last_login_at=user.last_login_at
+        last_login_at=user.last_login
     )
 
 @router.delete("/{user_id}", status_code=status.HTTP_204_NO_CONTENT)

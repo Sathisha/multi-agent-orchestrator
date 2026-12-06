@@ -157,6 +157,24 @@ class MCPServer(BaseEntity):
     average_response_time: Mapped[float] = mapped_column(Float, default=0.0)
 
 
+# Returned in place of stored secrets. Sending it back in an update keeps
+# the stored value.
+SECRET_MASK = "********"
+# auth_config keys that are not secret and are returned as stored.
+AUTH_CONFIG_PUBLIC_KEYS = {"type", "key_name", "header_name", "username"}
+
+
+def merge_masked_secrets(stored: Optional[Dict[str, Any]], incoming: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Apply an update to a secret-holding dict, keeping stored values for
+    keys the client sent back as SECRET_MASK."""
+    stored = stored or {}
+    return {
+        key: (stored.get(key) if val == SECRET_MASK else val)
+        for key, val in (incoming or {}).items()
+        if not (val == SECRET_MASK and key not in stored)
+    }
+
+
 class MCPServerRequest(BaseModel):
     name: str
     description: Optional[str] = None
@@ -178,8 +196,22 @@ class MCPServerResponse(BaseModel):
     resources: List[Dict[str, Any]] = []
     prompts: List[Dict[str, Any]] = []
     server_info: Dict[str, Any] = {}
+    # Secrets are write-only: values are replaced with SECRET_MASK.
     env_vars: Dict[str, str] = {}
-    auth_config: Dict[str, Any] = {} # be careful exposing this? maybe sanitize
+    auth_config: Dict[str, Any] = {}
+
+    @field_validator("env_vars", mode="after")
+    @classmethod
+    def _mask_env_vars(cls, value: Dict[str, str]) -> Dict[str, str]:
+        return {key: SECRET_MASK for key in (value or {})}
+
+    @field_validator("auth_config", mode="after")
+    @classmethod
+    def _mask_auth_config(cls, value: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            key: (val if key in AUTH_CONFIG_PUBLIC_KEYS else SECRET_MASK)
+            for key, val in (value or {}).items()
+        }
     
     last_connected_at: Optional[Any]
     error_count: int

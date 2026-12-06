@@ -20,7 +20,7 @@ from sqlalchemy.orm import selectinload
 
 from ..database import get_database_session
 from ..models.tool import MCPServer, MCPServerStatus, Tool, ToolType, ToolStatus
-from ..models.tool import MCPServerRequest, MCPServerResponse
+from ..models.tool import MCPServerRequest, MCPServerResponse, merge_masked_secrets
 from ..models.audit import AuditLog, AuditEventType
 from ..logging.config import get_logger
 from ..services.mcp_client_service import MCPClientService
@@ -248,6 +248,11 @@ class MCPGatewayService:
             
             # Update server fields
             update_data = server_request.model_dump(exclude_unset=True)
+            for secret_field in ("auth_config", "env_vars"):
+                if secret_field in update_data:
+                    update_data[secret_field] = merge_masked_secrets(
+                        getattr(server, secret_field), update_data[secret_field]
+                    )
             for field, value in update_data.items():
                 if hasattr(server, field):
                     setattr(server, field, value)

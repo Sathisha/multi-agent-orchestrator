@@ -76,6 +76,10 @@ services:
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}
+      # Auth and secrets. Set SECURITY_SECRET_KEY and SECURITY_ENCRYPTION_KEY in .env for any real deployment.
+      - SECURITY_SECRET_KEY=${SECURITY_SECRET_KEY:-your-secret-key-change-in-production}
+      - SECURITY_ENCRYPTION_KEY=${SECURITY_ENCRYPTION_KEY:-}
+      - SECURITY_ALLOW_SELF_REGISTRATION=${SECURITY_ALLOW_SELF_REGISTRATION:-false}
     ports:
       - "8001:8000"
     volumes:

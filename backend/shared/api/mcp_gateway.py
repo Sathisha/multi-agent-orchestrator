@@ -9,6 +9,7 @@ from typing import List, Optional, Dict, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from .dependencies import requires_permission
 from fastapi.security import HTTPBearer
 
 from ..models.tool import (
@@ -281,6 +282,7 @@ async def introspect_server(
 
 
 @router.post("/{server_id}/resources/read")
+@requires_permission("agent.execute")
 async def read_resource(
     server_id: UUID,
     uri: str = Query(..., description="URI of the resource to read"),
@@ -306,6 +308,7 @@ async def read_resource(
 
 
 @router.post("/{server_id}/prompts/{prompt_name}/get")
+@requires_permission("agent.execute")
 async def get_prompt(
     server_id: UUID,
     prompt_name: str,

@@ -48,6 +48,20 @@ class SecuritySettings(BaseSettings):
     access_token_expire_minutes: int = Field(
         default=30, description="Access token expiration in minutes"
     )
+    allow_self_registration: bool = Field(
+        default=False,
+        description=(
+            "Let anyone create an account with POST /auth/register. Off by "
+            "default: admins create users with POST /auth/users."
+        ),
+    )
+    encryption_key: Optional[str] = Field(
+        default=None,
+        description=(
+            "Key for encrypting stored provider credentials (LLM API keys). "
+            "If unset, a key is derived from secret_key."
+        ),
+    )
     
     # Keycloak settings
     keycloak_server_url: Optional[str] = Field(

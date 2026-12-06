@@ -54,6 +54,11 @@ If you plan to modify the application or contribute to development:
     - `OPENAI_API_KEY`: Required if using OpenAI models
     - `POSTGRES_PASSWORD`: Set a strong password for production
     - `SUPERSET_SECRET_KEY`: Set a secure key for Superset
+    - `SECURITY_SECRET_KEY`: Long random string used to sign login tokens
+    - `SECURITY_ENCRYPTION_KEY`: Fernet key that encrypts stored LLM API keys. Generate one with
+      `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`.
+      Keep it safe: if it changes, stored keys can't be decrypted and must be re-entered.
+    - `SECURITY_ALLOW_SELF_REGISTRATION`: `false` by default, so only admins create accounts
     - `GITHUB_REPOSITORY_OWNER`: (Optional) Defaults to `sathisha`
 
 3.  **Start Services**
@@ -118,6 +123,7 @@ docker login ghcr.io -u USERNAME -p GITHUB_PAT
 
 ### Security
 - Change all default passwords in `.env`
+- Create the first admin with `docker-compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<strong password>'`, then create other users from the Users page. New users get the `standard_user` role (view and run agents and workflows); give `service_user` to people who build agents and workflows, and `super_admin` to administrators.
 - Use HTTPS via a reverse proxy (nginx, Traefik, Caddy)
 - Restrict network access with firewall rules
 - Regular security updates

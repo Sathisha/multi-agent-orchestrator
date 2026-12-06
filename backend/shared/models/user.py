@@ -62,10 +62,6 @@ class User(SystemEntity):
         if self.is_superuser:
             return True
             
-        # Backward compatibility: admin@example.com is always super admin
-        if self.email == "admin@example.com":
-            return True
-        
         # Guard against lazy loading errors in async context
         try:
             # Inspection of _sa_instance_state is a safe way to check if relationship is loaded
@@ -73,7 +69,7 @@ class User(SystemEntity):
             if 'roles' in attributes.instance_dict(self):
                 for user_role in self.roles:
                     # Check for super_admin or admin role
-                    if user_role.role and user_role.role.name in ("super_admin", "admin"):
+                    if user_role.role and not user_role.role.is_deleted and user_role.role.name in ("super_admin", "admin"):
                         return True
         except Exception:
             pass
@@ -82,16 +78,27 @@ class User(SystemEntity):
     
     def has_permission(self, permission: str) -> bool:
         """
-        Check if user has a specific permission.
-        
-        This is a placeholder. Use PermissionService for actual permission checks.
+        Check a permission using the roles already loaded on this object.
+
+        Returns False when roles are not loaded. Request handling uses
+        RBACService.user_has_permission (via shared.api.dependencies),
+        which always queries the database.
         """
-        # Super admins have all permissions
         if self.is_system_admin:
             return True
-            
-        # TODO: Implement actual permission checking via PermissionService
+
+        from sqlalchemy.orm import attributes
+        if 'roles' not in attributes.instance_dict(self):
+            return False
+        for user_role in self.roles:
+            role = user_role.role
+            if role is None or role.is_deleted:
+                continue
+            if 'permissions' not in attributes.instance_dict(role):
+                continue
+            if any(p.name == permission and not p.is_deleted for p in role.permissions):
+                return True
         return False
-    
+
     def __repr__(self) -> str:
         return f"<User(id={self.id}, email={self.email}, username={self.username})>"

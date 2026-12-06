@@ -4,6 +4,7 @@ from datetime import datetime
 from typing import List, Optional, Any, Dict
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, UploadFile, File, Form, BackgroundTasks
+from .dependencies import requires_permission
 from pydantic import BaseModel, HttpUrl
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -121,6 +122,7 @@ class QueryRequest(BaseModel):
     limit: int = 5
 
 @router.post("/query")
+@requires_permission("agent.execute")
 async def query_rag(
     request: QueryRequest,
     current_user: User = Depends(get_current_user),
