@@ -131,7 +131,7 @@ def setup_structured_logging(
     log_level: str = "INFO",
     log_format: str = "json",
     enable_file_logging: bool = True,
-    log_file_path: str = "/app/logs/app.log"
+    log_file_path: Optional[str] = None
 ):
     """
     Setup structured logging configuration
@@ -143,9 +143,17 @@ def setup_structured_logging(
         log_file_path: Path to log file
     """
     
-    # Create logs directory if it doesn't exist
+    # LOG_FILE_PATH overrides the default location (the Docker image's /app/logs).
+    log_file_path = log_file_path or os.environ.get("LOG_FILE_PATH", "/app/logs/app.log")
+
+    # Create logs directory if it doesn't exist. If it can't be created (e.g. running
+    # outside the container without write access to /app), log to the console only.
     if enable_file_logging:
-        os.makedirs(os.path.dirname(log_file_path), exist_ok=True)
+        try:
+            os.makedirs(os.path.dirname(log_file_path), exist_ok=True)
+        except OSError as e:
+            print(f"File logging disabled, cannot create {os.path.dirname(log_file_path)}: {e}")
+            enable_file_logging = False
     
     # Define formatters
     formatters = {
