@@ -40,6 +40,7 @@ import {
 import ReactMarkdown from 'react-markdown'
 import { listSessions, createSession, getSession, sendMessage } from '../api/chat'
 import { listChains } from '../api/chains'
+import { getModels } from '../api/llmModels'
 import { ChatSession, ChatMessage } from '../types/chat'
 import { ChainListItem } from '../types/chain'
 
@@ -73,7 +74,7 @@ const ChatWorkspace: React.FC = () => {
 
     const { data: llmModels = [] } = useQuery(
         'llmModels',
-        () => fetch('/api/v1/llm-models').then(res => res.json())
+        getModels
     )
 
     const { data: currentSession, isLoading: isLoadingSession } = useQuery(

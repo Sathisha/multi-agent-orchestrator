@@ -344,14 +344,21 @@ async def change_password(
 @router.post("/reset-password")
 async def reset_password(
     password_data: PasswordReset,
+    current_user = Depends(get_current_user),
     db: AsyncSession = Depends(get_async_db)
 ):
     """
-    Reset user password (admin function).
-    
-    This is a simplified implementation. In production, this would
-    require proper authorization and possibly email verification.
+    Reset a user's password (admin only).
+
+    Self-service reset (e.g. by email link) is not implemented; users
+    change their own password with /auth/change-password.
     """
+    if not getattr(current_user, 'is_system_admin', False):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Admin access required"
+        )
+
     auth_service = AuthService(db)
     
     success = await auth_service.reset_password(
@@ -904,9 +911,3 @@ async def list_permissions(
     
     from ..schemas.auth import PermissionResponse
     return [PermissionResponse.from_orm(perm) for perm in permissions]
-
-
-# Temporary compatibility function
-def require_tenant_authentication():
-    """Temporary function for compatibility."""
-    return None

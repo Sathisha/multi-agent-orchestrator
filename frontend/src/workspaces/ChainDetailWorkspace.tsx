@@ -30,7 +30,7 @@ import {
     History as HistoryIcon,
 } from '@mui/icons-material'
 import { getChain, updateChain, executeChain, validateChain, getChainExecutions, getExecutionStatus } from '../api/chains'
-import { Agent } from '../api/agents'
+import { Agent, getAgents } from '../api/agents'
 import { Chain, ChainExecuteRequest, ChainNodeRequest, ChainEdgeRequest, ChainExecutionListItem, ChainExecutionStatusResponse } from '../types/chain'
 import ChainCanvas from '../components/chain/ChainCanvas'
 import EdgeConditionDialog from '../components/chain/EdgeConditionDialog'
@@ -113,11 +113,7 @@ const ChainDetailWorkspace: React.FC = () => {
     )
 
     // Fetch agents for the add node dialog
-    const { data: agents = [] } = useQuery<Agent[]>('agents', async () => {
-        const response = await fetch('/api/v1/agents')
-        if (!response.ok) throw new Error('Failed to fetch agents')
-        return response.json()
-    })
+    const { data: agents = [] } = useQuery<Agent[]>('agents', getAgents)
 
     // Fetch executions
     const { data: executions = [], refetch: refetchExecutions, isLoading: isLoadingExecutions } = useQuery<ChainExecutionListItem[]>(

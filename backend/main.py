@@ -10,7 +10,6 @@ from prometheus_client import make_asgi_app
 from shared.config.settings import get_settings
 from shared.logging.structured_logging import setup_structured_logging, get_logger
 from shared.api import api_router
-from shared.middleware.compliance import ComplianceMiddleware
 from shared.middleware.audit import AuditMiddleware
 from shared.middleware.security import SecurityConfig, create_security_middleware_stack
 from shared.services.monitoring import monitoring_service
@@ -97,9 +96,6 @@ app.add_middleware(
 
 # Add audit middleware
 app.add_middleware(AuditMiddleware)
-
-# Add compliance middleware
-# app.add_middleware(ComplianceMiddleware)
 
 # Include API routers
 app.include_router(api_router, prefix="/api/v1")

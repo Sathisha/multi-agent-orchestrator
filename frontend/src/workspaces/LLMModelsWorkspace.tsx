@@ -266,7 +266,7 @@ const ModelDialog: React.FC<ModelDialogProps> = ({ open, onClose, onSubmit, mode
                     <MenuItem value="ollama">Ollama</MenuItem>
                     <MenuItem value="huggingface">HuggingFace</MenuItem>
                 </Select>
-                <TextField name="api_key" label="API Key" value={formData.api_key || ''} onChange={handleChange} fullWidth margin="dense" type="password" />
+                <TextField name="api_key" label="API Key" value={formData.api_key || ''} onChange={handleChange} fullWidth margin="dense" type="password" helperText={model?.has_api_key ? 'A key is saved. Leave blank to keep it.' : undefined} />
                 <TextField name="api_base" label="API Base" value={formData.api_base || ''} onChange={handleChange} fullWidth margin="dense" />
                 <TextField name="description" label="Description" value={formData.description || ''} onChange={handleChange} fullWidth margin="dense" multiline rows={3} />
                 <FormControlLabel
