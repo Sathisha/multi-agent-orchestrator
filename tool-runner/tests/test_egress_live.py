@@ -40,7 +40,9 @@ def _docker(*args, check=True):
 
 
 @pytest.fixture(scope="module")
-def cfg():
+def cfg(tmp_path_factory):
+    events_dir = tmp_path_factory.mktemp("egress-events")
+    events_dir.chmod(0o777)  # the proxy runs as 65534
     base = SandboxConfig.from_env()
     inspect = _docker(
         "network", "inspect", "-f", "{{.Internal}}", base.egress_network, check=False
@@ -58,6 +60,8 @@ def cfg():
         "--network", "tool-egress-out-test",
         "--read-only", "--cap-drop", "ALL", "--user", "65534:65534",
         "-e", f"TOOL_EGRESS_PROXY_KEY={KEY}",
+        "-e", "TOOL_EGRESS_EVENTS_DIR=/var/lib/tool-egress",
+        "-v", f"{events_dir}:/var/lib/tool-egress",
         "-v", f"{RUNNER_DIR}:/srv/runner:ro", "-w", "/srv",
         base.image, "python", "-m", "runner.egress_proxy",
     )  # fmt: skip
@@ -69,6 +73,7 @@ def cfg():
         egress_network=base.egress_network,
         egress_proxy_url=f"http://{PROXY}:3128",
         egress_key=KEY.encode(),
+        events_dir=str(events_dir),
     )
     logs = _docker("logs", PROXY, check=False)
     print(logs.stdout, logs.stderr)
@@ -77,6 +82,10 @@ def cfg():
 
 
 def fetch(cfg, url, hosts, lib="requests"):
+    return fetch_run(cfg, url, hosts, lib).result
+
+
+def fetch_run(cfg, url, hosts, lib="requests"):
     if lib == "requests":
         body = "import requests\n    r = requests.get(i['url'], timeout=10)\n    return r.status_code"
     else:
@@ -162,4 +171,22 @@ def test_proxy_refuses_calls_without_credentials(cfg):
         "    return s.recv(100).decode()\n"
     )
     out = run_tool(cfg, code, {}, {}, network=True, allowed_hosts=["example.com"])
-    assert out.startswith("HTTP/1.1 407")
+    assert out.result.startswith("HTTP/1.1 407")
+    assert out.egress == []  # no valid credentials, so no call to file it under
+
+
+def test_refused_host_is_in_the_calls_audit_record(cfg):
+    code = (
+        "import requests\n"
+        "def execute(i, c=None):\n"
+        "    try:\n"
+        "        requests.get('https://not-allowed.example.org/?k=SECRET', timeout=10)\n"
+        "    except Exception as e:\n"
+        "        return type(e).__name__\n"
+    )
+    run = run_tool(cfg, code, {}, {}, network=True, allowed_hosts=["example.com"])
+    assert run.result == "ProxyError"
+    assert run.egress == [
+        {"host": "not-allowed.example.org", "port": 443, "allowed": False,
+         "reason": "not in the tool's allowed hosts"}  # fmt: skip
+    ]

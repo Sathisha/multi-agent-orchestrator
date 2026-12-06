@@ -17,7 +17,8 @@ import uuid
 from dataclasses import dataclass, field
 from typing import Any
 
-from .egress import mint_credentials, normalize_allowed_hosts
+from . import egress_events
+from .egress import CALL_ID_RE, mint_credentials, normalize_allowed_hosts
 
 logger = logging.getLogger("tool_runner.sandbox")
 
@@ -31,8 +32,41 @@ _MEMORY_RE = re.compile(r"^\d+[kmg]?$", re.IGNORECASE)
 _NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 
 
+# Why a call ended, as recorded in the audit log.
+EXIT_SUCCESS = "success"
+EXIT_ERROR = "error"  # the tool raised or returned an error
+EXIT_TIMEOUT = "timeout"
+EXIT_KILLED = "killed"  # memory or process limit
+EXIT_OUTPUT_TOO_LARGE = "output_too_large"
+EXIT_CRASHED = "crashed"  # the harness produced no result
+EXIT_START_FAILED = "start_failed"
+EXIT_REFUSED = "refused"  # the runner would not start it (network config)
+
+
 class SandboxError(Exception):
     """The sandbox could not run the tool, or the tool failed."""
+
+    def __init__(
+        self,
+        message: str,
+        reason: str = EXIT_ERROR,
+        egress: list[dict[str, Any]] | None = None,
+    ):
+        super().__init__(message)
+        self.reason = reason
+        self.egress = egress or []
+
+
+@dataclass
+class ToolRun:
+    """A finished call: the tool's result and the egress the proxy saw."""
+
+    result: Any
+    egress: list[dict[str, Any]] = field(default_factory=list)
+
+
+def new_call_id() -> str:
+    return uuid.uuid4().hex
 
 
 @dataclass(frozen=True)
@@ -48,6 +82,7 @@ class SandboxConfig:
     tmp_size: str = "16m"
     max_timeout: int = 120
     docker_bin: str = "docker"
+    events_dir: str = ""  # shared with the egress proxy; empty: no egress events
     extra_labels: dict[str, str] = field(default_factory=dict)
 
     @classmethod
@@ -65,6 +100,7 @@ class SandboxConfig:
             tmp_size=env.get("TOOL_SANDBOX_TMP_SIZE", cls.tmp_size),
             max_timeout=int(env.get("TOOL_SANDBOX_MAX_TIMEOUT", cls.max_timeout)),
             docker_bin=env.get("DOCKER_BIN", cls.docker_bin),
+            events_dir=env.get("TOOL_EGRESS_EVENTS_DIR", cls.events_dir).strip(),
         )
         cfg.validate()
         return cfg
@@ -91,14 +127,23 @@ def _egress_key(text: str) -> bytes | None:
     return text.encode() if len(text) >= MIN_EGRESS_KEY_LENGTH else None
 
 
-def proxy_env(cfg: SandboxConfig, allowed_hosts: list[str], ttl: int) -> dict[str, str]:
-    """Proxy settings for one call, with credentials that carry its allow-list."""
+def proxy_env(
+    cfg: SandboxConfig,
+    allowed_hosts: list[str],
+    ttl: int,
+    call_id: str | None = None,
+) -> dict[str, str]:
+    """Proxy settings for one call, with credentials that carry its allow-list
+    and its call id."""
     if cfg.egress_key is None:
         raise SandboxError(
             "Network access is not configured: set TOOL_EGRESS_PROXY_KEY on the "
-            "tool runner and the egress proxy"
+            "tool runner and the egress proxy",
+            EXIT_REFUSED,
         )
-    user, password = mint_credentials(cfg.egress_key, allowed_hosts, ttl)
+    user, password = mint_credentials(
+        cfg.egress_key, allowed_hosts, ttl, call_id=call_id
+    )
     scheme, _, rest = cfg.egress_proxy_url.partition("://")
     url = f"{scheme}://{user}:{password}@{rest}"
     return {
@@ -186,23 +231,52 @@ def run_tool(
     timeout: int = 30,
     network: bool = False,
     allowed_hosts: list[str] | None = None,
-) -> Any:
-    """Run one tool call in a fresh container and return its result.
+    call_id: str | None = None,
+) -> ToolRun:
+    """Run one tool call in a fresh container.
 
     With ``network``, the call can reach only ``allowed_hosts`` (``"*"`` for
-    any public host), through the egress proxy.
+    any public host), through the egress proxy. Every connection the proxy
+    allowed or refused for this call comes back in ``ToolRun.egress`` (or
+    ``SandboxError.egress``) when ``cfg.events_dir`` is set.
     """
+    if call_id is None or not CALL_ID_RE.fullmatch(call_id):
+        call_id = new_call_id()
     timeout = max(1, min(int(timeout), cfg.max_timeout))
     env: dict[str, str] | None = None
     if network:
         try:
             hosts = normalize_allowed_hosts(allowed_hosts or [])
         except ValueError as e:
-            raise SandboxError(str(e))
+            raise SandboxError(str(e), EXIT_REFUSED)
         if not hosts:
-            raise SandboxError("Tool has network access but no allowed hosts")
-        env = proxy_env(cfg, hosts, timeout + STARTUP_GRACE_SECONDS)
-    name = f"tool-{uuid.uuid4().hex[:16]}"
+            raise SandboxError(
+                "Tool has network access but no allowed hosts", EXIT_REFUSED
+            )
+        env = proxy_env(cfg, hosts, timeout + STARTUP_GRACE_SECONDS, call_id)
+    try:
+        result = _run_container(cfg, call_id, code, inputs, context, entry_point,
+                                timeout, network, env)  # fmt: skip
+    except SandboxError as e:
+        if network:
+            e.egress = egress_events.collect(cfg.events_dir, call_id)
+        raise
+    egress = egress_events.collect(cfg.events_dir, call_id) if network else []
+    return ToolRun(result, egress)
+
+
+def _run_container(
+    cfg: SandboxConfig,
+    call_id: str,
+    code: str,
+    inputs: dict[str, Any],
+    context: dict[str, Any] | None,
+    entry_point: str,
+    timeout: int,
+    network: bool,
+    env: dict[str, str] | None,
+) -> Any:
+    name = f"tool-{call_id[:16]}-{uuid.uuid4().hex[:8]}"
     payload = json.dumps(
         {
             "code": code,
@@ -245,7 +319,7 @@ def run_tool(
         _kill(cfg, name)
         proc.kill()
         proc.wait()
-        raise SandboxError(f"Tool timed out after {timeout} seconds")
+        raise SandboxError(f"Tool timed out after {timeout} seconds", EXIT_TIMEOUT)
     finally:
         for t in readers:
             t.join(timeout=5)
@@ -253,21 +327,26 @@ def run_tool(
     stdout = b"".join(out)
     stderr = b"".join(err).decode("utf-8", errors="replace")
     if stdout.endswith(b"\x00TRUNCATED"):
-        raise SandboxError("Tool output is too large")
+        raise SandboxError("Tool output is too large", EXIT_OUTPUT_TOO_LARGE)
     try:
         result = json.loads(stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
         if proc.returncode in (125, 126, 127):
             logger.error("docker run failed (%s): %s", proc.returncode, stderr[-2000:])
-            raise SandboxError("Sandbox could not start the tool container")
+            raise SandboxError(
+                "Sandbox could not start the tool container", EXIT_START_FAILED
+            )
         if proc.returncode == 137:
-            raise SandboxError("Tool was killed (memory or process limit)")
+            raise SandboxError("Tool was killed (memory or process limit)", EXIT_KILLED)
         raise SandboxError(
-            f"Tool process failed (exit code {proc.returncode}): {stderr[-2000:]}"
+            f"Tool process failed (exit code {proc.returncode}): {stderr[-2000:]}",
+            EXIT_CRASHED,
         )
+    if not isinstance(result, dict):
+        raise SandboxError("Tool produced no result", EXIT_CRASHED)
     if result.get("status") != "success":
         error = result.get("error") or "Tool failed"
         if error == "Tool timed out":
-            error = f"Tool timed out after {timeout} seconds"
+            raise SandboxError(f"Tool timed out after {timeout} seconds", EXIT_TIMEOUT)
         raise SandboxError(error)
     return result.get("result")

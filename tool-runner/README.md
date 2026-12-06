@@ -29,8 +29,10 @@ Standard library only. It needs the Docker CLI and the engine socket.
 | `TOOL_SANDBOX_MEMORY` / `_CPUS` / `_PIDS_LIMIT` / `_TMP_SIZE` | `256m` / `0.5` / `64` / `16m` | Per-call limits |
 | `TOOL_SANDBOX_MAX_TIMEOUT` | `120` | Upper bound on a call's timeout, in seconds |
 | `TOOL_RUNNER_MAX_CONCURRENCY` | `4` | Calls running at once |
+| `TOOL_EGRESS_EVENTS_DIR` | (none) | Directory shared with the egress proxy for per-call egress events (audit log). Empty: no events. |
 
 Egress proxy (`python3 -m runner.egress_proxy`): `TOOL_EGRESS_PROXY_KEY`,
+`TOOL_EGRESS_EVENTS_DIR` (same directory as the runner's),
 `TOOL_EGRESS_DENY_CIDRS` (extra ranges to refuse, comma separated),
 `TOOL_EGRESS_PROXY_PORT` (`3128`), `TOOL_EGRESS_MAX_CONNECTIONS` (`256`).
 

@@ -21,7 +21,7 @@ CFG = SandboxConfig.from_env({**os.environ, "TOOL_EGRESS_PROXY_KEY": "k" * 32})
 
 
 def run(code, **kw):
-    return run_tool(CFG, code, kw.pop("inputs", {}), {}, **kw)
+    return run_tool(CFG, code, kw.pop("inputs", {}), {}, **kw).result
 
 
 def test_returns_result():

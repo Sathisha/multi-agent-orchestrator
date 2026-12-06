@@ -1,9 +1,13 @@
 """HTTP API of the tool runner. Standard library only.
 
 POST /run      {"code", "entry_point", "inputs", "context", "timeout", "network",
-                "allowed_hosts"}
-               -> 200 {"status": "success", "result": ...}
-               -> 200 {"status": "error", "error": "..."}  (the tool failed)
+                "allowed_hosts", "call_id"}
+               -> 200 {"status": "success", "result": ..., <audit fields>}
+               -> 200 {"status": "error", "error": "...", <audit fields>}
+
+Audit fields: "call_id" (the caller's, or a new one), "exit_reason" (see
+sandbox.EXIT_*), "duration_ms", "code_sha256" and "egress" (connections the
+proxy allowed or refused for this call).
 GET  /health   -> 200 {"status": "ok"}
 
 Every request except /health needs ``Authorization: Bearer <TOOL_RUNNER_TOKEN>``.
@@ -11,6 +15,7 @@ Every request except /health needs ``Authorization: Bearer <TOOL_RUNNER_TOKEN>``
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import logging
@@ -21,8 +26,16 @@ from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 
-from .egress import normalize_allowed_hosts
-from .sandbox import SandboxConfig, SandboxError, run_tool
+from . import egress_events
+from .egress import CALL_ID_RE, normalize_allowed_hosts
+from .sandbox import (
+    EXIT_SUCCESS,
+    SandboxConfig,
+    SandboxError,
+    ToolRun,
+    new_call_id,
+    run_tool,
+)
 
 logger = logging.getLogger("tool_runner")
 
@@ -74,7 +87,15 @@ def parse_run_request(body: bytes) -> dict[str, Any]:
             HTTPStatus.BAD_REQUEST,
             "'allowed_hosts' must list at least one host when 'network' is true",
         )
+    call_id = data.get("call_id")
+    if call_id is None:
+        call_id = new_call_id()
+    elif not isinstance(call_id, str) or not CALL_ID_RE.fullmatch(call_id):
+        raise RequestError(
+            HTTPStatus.BAD_REQUEST, "'call_id' must be 32 lowercase hex characters"
+        )
     return {
+        "call_id": call_id,
         "code": code,
         "inputs": inputs,
         "context": context,
@@ -143,20 +164,39 @@ def make_handler(
                 self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"error": "Runner is busy"})
                 return
             started = time.monotonic()
+            egress: list[dict[str, Any]] = []
             try:
-                result = runner(cfg, **req)
-                body = {"status": "success", "result": result}
+                run = runner(cfg, **req)
+                if not isinstance(run, ToolRun):
+                    run = ToolRun(run)
+                egress = run.egress
+                body = {"status": "success", "result": run.result,
+                        "exit_reason": EXIT_SUCCESS}  # fmt: skip
             except SandboxError as e:
-                body = {"status": "error", "error": str(e)}
+                egress = e.egress
+                body = {"status": "error", "error": str(e), "exit_reason": e.reason}
             except Exception:
                 logger.exception("Tool run failed")
-                body = {"status": "error", "error": "Internal runner error"}
+                body = {"status": "error", "error": "Internal runner error",
+                        "exit_reason": "runner_error"}  # fmt: skip
             finally:
                 slots.release()
+            body.update(
+                call_id=req["call_id"],
+                duration_ms=int((time.monotonic() - started) * 1000),
+                code_sha256=hashlib.sha256(req["code"].strip().encode()).hexdigest(),
+                egress=egress,
+            )
+            blocked = [e for e in egress if not e.get("allowed")]
+            # The runner's own audit line, independent of the backend's record.
             logger.info(
-                "run status=%s network=%s allowed_hosts=%s duration_ms=%d",
-                body["status"], req["network"], ",".join(req["allowed_hosts"]),
-                (time.monotonic() - started) * 1000,
+                "run call=%s code_sha256=%s status=%s exit_reason=%s network=%s "
+                "allowed_hosts=%s egress=%d blocked=%s duration_ms=%d",
+                body["call_id"], body["code_sha256"][:16], body["status"],
+                body["exit_reason"], req["network"], ",".join(req["allowed_hosts"]),
+                len(egress),
+                ",".join(f"{e['host']}:{e['port']}" for e in blocked) or "-",
+                body["duration_ms"],
             )  # fmt: skip
             self._send(HTTPStatus.OK, body)
 
@@ -177,6 +217,8 @@ def main() -> None:
         )
         token = None
     cfg = SandboxConfig.from_env()
+    # Event files a previous runner left behind (it stopped mid-call).
+    egress_events.sweep(cfg.events_dir, max_age=0)
     slots = threading.Semaphore(int(os.getenv("TOOL_RUNNER_MAX_CONCURRENCY", "4")))
     port = int(os.getenv("TOOL_RUNNER_PORT", "8080"))
     server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(token, cfg, slots))
