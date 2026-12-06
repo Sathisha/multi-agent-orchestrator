@@ -56,9 +56,9 @@ protected_router.include_router(rag_router)
 from .monitoring import router as monitoring_router
 protected_router.include_router(monitoring_router)
 
-api_router.include_router(protected_router)
-
 from .guardrails import router as guardrails_router
-api_router.include_router(guardrails_router)
+protected_router.include_router(guardrails_router)
+
+api_router.include_router(protected_router)
 
 __all__ = ["api_router"]
