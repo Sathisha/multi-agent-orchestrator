@@ -115,10 +115,8 @@ def test_endpoint_dependencies():
     
     try:
         # Test that we can import the dependency functions
-        from shared.middleware.tenant import get_tenant_context
-        from shared.middleware.auth import get_current_user
+        from shared.services.auth import get_current_user
         
-        print("✓ Tenant context dependency imported")
         print("✓ Authentication dependency imported")
         
         # Test that we can import the service classes

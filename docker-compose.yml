@@ -168,8 +168,12 @@ services:
       - MEMORY_EMBEDDING_MODEL=${MEMORY_EMBEDDING_MODEL:-nomic-embed-text}
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
+      # Guardrails are mandatory and fail closed: runs are blocked if the classifier is unreachable.
+      - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
+      - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
+      - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}
     ports:
       - "8001:8000"
     volumes:
@@ -265,6 +269,7 @@ services:
       echo 'Pulling default models...';
       ollama pull nomic-embed-text;
       ollama pull llama3.2;
+      ollama pull llama-guard3:1b;
       wait \$pid
       "
 

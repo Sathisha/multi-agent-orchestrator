@@ -55,6 +55,7 @@ class AuditEventType(str, Enum):
     ACCESS_DENIED = "access_denied"
     SECURITY_VIOLATION = "security_violation"
     GUARDRAIL_TRIGGERED = "guardrail_triggered"
+    GUARDRAIL_CHECKED = "guardrail_checked"
     SUSPICIOUS_ACTIVITY = "suspicious_activity"
     # Role
     ROLE_CREATED = "role_created"

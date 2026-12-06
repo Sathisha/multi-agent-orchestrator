@@ -8,6 +8,7 @@ export interface LLMModel {
     description?: string;
     is_default: boolean;
     config: Record<string, any>;
+    has_api_key?: boolean; // the key itself is never returned
 }
 
 // Interface for discovered Ollama models (simplified from backend response)

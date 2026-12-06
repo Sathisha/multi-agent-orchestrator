@@ -17,6 +17,7 @@ import {
 } from '@mui/icons-material'
 import { useMutation, useQuery } from 'react-query'
 import { getModels, LLMModel } from '../../api/llmModels'
+import apiClient from '../../api/client'
 import { getRAGSources, RAGSource } from '../../api/rag'
 import { MenuBook } from '@mui/icons-material'
 
@@ -127,21 +128,11 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
 
         setRefiningPrompt(true)
         try {
-            const response = await fetch('/api/v1/agents/refine-prompt', {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    original_prompt: systemPrompt,
-                    agent_type: type,
-                    llm_model_id: llmModelId
-                })
+            const { data: result } = await apiClient.post('/agents/refine-prompt', {
+                original_prompt: systemPrompt,
+                agent_type: type,
+                llm_model_id: llmModelId
             })
-
-            if (!response.ok) {
-                throw new Error(`Failed to refine prompt: ${response.statusText}`)
-            }
-
-            const result = await response.json()
             if (result.refined_prompt) {
                 setRefinementData(result)
                 setShowRefinementReview(true)

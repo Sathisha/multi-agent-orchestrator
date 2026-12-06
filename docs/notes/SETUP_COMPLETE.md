@@ -114,7 +114,7 @@ docker-compose -f docker-compose.dev.yml up -d
 docker-compose -f docker-compose.dev.yml run --rm backend pytest
 
 # Run verification
-docker-compose -f docker-compose.dev.yml run --rm backend python scripts/verify_setup.py
+python scripts/verify_setup.py  # from the repo root, with the stack running
 
 # View logs
 docker-compose -f docker-compose.dev.yml logs backend

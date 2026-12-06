@@ -139,6 +139,9 @@ class TestSACPProtocol:
         """Test that SACP instruction is injected into the prompt."""
         # This tests AgentExecutorService logic
         executor = AgentExecutorService(async_session)
+        # Rule pre-filter only: no classifier service in unit tests
+        from shared.services.guardrail_pipeline import GuardrailPipeline, RuleBasedPrefilter
+        executor._guardrails = GuardrailPipeline([RuleBasedPrefilter()])
         
         agent_id = uuid4()
         agent = Agent(

@@ -27,14 +27,13 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
 
 # Import auth functions from services
-from ..services.auth import get_current_user as _get_current_user, get_current_user_with_tenant as _get_current_user_with_tenant
+from ..services.auth import get_current_user as _get_current_user
 from ..models.user import User
 
 logger = logging.getLogger(__name__)
 
 # Re-export auth functions for backward compatibility
 get_current_user = _get_current_user
-get_current_user_with_tenant = _get_current_user_with_tenant
 
 
 def require_permissions(permissions: List[str]) -> Callable:
