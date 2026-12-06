@@ -2,6 +2,8 @@
 
 This document defines the comprehensive user management, role assignment, and role-based access control (RBAC) system for the Multi-Agent Orchestrator platform. It establishes the permissions model, user-role mapping, and access control mechanisms for agents and workflows.
 
+
+> **Status (December 2026):** this is the original design. What is implemented is described in [ACCESS_CONTROL.md](../ACCESS_CONTROL.md): the four roles `view_user`, `standard_user`, `service_user` and `super_admin`, eleven permissions seeded by Alembic, and checks on every router. Where this spec and that page differ, that page is right.
 ## 1. Objective
 
 To implement a secure, granular, and enterprise-grade access control system that:

@@ -5,6 +5,7 @@ Welcome to the Multi-Agent Orchestrator User Guide! This document will walk you 
 ---
 
 ## 📚 Table of Contents
+0. [Signing In and Roles](#0-signing-in-and-roles)
 1. [Managing AI Models](#1-managing-ai-models)
 2. [Creating Agents](#2-creating-agents)
 3. [Knowledge Base (RAG)](#3-knowledge-base-rag)
@@ -13,27 +14,48 @@ Welcome to the Multi-Agent Orchestrator User Guide! This document will walk you 
 
 ---
 
+## 0. Signing In and Roles
+
+Open http://localhost:3000 and sign in. A fresh install with sample data has `admin@example.com` / `admin`; change that password first (user menu). Admins add other people on the **Users** page; there is no public sign-up unless `SECURITY_ALLOW_SELF_REGISTRATION=true`.
+
+What you see depends on your role:
+
+| Role | Can |
+|---|---|
+| View User | Look at agents and workflows |
+| Standard User (default) | Also run agents and workflows, and chat |
+| Service User | Also create, change and delete agents, workflows and knowledge sources |
+| Super Admin | Everything, including models, tools, MCP servers, users, roles, audit logs and monitoring |
+
+Pages and buttons you can't use are hidden. Details in [ACCESS_CONTROL.md](ACCESS_CONTROL.md).
+
+---
+
 ## 1. Managing AI Models
 
 The platform supports a variety of LLM providers including OpenAI, Anthropic, Gemini, Azure, and local Ollama models.
 
+Adding, changing and deleting models needs the Super Admin role. API keys are stored encrypted and are never shown again after you save them.
+
 ### ☁️ Cloud Providers
-To use cloud models like GPT-4 or Claude 3.5 Sonnet:
+To use a cloud model:
 1. Navigate to the **Models** workspace.
 2. Click **Add Model**.
 3. Select the provider (e.g., `OpenAI`).
-4. Enter your **API Key** and the **Model Name** (e.g., `gpt-4-turbo`).
+4. Enter your **API Key** and the **Model Name** (e.g., `gpt-4o`).
 5. Click **Save**.
 
 ### 🦙 Local Models (Ollama)
 The platform automatically discovers models running in your local Ollama instance.
-1. Ensure Ollama is running (`ollama serve`).
-2. Pull a model locally:
+Docker Compose runs Ollama and pulls `llama3.2` on first start.
+1. To add another model, pull it into the Ollama container:
    ```bash
-   ollama pull llama3:8b
+   docker compose exec ollama ollama pull qwen3:8b
    ```
-3. In the platform, go to **Models** > **Discovered Models**.
-4. You should see `llama3:8b` listed. Click **Import** to make it available for agents.
+2. In the platform, go to **Models** > **Discovered Models**.
+3. Click **Import** next to the model to make it available for agents.
+
+Check each model's licence before you use it.
 
 ### 🧪 Model Playground
 Test any configured model before using it:
@@ -52,14 +74,17 @@ Agents are the autonomous workers that execute tasks.
 1. Navigate to the **Agents** workspace.
 2. Click **+ New Agent**.
 3. **Identity**: Give your agent a Name and Description (e.g., "Python Helper").
-4. **Model**: Select the LLM that powers this agent (e.g., `gpt-4` or `llama3`).
+4. **Model**: Select the LLM that powers this agent (e.g., `gpt-4o` or `llama3.2`).
 5. **System Prompt**: Define the agent's persona and rules.
    > *Example: "You are an expert Python developer. Always provide code with type hints."*
 6. **Capabilities**:
    - Toggle **Knowledge Base Retrieval** to allow RAG access.
    - Toggle **Code Interpreter** for executing Python code.
-7. **Tools**: Select tools the agent can use (e.g., `web_search`, `calculator`).
+7. **Tools**: Select tools the agent can use (e.g., `web_search`, `calculator`). Built-in tools always work; tools you write yourself only run when an admin has enabled custom tools (see [TOOLS.md](TOOLS.md)).
 8. Click **Create Agent**.
+
+### 🛡️ Guardrails
+Every run is checked: your message before the model sees it, any documents, memories and tool results it retrieves, and the answer before it is shown. If something is unsafe the run stops with a **Blocked** notice saying which check stopped it. Guardrails can't be turned off, but an agent can relax PII handling or add blocked topics. See [GUARDRAILS.md](GUARDRAILS.md).
 
 ---
 
@@ -115,44 +140,37 @@ Orchestrate multiple agents to solve complex problems.
 
 Execute workflows programmatically from your own applications.
 
-### 🔑 Authentication
-All API requests require an API Key.
-1. Go to **Settings** > **API Keys**.
-2. Generate a new key.
+### 🔑 API key
+1. Open the workflow and click **Use as API**.
+2. On the **API Key** tab, enter a name, click **Generate Key** and copy it; it is shown only once.
+
+The key acts with your permissions and can start workflows. Reading the status and results needs a user token: the **JWT Token** tab of the same dialog generates one from your email and password (see [API.md](../API.md)).
 
 ### 🚀 Triggering a Workflow
 **Endpoint**: `POST /api/v1/chains/{chain_id}/execute`
 
 ```bash
-curl -X POST http://localhost:8000/api/v1/chains/<YOUR_CHAIN_ID>/execute \
-  -H "Authorization: Bearer <YOUR_API_KEY>" \
+curl -X POST http://localhost:8001/api/v1/chains/<YOUR_CHAIN_ID>/execute \
+  -H "X-API-Key: <YOUR_API_KEY>" \
   -H "Content-Type: application/json" \
   -d '{
-    "input": {
+    "input_data": {
       "message": "Analyze this quarterly report..."
     }
   }'
 ```
 
-### 📡 Polling Status
-The execution runs asynchronously. Use the returned `execution_id` to check status.
+The response (`202 Accepted`) has the execution `id`.
 
-**Endpoint**: `GET /api/v1/executions/{execution_id}`
+### 📡 Polling Status
+**Endpoint**: `GET /api/v1/chains/executions/{execution_id}/status`, with a user token:
 
 ```bash
-curl http://localhost:8000/api/v1/executions/<EXECUTION_ID> \
-  -H "Authorization: Bearer <YOUR_API_KEY>"
+curl http://localhost:8001/api/v1/chains/executions/<EXECUTION_ID>/status \
+  -H "Authorization: Bearer <ACCESS_TOKEN>"
 ```
 
-Response:
-```json
-{
-  "status": "completed",
-  "result": {
-    "output": "The quarterly report shows a 15% growth..."
-  }
-}
-```
+Status ends as `completed`, `failed`, `cancelled` or `blocked` (stopped by a guardrail). More in [workflow_usage.md](workflow_usage.md).
 
 ---
 

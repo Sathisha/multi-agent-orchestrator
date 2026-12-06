@@ -34,12 +34,9 @@ from ..config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
-try:
-    from ..services.llm_service import LLMService
-except ImportError:
-    class LLMService:
-        async def generate_response(self, request):
-            return {"content": "Mock response", "usage": {"total_tokens": 10}}
+# No fallback: if the LLM service can't be imported the backend must fail to
+# start, not answer every run with a canned stub reply.
+from ..services.llm_service import LLMService
 
 try:
     from ..services.memory_manager import MemoryManagerService, create_memory_manager_service

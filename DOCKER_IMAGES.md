@@ -1,230 +1,52 @@
-# Docker Images Reference
+# Docker images and services
 
-This document provides a comprehensive list of all Docker images used in the multi-agent orchestrator platform, along with their purposes and configurations.
+What `docker-compose.yml` (development, builds from source) and `deployment/docker-compose.prod.yml` (pulls from GHCR) run. Versions and licences of every image are in [docs/SOUP.md](docs/SOUP.md).
 
-## Core Infrastructure Services
+## Used by the application
 
-### 1. PostgreSQL Database
-- **Image**: `postgres:15-alpine`
-- **Container Name**: `ai-agent-framework-postgres`
-- **Purpose**: Primary relational database for storing application data including agents, workflows, models, tools, executions, and user data
-- **Port**: 5432
-- **Features**:
-  - Alpine-based for smaller footprint
-  - PostgreSQL 15 with latest features and performance improvements
-  - Includes health checks for service readiness
-  - Persistent data storage via volumes
-  - Used by Keycloak for identity data storage
+| Service | Image | Port (host) | Purpose |
+|---|---|---|---|
+| `backend` | built from `backend/Dockerfile` (`python:3.13-slim`) | 8001 → 8000 (loopback; `BACKEND_BIND_ADDRESS`) | FastAPI API, agent and chain execution, guardrails, RAG, memory. Runs Alembic migrations on start. Runs as user `app`: the entrypoint fixes volume ownership as root, then drops privileges. |
+| `frontend` | built from `frontend/Dockerfile` (Node 22 build, nginx serve) | 3000 → 80 (`PUBLIC_BIND_ADDRESS`: loopback in dev, all interfaces in prod) | Web UI. nginx proxies `/api/` to `backend:8000`. |
+| `postgres` | `postgres:15-alpine` | 5432 (dev, loopback only) | Application data |
+| `redis` | `redis:7-alpine` | 6379 (dev, loopback only) | Cache and short-lived state. No password. |
+| `ollama` | `ollama/ollama:0.40.21` (dev) or the `-ollama` image (prod, built from the same tag) | 11434 (dev, loopback only) | Local models: `llama3.2`, embeddings (`nomic-embed-text`) and the guardrail classifier (`llama-guard3:1b`, dev compose only for now) |
+| `tool-runner` | built from `tool-runner/Dockerfile` | none | Starts one locked-down container per custom tool call. Holds the Docker socket, so it sits on the internal `tool-runner-net` only. |
+| `tool-sandbox-image` | built from `tool-runner/Dockerfile.sandbox` | none | Builds or pulls the image tool calls run in, then exits |
+| `tool-egress-proxy` | same image as `tool-runner` | none | The only way out for tools with network access; enforces each call's host allow-list and blocks private addresses |
+| `mcp-bridge` | built from `infrastructure/docker/mcp-bridge` | 8090 → 8000 (dev, loopback only) | Exposes stdio MCP servers over HTTP for the backend |
+| `prometheus` | `prom/prometheus:v2.47.0` | 9090 (dev, loopback only) | Scrapes the backend's `/metrics` |
 
-### 2. Redis Cache
-- **Image**: `redis:7-alpine`
-- **Container Name**: `ai-agent-framework-redis`
-- **Purpose**: In-memory data store for caching, session management, and job queue management
-- **Port**: 6379
-- **Features**:
-  - Alpine-based for smaller footprint
-  - Redis 7 with advanced features
-  - AOF (Append Only File) persistence enabled
-  - Used for caching LLM responses, agent states, and workflow execution states
-  - Improves application performance and reduces database load
+## Started but not used
 
-## Security & API Management
+These are left over from the first design and nothing in the application depends on them. Kong, Keycloak and Superset only start with `docker compose --profile extras up`. Ports marked *dev* are published on `INTERNAL_BIND_ADDRESS` (default `127.0.0.1`) by the dev compose and not at all by the prod compose.
 
-### 3. Keycloak
-- **Image**: `quay.io/keycloak/keycloak:22.0`
-- **Container Name**: `ai-agent-framework-keycloak`
-- **Purpose**: Identity and Access Management (IAM) solution for authentication and authorization
-- **Port**: 8080
-- **Features**:
-  - Single Sign-On (SSO) capabilities
-  - User federation and identity brokering
-  - OAuth 2.0 and OpenID Connect support
-  - Role-Based Access Control (RBAC)
-  - Stores identity data in PostgreSQL
-  - Provides admin console for user and realm management
+| Service | Image | Port | Note |
+|---|---|---|---|
+| `keycloak` (dev compose only) | `quay.io/keycloak/keycloak:22.0` | 8080 (loopback) | Login is the backend's own JWT |
+| `kong` | `kong:3.4` | 8000 (loopback), 8002 admin (always loopback) | The frontend talks to the backend directly |
+| `superset` | `apache/superset:3.0.0` | 8088 (loopback) | Admin password from `SUPERSET_ADMIN_PASSWORD` (required); no default |
+| `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 (loopback; the Docker logging driver sends to it) | Collects container logs into `./logs` (dev compose); nothing reads them |
 
-### 4. Kong API Gateway
-- **Image**: `kong:3.4`
-- **Container Name**: `ai-agent-framework-kong`
-- **Purpose**: API Gateway for routing, rate limiting, authentication, and request transformation
-- **Ports**: 
-  - 8000 (Proxy)
-  - 8002 (Admin API)
-- **Features**:
-  - DB-less mode using declarative configuration
-  - Request/Response transformation
-  - Rate limiting and authentication plugins
-  - Load balancing capabilities
-  - Centralized API management and monitoring
+## Volumes
 
-## Application Services
+`postgres_data`, `redis_data`, `chroma_data` (vector store), `ollama_data` (models), `prometheus_data`, `superset_data`.
 
-### 5. Backend API
-- **Image**: Custom build from `./backend/Dockerfile`
-- **Base**: Python-based (FastAPI framework)
-- **Container Name**: `ai-agent-framework-backend`
-- **Purpose**: Core application backend providing RESTful APIs for all platform functionality
-- **Port**: 8001 (mapped from internal 8000)
-- **Features**:
-  - FastAPI framework for high-performance async APIs
-  - SQLAlchemy ORM for database operations
-  - Integration with all LLM providers (OpenAI, Anthropic, Azure OpenAI, Ollama)
-  - Agent execution engine
-  - Workflow orchestration logic
-  - Memory and embedding management
-  - Tool registry and MCP server integration
-  - Health check endpoints
-  - GPU support for local model processing (NVIDIA)
+## Networks
 
-### 6. Frontend Application
-- **Image**: Custom build from `./frontend/Dockerfile`
-- **Base**: Node.js + React 18 + TypeScript
-- **Container Name**: `ai-agent-framework-frontend`
-- **Purpose**: Web-based user interface for managing agents, workflows, models, and monitoring
-- **Port**: 3000 (mapped to internal 80)
-- **Features**:
-  - React 18 with TypeScript
-  - Material-UI component library
-  - VS Code-style interface
-  - Real-time execution monitoring
-  - Agent and workflow builders
-  - Model management and testing interface
-  - Served via Nginx in production
+| Network | Internal | Members |
+|---|---|---|
+| `ai-agent-network` | no | everything except the tool sandbox |
+| `tool-runner-net` | yes | `backend`, `tool-runner` |
+| `tool-egress` | yes | tool sandboxes with network access, `tool-egress-proxy` |
+| `tool-egress-out` | no | `tool-egress-proxy` (its route out) |
 
-## AI/ML Services
+`tool-egress` became internal in December 2026. An existing network has to be removed once (`docker network rm tool-egress`) before `docker compose up`; see [docs/UPGRADING.md](docs/UPGRADING.md).
 
-### 7. Ollama
-- **Image**: `ollama/ollama:0.40.21` (custom build with entrypoint)
-- **Build Context**: `./infrastructure/docker/ollama/Dockerfile.ollama`
-- **Container Name**: `ai-agent-framework-ollama`
-- **Purpose**: Local Large Language Model (LLM) hosting and inference
-- **Port**: 11434
-- **Features**:
-  - Hosts and runs local LLM models (Llama, Mistral, etc.)
-  - Provides OpenAI-compatible API
-  - GPU acceleration support (NVIDIA)
-  - Model caching to avoid re-downloads
-  - Configurable for parallel requests and model loading
-  - Custom entrypoint for auto-pulling models
-  - Memory limits: 8G max, 4G reserved
-  - Supports image/vision models (e.g., llama3.2-vision)
+## GPU
 
-## Monitoring & Analytics
+The backend and Ollama reserve all NVIDIA GPUs (`deploy.resources.reservations.devices`). That needs the NVIDIA Container Toolkit; without a GPU, delete those blocks.
 
-### 8. Prometheus
-- **Image**: `prom/prometheus:v2.47.0`
-- **Container Name**: `ai-agent-framework-prometheus`
-- **Purpose**: Metrics collection and monitoring for system health and performance
-- **Port**: 9090
-- **Features**:
-  - Time-series database for metrics
-  - Scrapes metrics from backend and other services
-  - Alert manager integration capabilities
-  - Query language (PromQL) for metric analysis
-  - Persistent storage for historical data
-  - Web-based query interface
+## Published images
 
-### 9. Apache Superset
-- **Image**: `apache/superset:3.0.0`
-- **Container Name**: `ai-agent-framework-superset`
-- **Purpose**: Business intelligence and data visualization platform
-- **Port**: 8088
-- **Features**:
-  - Interactive dashboards and visualizations
-  - SQL Lab for ad-hoc queries
-  - Connects to PostgreSQL for data analysis
-  - Pre-configured with admin user
-  - Visualization of agent performance, execution metrics, and workflow analytics
-  - Custom superset configuration support
-
-## Volume Mounts
-
-The platform uses the following persistent volumes for data storage:
-
-- **postgres_data**: PostgreSQL database files
-- **redis_data**: Redis persistence files
-- **prometheus_data**: Prometheus metrics storage
-- **superset_data**: Superset configuration and metadata
-- **chroma_data**: ChromaDB vector database for embeddings
-- **ollama_data**: Ollama model storage (prevents re-downloading)
-
-## Network Configuration
-
-All services run on a custom bridge network called `ai-agent-network`, enabling:
-- Service discovery by container name
-- Isolated network communication
-- Secure inter-service communication
-- Easy service-to-service connectivity
-
-## GPU Support
-
-The following services have NVIDIA GPU support configured:
-- **Backend**: For local embedding model processing
-- **Ollama**: For LLM inference acceleration
-
-GPU support requires:
-- NVIDIA GPU on host machine
-- NVIDIA Container Toolkit installed
-- Docker with GPU support enabled
-
-## Health Checks
-
-Services with configured health checks:
-- **PostgreSQL**: `pg_isready` check every 10s
-- **Redis**: `redis-cli ping` every 10s
-- **Ollama**: `ollama list` every 10s (30s start period)
-- **Backend**: HTTP check on `/health` endpoint every 30s (40s start period)
-
-## Additional Docker Compose Files
-
-The project includes several specialized compose files for different scenarios:
-- `docker-compose.dev.yml`: Development environment with hot-reloading
-- `docker-compose.prod.yml`: Production deployment configuration
-- `docker-compose.test.yml`: Testing environment setup
-- `docker-compose.security.yml`: Enhanced security configurations
-- `docker-compose.agent-executor.yml`: Specialized agent execution environment
-- `docker-compose.override.yml`: Local overrides (not version controlled)
-
-## Resource Requirements
-
-### Minimum System Requirements
-- **CPU**: 4 cores recommended
-- **RAM**: 16GB minimum (32GB recommended with Ollama)
-- **Disk**: 50GB free space (for models and data)
-- **GPU**: Optional but recommended for Ollama (NVIDIA with CUDA support)
-
-### Service Memory Allocation
-- **Ollama**: 4-8GB reserved
-- **PostgreSQL**: ~256MB
-- **Redis**: ~128MB
-- **Backend**: Varies based on workload
-- **Other services**: ~512MB each
-
-## Startup Order
-
-Services start in the following dependency order:
-1. PostgreSQL (required by most services)
-2. Redis (required by backend and Superset)
-3. Keycloak (depends on PostgreSQL)
-4. Kong (independent, but gateway to backend)
-5. Ollama (independent LLM service)
-6. Backend (depends on PostgreSQL, Redis)
-7. Frontend (independent, connects to backend)
-8. Prometheus (monitors all services)
-9. Superset (depends on PostgreSQL and Redis)
-
-## Environment Variables
-
-Key environment variables used across services:
-- **DATABASE_URL**: PostgreSQL connection string
-- **REDIS_URL**: Redis connection string
-- **OLLAMA_BASE_URL**: Ollama service endpoint
-- **MEMORY_EMBEDDING_PROVIDER**: Embedding provider (ollama/openai/local)
-- **OPENAI_API_KEY**: OpenAI API key (if using OpenAI)
-- **ENVIRONMENT**: Development/production mode
-
----
-
-**Last Updated**: 2026-01-06
-**Docker Compose Version**: 3.8+
-**Platform**: Multi-Agent Orchestrator
+Tags `v*.*.*` publish `backend`, `frontend`, `ollama`, `mcp-bridge`, `tool-runner` and `tool-sandbox` to `ghcr.io/<owner>/multi-agent-orchestrator-<name>`. See [DEPLOYMENT.md](DEPLOYMENT.md#images).

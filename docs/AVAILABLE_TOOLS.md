@@ -303,7 +303,7 @@ curl -X POST http://localhost:8001/api/v1/agents \
     "status": "active",
     "system_prompt": "You are a research assistant. Use web search to find current information.",
     "config": {
-      "model_name": "llama3:8b",
+      "model_name": "llama3.2",
       "llm_provider": "ollama"
     },
     "available_tools": ["'$TOOL_ID'"]

@@ -1,0 +1,78 @@
+# Upgrade notes
+
+## From v0.1.0 to the December 2026 `master`
+
+This release closes the open API, sandboxes custom tools, makes guardrails mandatory and replaces the dependency setup. Most of it needs no action, but a few steps must happen in order, and some API clients will need changes.
+
+### Before you pull
+
+1. **Back up** the database and the ChromaDB volume:
+   ```bash
+   docker compose exec postgres pg_dump -U postgres ai_agent_framework > backup.sql
+   docker run --rm -v multi-agent-orchestrator_chroma_data:/data -v "$(pwd)":/backup alpine tar czf /backup/chroma.tar.gz /data
+   ```
+   (Volume names start with your Compose project name; check `docker volume ls`.)
+2. **Set the encryption key first.** A migration encrypts every stored LLM API key with `SECURITY_ENCRYPTION_KEY` (or, if that is empty, a key derived from `SECURITY_SECRET_KEY`). Decide on both values now and keep them: if either changes later, stored keys can't be decrypted and must be typed in again.
+   ```bash
+   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"   # SECURITY_ENCRYPTION_KEY
+   openssl rand -hex 32                                                                        # SECURITY_SECRET_KEY, if still the default
+   ```
+   Changing `SECURITY_SECRET_KEY` signs everyone out once. `SECURITY_SECRET_KEY` is now required: Compose stops without it, and the backend refuses the old placeholder outside `ENVIRONMENT=development`.
+3. **Add a tool-runner token** if you use custom tools: `TOOL_RUNNER_TOKEN=$(openssl rand -hex 32)` in `.env`.
+
+See [CONFIGURATION.md](CONFIGURATION.md) for every variable.
+
+### Upgrade
+
+```bash
+git pull
+docker compose down
+docker network rm tool-egress   # once: the network is now internal, and Docker can't change an existing one
+docker compose up -d --build
+```
+
+The backend runs the Alembic migrations on start (`ENABLE_MIGRATIONS=true`). They:
+
+- seed the four roles and eleven permissions (replacing the old role seed scripts);
+- **drop the `tenants` and `tenant_users` tables** left over from the removed multi-tenancy (nothing reads them; this can't be undone without the backup);
+- widen and encrypt `llm_models.api_key`;
+- give every active user without a role the default `standard_user` role.
+
+On first start Ollama also pulls `llama-guard3:1b` (about 1.6 GB). Agent runs are blocked until it is available.
+
+For the production package, pull the new images and recreate:
+
+```bash
+cd deployment
+docker compose -f docker-compose.prod.yml pull
+docker compose -f docker-compose.prod.yml down
+docker network rm tool-egress
+docker compose -f docker-compose.prod.yml up -d
+docker compose -f docker-compose.prod.yml exec ollama ollama pull llama-guard3:1b   # the published Ollama image doesn't pull it yet
+```
+
+### What changes for users and API clients
+
+| Change | What to do |
+|---|---|
+| **Every API route needs a login** except `/auth/login`, `/auth/register` (when enabled), `/auth/refresh` and `/health`. Role checks apply on every route. | Send `Authorization: Bearer <token>`. API keys (`X-API-Key`) only work on `POST /api/v1/chains/{id}/execute`. See [ACCESS_CONTROL.md](ACCESS_CONTROL.md). |
+| **Self-registration is off.** | Admins create users on the Users page, or set `SECURITY_ALLOW_SELF_REGISTRATION=true`. |
+| **Roles now matter.** `standard_user` can view and run agents and workflows but not edit them. | Give builders `service_user` and administrators `super_admin`. |
+| **LLM API keys are never returned** by `/llm-models`. | Clients that read keys back must keep their own copy. |
+| **Guardrails run on every agent run** and fail closed. Runs and chains can end with status `blocked`. | Handle `blocked` in API clients. For local development without a classifier, set `GUARDRAILS_CLASSIFIER=none` and `GUARDRAILS_ALLOW_RULES_ONLY=true`. See [GUARDRAILS.md](GUARDRAILS.md). |
+| **User-written tools are off** (`CUSTOM_TOOLS_ENABLED=false`). Built-in and sample tools still run. | To turn them back on, set `TOOL_RUNNER_TOKEN` and `CUSTOM_TOOLS_ENABLED=true`. They then run in the sandbox with no network unless the tool has `network_access: true` and `allowed_hosts`. Tools that imported packages other than `httpx`, `requests`, `beautifulsoup4` and `pytz`, or reached internal services, need rewriting. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md). |
+| **No more `admin` / `admin`.** New installs get a generated admin password, printed once in the backend log, or `SEED_ADMIN_PASSWORD`. Existing accounts are unchanged; the seed warns if the admin still has password `admin`. | Change it: `POST /api/v1/auth/change-password`. |
+| **Website sources and MCP server URLs can't reach private addresses** (400 on create). | List trusted internal hosts in `OUTBOUND_ALLOWED_PRIVATE_HOSTS`. |
+| **Only the web UI is published** (prod compose); the dev compose publishes everything on `127.0.0.1`. Kong, Keycloak and Superset need `--profile extras`. | API callers on other machines use `http://<host>:3000/api/...` or set `BACKEND_BIND_ADDRESS`. To open the dev UI to your network, set `PUBLIC_BIND_ADDRESS=0.0.0.0`. |
+| **Native tool calling** is available for OpenAI, Azure OpenAI and Anthropic. | Opt in with `AGENT_RUNTIME_NATIVE_TOOLS=true`. Off by default. |
+
+### What changes for developers
+
+- **Python 3.13.** The backend image is `python:3.13-slim`; `requires-python` is `<3.14`.
+- **uv and `uv.lock` replace `requirements.txt`.** Edit `backend/pyproject.toml`, run `make lock`, commit both. Local environment: `cd backend && uv sync --frozen`.
+- **`npm ci`** works again in `frontend/`; `package-lock.json` is in sync.
+- **TanStack Query v5** replaces `react-query` v3 in the frontend. Query `onSuccess` callbacks are gone; use an effect on `data`.
+- **PyJWT replaces python-jose** for tokens (same HS256 tokens; nothing to migrate).
+- **CI** runs backend unit tests, tool-runner tests, `pip-audit` and `npm audit` on every pull request.
+- **Dead code removed:** the multi-tenant, billing, quota and BPMN leftovers, the unmounted routers and the manual schema and seed scripts. Use Alembic migrations for schema and seed changes; new migrations chain after `e0f4a5b6c7d8`.
+- **`docs/SOUP.md`** is generated from the lock files (`make soup`); every new direct dependency needs an entry in `scripts/deps/soup-metadata.toml`.

@@ -22,6 +22,11 @@ logger = get_logger(__name__)
 # Get settings
 settings = get_settings()
 
+# Refuse to start outside development with a placeholder or weak JWT secret.
+# Raising at import also fails the entrypoint's pre-flight `import main`.
+from shared.core.startup_checks import check_security_settings
+check_security_settings(settings)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):

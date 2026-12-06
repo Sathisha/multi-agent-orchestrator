@@ -1,0 +1,111 @@
+# Configuration
+
+All settings are environment variables. Docker Compose reads them from `.env` next to the compose file: copy `.env.example` (development, repository root) or `deployment/.env.example` (production package) and fill it in. Never commit `.env`.
+
+## Set these before you expose the stack
+
+| Variable | Why |
+|---|---|
+| `SECURITY_SECRET_KEY` | **Required.** Signs login tokens. Compose refuses to start without it, and outside `ENVIRONMENT=development` (also `dev`, `local`, `test`) the backend refuses an empty key, one shorter than 32 characters, or a placeholder from this repository. Use `openssl rand -hex 32`. |
+| `SECURITY_ENCRYPTION_KEY` | Fernet key that encrypts stored LLM API keys. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If unset, a key is derived from `SECURITY_SECRET_KEY`. If it changes, stored keys can't be decrypted and must be entered again. |
+| `POSTGRES_PASSWORD` | Database password, default `postgres`. |
+| `TOOL_RUNNER_TOKEN` | Shared secret between the backend and the tool sandbox, at least 32 characters (`openssl rand -hex 32`). Without it, user-written tools are refused and built-in tools run in-process. |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The admin account the seed creates (`FORCE_SEEDING`, default `true`). Email defaults to `admin@example.com`. With no password, a random one is generated and printed **once** in the backend log (`docker compose logs backend`). A password under 12 characters is refused outside development. |
+
+The first administrator can also be created by hand:
+
+```bash
+docker compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<strong password>'
+```
+
+## Core
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `ENVIRONMENT` | `development` (`production` in Compose) | Development also seeds data on every start |
+| `DEBUG` | `false` | FastAPI debug mode |
+| `LOG_LEVEL` | `INFO` | |
+| `LOG_FORMAT` | `json` | `json` or `console` |
+| `DATABASE_URL`, `DATABASE_ASYNC_URL` | local Postgres | Set by Compose from `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` |
+| `REDIS_URL` | `redis://localhost:6379/0` | |
+| `API_CORS_ORIGINS` | `["http://localhost:3000"]` | JSON list of allowed browser origins |
+
+## Authentication and access
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SECURITY_SECRET_KEY` | none (required) | See above |
+| `SECURITY_ENCRYPTION_KEY` | derived | See above |
+| `SECURITY_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
+| `SECURITY_ALLOW_SELF_REGISTRATION` | `false` | Let anyone create an account at `/api/v1/auth/register`. When `false`, admins create users on the Users page. |
+
+The `SECURITY_KEYCLOAK_*` variables are not used for login: sign-in is the backend's own JWT. See [ACCESS_CONTROL.md](ACCESS_CONTROL.md) for roles and permissions.
+
+## Outbound requests
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OUTBOUND_ALLOWED_PRIVATE_HOSTS` | `mcp-bridge,ai-agent-framework-mcp-bridge` | Knowledge-base website sources and MCP server URLs may only reach public addresses (no private, loopback, link-local/metadata or CGNAT ranges). Host names or CIDRs listed here are trusted anyway, for internal MCP servers. |
+
+## LLM providers and embeddings
+
+Provider API keys for agents are entered per model on the **Models** page and stored encrypted. These variables cover embeddings and Ollama:
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OLLAMA_BASE_URL` | `http://ollama:11434` | |
+| `MEMORY_EMBEDDING_PROVIDER` | `ollama` | `ollama`, `openai` or `local` (needs the `local-embeddings` build extra) |
+| `MEMORY_EMBEDDING_MODEL` | `nomic-embed-text` | |
+| `OPENAI_API_KEY` | | For OpenAI embeddings and, as a fallback, OpenAI moderation |
+| `MEMORY_VECTOR_DB_PATH` | `./data/chroma` | ChromaDB files |
+
+See [MEMORY.md](MEMORY.md).
+
+## Guardrails
+
+Guardrails run on every agent run and fail closed. Details in [GUARDRAILS.md](GUARDRAILS.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `GUARDRAILS_CLASSIFIER` | `llama_guard` | `llama_guard` (local, via Ollama), `openai_moderation` or `none` |
+| `GUARDRAILS_LLAMA_GUARD_MODEL` | `llama-guard3:1b` | Must be pulled into Ollama |
+| `GUARDRAILS_OPENAI_API_KEY` | `OPENAI_API_KEY` | For `openai_moderation` |
+| `GUARDRAILS_PII_MODE` | `redact` | `redact`, `block` or `allow`; agents can override |
+| `GUARDRAILS_ALLOW_RULES_ONLY` | `false` | Required before `none` is accepted. Local development only. |
+
+`deployment/docker-compose.prod.yml` doesn't pass the `GUARDRAILS_*` variables to the backend yet, so production uses the defaults.
+
+## Agent runtime
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `AGENT_RUNTIME_NATIVE_TOOLS` | `false` | Use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic) instead of a prompt that picks the tool. Other providers keep the prompt-based path. |
+| `AGENT_RUNTIME_MAX_STEPS` | `5` | Model calls per run before tools are switched off (1 to 20) |
+| `AGENT_RUNTIME_MAX_TOOL_CALLS` | `10` | Tool executions per run (1 to 50) |
+
+## Custom tools and the sandbox
+
+Details in [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `CUSTOM_TOOLS_ENABLED` | `false` | Allow user-written tool code. Built-in and sample tools always run. |
+| `TOOL_SANDBOX_BACKEND` | `runner` in Compose, `local` otherwise | `runner` sends each call to the tool-runner sandbox; `local` runs it as a child process of the backend, which is **not** a security boundary |
+| `TOOL_RUNNER_URL` | `http://tool-runner:8080` | Set by Compose |
+| `TOOL_RUNNER_TOKEN` | | See above |
+| `TOOL_SANDBOX_RUNTIME` | | `runsc` to run tools under gVisor (Linux hosts with gVisor installed) |
+| `TOOL_EGRESS_PROXY_KEY` | `TOOL_RUNNER_TOKEN` | Signs each call's network allow-list, at least 32 characters |
+| `TOOL_EGRESS_DENY_CIDRS` | | Extra ranges tools may never reach, comma separated. Private, loopback, link-local and metadata ranges are always blocked. Add the host's public IP if services publish ports on it. |
+| `TOOL_RUNNER_MAX_CONCURRENCY` | `4` | Sandboxes running at once (tool-runner service) |
+
+## Other services in Compose
+
+| Variable | Used by |
+|---|---|
+| `PUBLIC_BIND_ADDRESS` | Host address the web UI (3000) listens on: `127.0.0.1` in the dev compose, `0.0.0.0` in prod |
+| `BACKEND_BIND_ADDRESS` | Host address the API (8001) listens on, default `127.0.0.1`; the UI proxies `/api` |
+| `INTERNAL_BIND_ADDRESS` | Dev compose: where Postgres, Redis, Ollama, the MCP bridge, Prometheus and the extras are published, default `127.0.0.1`. The prod compose doesn't publish them. |
+| `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_EMAIL`, `SUPERSET_ADMIN_PASSWORD` | Superset (`--profile extras`), which nothing in the application uses (see [DOCKER_IMAGES.md](../DOCKER_IMAGES.md)). The admin password is required when it runs. |
+| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak (`--profile extras`, dev compose), also unused; no default password |
+| `GITHUB_REPOSITORY_OWNER` | Production compose: which GHCR namespace to pull images from (default `sathisha`) |
+| `MCP_BRIDGE_URL` | Backend: where the MCP bridge runs (default the Compose container) |
