@@ -58,6 +58,18 @@ export const getCurrentUser = async (): Promise<User> => {
     return response.data
 }
 
+export interface MyPermissions {
+    is_system_admin: boolean
+    roles: string[]
+    permissions: string[]
+}
+
+/** The current user's roles and effective permissions, read from the database. */
+export const getMyPermissions = async (): Promise<MyPermissions> => {
+    const response = await apiClient.get<MyPermissions>('/auth/me/permissions')
+    return response.data
+}
+
 export const logout = async (): Promise<void> => {
     await apiClient.post('/auth/logout')
 }

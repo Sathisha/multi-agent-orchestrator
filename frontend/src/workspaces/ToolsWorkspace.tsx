@@ -11,6 +11,8 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTools, createTool, deleteTool, updateTool, getToolTemplates, executeTool, Tool, CreateToolRequest } from '../api/tools'
 import { useNavigate } from 'react-router-dom'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 const ToolsWorkspace: React.FC = () => {
   const navigate = useNavigate()
@@ -104,19 +106,21 @@ const ToolsWorkspace: React.FC = () => {
             Create custom tools and integrate MCP servers to extend agent capabilities
           </Typography>
         </Box>
-        <Button
-          variant="contained"
-          startIcon={<AddIcon />}
-          onClick={() => setCreateDialogOpen(true)}
-          sx={{
-            backgroundColor: '#007acc',
-            '&:hover': {
-              backgroundColor: '#005a9e',
-            },
-          }}
-        >
-          Create Tool
-        </Button>
+        <PermissionGuard permission={ACCESS.tools.manage}>
+          <Button
+            variant="contained"
+            startIcon={<AddIcon />}
+            onClick={() => setCreateDialogOpen(true)}
+            sx={{
+              backgroundColor: '#007acc',
+              '&:hover': {
+                backgroundColor: '#005a9e',
+              },
+            }}
+          >
+            Create Tool
+          </Button>
+        </PermissionGuard>
       </Box>
 
       {/* Tool Development Section */}
@@ -148,20 +152,22 @@ const ToolsWorkspace: React.FC = () => {
                 <Typography variant="body2" sx={{ color: '#969696', mb: 2 }}>
                   Write custom Python functions with built-in templates and testing
                 </Typography>
-                <Button
-                  variant="outlined"
-                  size="small"
-                  sx={{
-                    borderColor: '#007acc',
-                    color: '#007acc',
-                    '&:hover': {
-                      borderColor: '#005a9e',
-                      backgroundColor: 'rgba(0, 122, 204, 0.1)',
-                    },
-                  }}
-                >
-                  Open Editor
-                </Button>
+                <PermissionGuard permission={ACCESS.tools.manage}>
+                  <Button
+                    variant="outlined"
+                    size="small"
+                    sx={{
+                      borderColor: '#007acc',
+                      color: '#007acc',
+                      '&:hover': {
+                        borderColor: '#005a9e',
+                        backgroundColor: 'rgba(0, 122, 204, 0.1)',
+                      },
+                    }}
+                  >
+                    Open Editor
+                  </Button>
+                </PermissionGuard>
               </CardContent>
             </Card>
           </Grid>
@@ -245,15 +251,21 @@ const ToolsWorkspace: React.FC = () => {
                             mr: 1
                           }}
                         />
-                        <IconButton size="small" onClick={(e) => openEditDialog(tool)}>
-                            <EditIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" onClick={(e) => openTestDialog(tool)}>
-                            <PlayArrowIcon fontSize="small" />
-                        </IconButton>
-                        <IconButton size="small" onClick={(e) => handleDelete(tool.id, e)}>
-                          <DeleteIcon fontSize="small" />
-                        </IconButton>
+                        <PermissionGuard permission={ACCESS.tools.manage}>
+                          <IconButton size="small" onClick={(e) => openEditDialog(tool)}>
+                              <EditIcon fontSize="small" />
+                          </IconButton>
+                        </PermissionGuard>
+                        <PermissionGuard permission={ACCESS.tools.execute}>
+                          <IconButton size="small" onClick={(e) => openTestDialog(tool)}>
+                              <PlayArrowIcon fontSize="small" />
+                          </IconButton>
+                        </PermissionGuard>
+                        <PermissionGuard permission={ACCESS.tools.manage}>
+                          <IconButton size="small" onClick={(e) => handleDelete(tool.id, e)}>
+                            <DeleteIcon fontSize="small" />
+                          </IconButton>
+                        </PermissionGuard>
                       </Box>
                     </Box>
 
@@ -537,15 +549,17 @@ const ToolTestDialog: React.FC<ToolTestDialogProps> = ({ tool, onClose }) => {
           onChange={(e) => setContext(e.target.value)}
           sx={{ mb: 2 }}
         />
-        <Button
-          variant="contained"
-          onClick={handleExecuteTest}
-          disabled={loading}
-          startIcon={loading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
-          sx={{ mb: 2 }}
-        >
-          Execute Test
-        </Button>
+        <PermissionGuard permission={ACCESS.tools.execute}>
+          <Button
+            variant="contained"
+            onClick={handleExecuteTest}
+            disabled={loading}
+            startIcon={loading ? <CircularProgress size={20} /> : <PlayArrowIcon />}
+            sx={{ mb: 2 }}
+          >
+            Execute Test
+          </Button>
+        </PermissionGuard>
 
         {loading && <CircularProgress size={24} sx={{ mt: 2 }} />}
 

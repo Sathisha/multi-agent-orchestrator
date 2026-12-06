@@ -45,11 +45,16 @@ import { ChatSession, ChatMessage } from '../types/chat'
 import { ChainListItem } from '../types/chain'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { isBlockedRecord } from '../utils/guardrails'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
+import { usePermissions } from '../hooks/usePermissions'
 
 const ChatWorkspace: React.FC = () => {
     const theme = useTheme()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
+    const { hasPermission } = usePermissions()
+    const canExecute = hasPermission(ACCESS.chat.execute)
     const [searchParams, setSearchParams] = useSearchParams()
 
     // State
@@ -196,9 +201,11 @@ const ChatWorkspace: React.FC = () => {
             >
                 <Box sx={{ p: 2, display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                     <Typography variant="h6" fontWeight="bold">Chats</Typography>
-                    <IconButton size="small" onClick={() => setCreateDialogOpen(true)} color="primary">
-                        <AddIcon />
-                    </IconButton>
+                    <PermissionGuard permission={ACCESS.chat.execute}>
+                        <IconButton size="small" onClick={() => setCreateDialogOpen(true)} color="primary">
+                            <AddIcon />
+                        </IconButton>
+                    </PermissionGuard>
                 </Box>
                 <Divider />
 
@@ -356,7 +363,8 @@ const ChatWorkspace: React.FC = () => {
                                 variant="contained"
                                 color="primary"
                                 onClick={handleSendMessage}
-                                disabled={!inputMessage.trim() || sendMessageMutation.isPending}
+                                disabled={!canExecute || !inputMessage.trim() || sendMessageMutation.isPending}
+                                title={canExecute ? undefined : 'Your roles do not allow running agents'}
                                 sx={{ minWidth: 'auto', px: 3 }}
                             >
                                 <SendIcon />

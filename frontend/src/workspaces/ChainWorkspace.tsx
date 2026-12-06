@@ -34,6 +34,8 @@ import {
 } from '@mui/icons-material'
 import { listChains, createChain, deleteChain, updateChain } from '../api/chains'
 import { ChainListItem, ChainCreateRequest, ChainStatus } from '../types/chain'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 const ChainWorkspace: React.FC = () => {
     const navigate = useNavigate()
@@ -134,13 +136,15 @@ const ChainWorkspace: React.FC = () => {
                         Create and manage agent orchestration workflows
                     </Typography>
                 </Box>
-                <Button
-                    variant="contained"
-                    startIcon={<AddIcon />}
-                    onClick={() => setCreateDialogOpen(true)}
-                >
-                    Create Workflow
-                </Button>
+                <PermissionGuard permission={ACCESS.workflows.create}>
+                    <Button
+                        variant="contained"
+                        startIcon={<AddIcon />}
+                        onClick={() => setCreateDialogOpen(true)}
+                    >
+                        Create Workflow
+                    </Button>
+                </PermissionGuard>
             </Box>
 
             {/* Search */}
@@ -249,14 +253,16 @@ const ChainWorkspace: React.FC = () => {
                                         >
                                             <EditIcon fontSize="small" />
                                         </IconButton>
-                                        <IconButton
-                                            size="small"
-                                            onClick={() => handleDeleteChain(chain.id, chain.name)}
-                                            title="Delete"
-                                            color="error"
-                                        >
-                                            <DeleteIcon fontSize="small" />
-                                        </IconButton>
+                                        <PermissionGuard permission={ACCESS.workflows.manage}>
+                                            <IconButton
+                                                size="small"
+                                                onClick={() => handleDeleteChain(chain.id, chain.name)}
+                                                title="Delete"
+                                                color="error"
+                                            >
+                                                <DeleteIcon fontSize="small" />
+                                            </IconButton>
+                                        </PermissionGuard>
                                     </TableCell>
                                 </TableRow>
                             ))

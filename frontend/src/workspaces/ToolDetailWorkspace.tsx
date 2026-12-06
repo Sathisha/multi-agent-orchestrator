@@ -26,6 +26,8 @@ import {
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTool, executeTool, updateTool, Tool, CreateToolRequest } from '../api/tools'
+import PermissionGuard from '../components/PermissionGuard'
+import { ACCESS } from '../auth/permissions'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -217,17 +219,19 @@ const ToolDetailWorkspace: React.FC = () => {
                                 </Button>
                             </>
                         ) : (
-                            <Button
-                                variant="outlined"
-                                startIcon={<EditIcon />}
-                                onClick={() => setIsEditing(true)}
-                                sx={{
-                                    borderColor: '#007acc',
-                                    color: '#007acc',
-                                }}
-                            >
-                                Edit Tool
-                            </Button>
+                            <PermissionGuard permission={ACCESS.tools.manage}>
+                                <Button
+                                    variant="outlined"
+                                    startIcon={<EditIcon />}
+                                    onClick={() => setIsEditing(true)}
+                                    sx={{
+                                        borderColor: '#007acc',
+                                        color: '#007acc',
+                                    }}
+                                >
+                                    Edit Tool
+                                </Button>
+                            </PermissionGuard>
                         )}
                     </Box>
                 </Box>
@@ -499,20 +503,22 @@ const ToolDetailWorkspace: React.FC = () => {
                                 placeholder='{"user_id": "123", "session_id": "abc"}'
                             />
 
-                            <Button
-                                variant="contained"
-                                startIcon={isExecuting ? <CircularProgress size={20} /> : <PlayArrowIcon />}
-                                onClick={handleExecuteTest}
-                                disabled={isExecuting}
-                                sx={{
-                                    backgroundColor: '#007acc',
-                                    '&:hover': {
-                                        backgroundColor: '#005a9e',
-                                    },
-                                }}
-                            >
-                                {isExecuting ? 'Executing...' : 'Execute Test'}
-                            </Button>
+                            <PermissionGuard permission={ACCESS.tools.execute}>
+                                <Button
+                                    variant="contained"
+                                    startIcon={isExecuting ? <CircularProgress size={20} /> : <PlayArrowIcon />}
+                                    onClick={handleExecuteTest}
+                                    disabled={isExecuting}
+                                    sx={{
+                                        backgroundColor: '#007acc',
+                                        '&:hover': {
+                                            backgroundColor: '#005a9e',
+                                        },
+                                    }}
+                                >
+                                    {isExecuting ? 'Executing...' : 'Execute Test'}
+                                </Button>
+                            </PermissionGuard>
                         </CardContent>
                     </Card>
 
