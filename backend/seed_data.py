@@ -2,6 +2,7 @@
 Seed script to create admin user and sample data for testing.
 """
 import asyncio
+import os
 import sys
 from pathlib import Path
 
@@ -21,30 +22,58 @@ import uuid
 
 
 async def create_admin_user():
-    """Create admin user: admin/admin"""
+    """Create the first admin account.
+
+    Email comes from SEED_ADMIN_EMAIL (default admin@example.com) and the
+    password from SEED_ADMIN_PASSWORD. With no password set, a random one is
+    generated and printed once. Nothing creates admin/admin any more.
+    """
+    from shared.config.settings import get_settings
+    from shared.core.startup_checks import (
+        DEFAULT_SEED_ADMIN_EMAIL,
+        resolve_seed_admin_password,
+    )
+
+    environment = get_settings().environment
+    email = os.getenv("SEED_ADMIN_EMAIL") or DEFAULT_SEED_ADMIN_EMAIL
+
     async with AsyncSessionLocal() as session:
         auth_service = AuthService(session)
-        
-        # Check if admin exists
-        result = await session.execute(select(User).where(User.email == "admin@example.com"))
+
+        result = await session.execute(select(User).where(User.email == email))
         existing_user = result.scalar_one_or_none()
-        
+
         if existing_user:
-            print("✓ Admin user already exists")
+            print(f"✓ Admin user {email} already exists")
+            if existing_user.password_hash and AuthService.verify_password(
+                "admin", existing_user.password_hash
+            ):
+                print(
+                    f"⚠️  SECURITY: {email} still has the old default password 'admin'. "
+                    "Change it now with POST /api/v1/auth/change-password."
+                )
             return existing_user
-        
-        # Create admin user
+
+        password, generated = resolve_seed_admin_password(
+            os.getenv("SEED_ADMIN_PASSWORD", ""), environment
+        )
         user = await auth_service.register_user(
-            email="admin@example.com",
-            password="admin",
+            email=email,
+            password=password,
             full_name="Admin User"
         )
-        
+
         # Set as system admin
         user.is_superuser = True
         await session.commit()
-        
-        print("✓ Created admin user: admin@example.com / admin")
+
+        if generated:
+            print(f"✓ Created admin user {email} with a generated password:")
+            print(f"     {password}")
+            print("  It is shown only once. Change it with POST /api/v1/auth/change-password, or set "
+                  "SEED_ADMIN_PASSWORD before the first start.")
+        else:
+            print(f"✓ Created admin user {email} (password from SEED_ADMIN_PASSWORD)")
         return user
 
 
@@ -1294,9 +1323,7 @@ async def main():
 
         
         print("\n✅ Database seeding completed successfully!")
-        print("\n📝 Login credentials:")
-        print("   Email: admin@example.com")
-        print("   Password: admin")
+        print(f"\n📝 Admin login: {admin_user.email} (password shown above when created)")
         
     except Exception as e:
         print(f"\n❌ Error seeding database: {e}")
