@@ -1,0 +1,126 @@
+# Dependency checks: lock files in sync, known-vulnerability audits, SBOMs and image scans.
+# Runs on every pull request, on pushes to master, weekly (new advisories appear without
+# code changes), and on releases, where the SBOMs are attached to the release.
+name: Dependency audit
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  schedule:
+    - cron: "17 5 * * 1" # Mondays 05:17 UTC
+  release:
+    types: [published]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lockfiles:
+    name: Lock files and audits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Python lock file matches pyproject.toml
+        working-directory: backend
+        run: uv lock --check
+
+      - name: npm lock files match package.json
+        run: |
+          for dir in frontend infrastructure/docker/mcp-bridge; do
+            (cd "$dir" && npm ci --ignore-scripts --no-audit --no-fund)
+          done
+
+      - name: Audit Python and npm dependencies
+        # Fails on any unaccepted Python advisory and on high or critical npm advisories.
+        # Accepted Python advisories, each with a reason: backend/.pip-audit-ignore
+        env:
+          NPM_AUDIT_LEVEL: high
+        run: scripts/deps/audit.sh
+
+      - name: Generate CycloneDX SBOMs
+        if: always()
+        run: scripts/deps/sbom.sh sbom
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sbom-dependencies
+          path: sbom/
+          if-no-files-found: warn
+
+  images:
+    name: Image SBOM and scan (${{ matrix.name }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: backend
+            context: backend
+          - name: frontend
+            context: frontend
+          - name: mcp-bridge
+            context: infrastructure/docker/mcp-bridge
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Build image
+        run: docker build -t "mao-${{ matrix.name }}:ci" "${{ matrix.context }}"
+
+      - name: Image SBOM (CycloneDX)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: mao-${{ matrix.name }}:ci
+          format: cyclonedx-json
+          output-file: sbom/image-${{ matrix.name }}.cdx.json
+          upload-artifact: false
+
+      - name: Scan image for vulnerabilities
+        # Fails only on critical findings that have a fix available, so an unfixed
+        # base-image CVE does not block every pull request. The full report is uploaded.
+        id: scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          sbom: sbom/image-${{ matrix.name }}.cdx.json
+          only-fixed: true
+          severity-cutoff: critical
+          fail-build: true
+          output-format: table
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: sbom-image-${{ matrix.name }}
+          path: sbom/
+          if-no-files-found: warn
+
+  attach-to-release:
+    name: Attach SBOMs to release
+    if: github.event_name == 'release'
+    needs: [lockfiles, images]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: sbom-*
+          merge-multiple: true
+          path: sbom
+
+      - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        with:
+          files: sbom/*.cdx.json

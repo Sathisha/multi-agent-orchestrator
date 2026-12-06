@@ -31,7 +31,11 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) and the [User Guide](docs/USER_GUIDE.md) for 
 1. Fork the repo and create a branch from `master`, e.g. `feat/mcp-timeout` or `fix/rbac-check`.
 2. Keep each pull request focused on one change.
 3. Add or update tests for behaviour you change (`backend/tests/`), and run them in the container.
-4. Update docs and `3p-dependencies.md` if you add a dependency. New dependencies must have a licence compatible with Apache-2.0 (MIT, BSD, Apache-2.0 and similar).
+4. To add or upgrade a dependency, change the manifest and its lock file together, never one alone:
+   - Python: edit `backend/pyproject.toml`, then run `make lock` to update `backend/uv.lock`. Use `uv sync` for a local environment.
+   - npm: run `npm install <pkg>` in `frontend/` or `infrastructure/docker/mcp-bridge/` and commit `package-lock.json`.
+   - Add the package's purpose and risk class to `scripts/deps/soup-metadata.toml`, run `make soup` and `make audit`.
+   New dependencies must have a licence compatible with Apache-2.0 (MIT, BSD, Apache-2.0 and similar).
 5. Use clear commit messages; [Conventional Commits](https://www.conventionalcommits.org/) (`feat:`, `fix:`, `docs:`) are preferred.
 6. Open the pull request and describe what changed and how you tested it.
 

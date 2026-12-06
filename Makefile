@@ -6,7 +6,7 @@
 # ============================================================================
 GITHUB_REPOSITORY_OWNER ?= sathisha
 
-.PHONY: help build deploy stop clean test logs shell docker-publish diagrams
+.PHONY: help build deploy stop clean test logs shell docker-publish diagrams lock audit sbom soup
 
 # ============================================================================
 # HELP
@@ -35,6 +35,12 @@ help:
 	@echo "🔧 Utilities:"
 	@echo "  logs             - View backend logs"
 	@echo "  shell            - Open shell in backend container"
+	@echo ""
+	@echo "🔒 Dependencies:"
+	@echo "  lock             - Re-lock backend deps after editing backend/pyproject.toml"
+	@echo "  audit            - Check all lock files for known vulnerabilities"
+	@echo "  sbom             - Write CycloneDX SBOMs to sbom/"
+	@echo "  soup             - Regenerate docs/SOUP.md from the lock files"
 	@echo ""
 	@echo "📦 CI/CD:"
 	@echo "  docker-publish   - Build and push images to GHCR (manual trigger)"
@@ -179,3 +185,20 @@ setup-tools:
 	@echo "🔧 Registering built-in tools..."
 	@docker-compose exec -T backend bash -c "export PYTHONPATH=/app && python scripts/register_builtin_tools.py"
 	@echo "✅ Tools registered! Use 'curl http://localhost:8001/api/v1/tools' to see them"
+
+# ============================================================================
+# DEPENDENCIES (lock files, audits, SBOMs)
+# ============================================================================
+# Python deps are declared in backend/pyproject.toml and locked in backend/uv.lock,
+# which the Docker images install from directly (`uv sync --frozen`).
+lock:
+	cd backend && uv lock
+
+audit:
+	@scripts/deps/audit.sh
+
+sbom:
+	@scripts/deps/sbom.sh sbom
+
+soup:
+	cd backend && uv run --frozen --no-dev python ../scripts/deps/soup_register.py
