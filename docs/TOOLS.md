@@ -35,7 +35,7 @@ When an agent with tools receives a user request, it:
 
 Custom tools are Python functions you write and register in the system.
 
-> **User-written tools are off by default.** Set `CUSTOM_TOOLS_ENABLED=true` to allow them. With the Docker Compose setup and `TOOL_RUNNER_TOKEN` set, every tool call runs in the tool-runner sandbox: a throwaway container with no network (unless the tool has `network_access: true`, and then only to the hosts in its `allowed_hosts`), a read-only filesystem, no secrets and hard CPU, memory and process limits. Built-in and sample tools always run. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md).
+> **User-written tools are off by default.** Set `CUSTOM_TOOLS_ENABLED=true` to allow them. With the Docker Compose setup and `TOOL_RUNNER_TOKEN` set, every tool call runs in the tool-runner sandbox: a throwaway container with no network (unless the tool has `network_access: true`, and then only to the hosts in its `allowed_hosts`), a read-only filesystem, none of the server's secrets (only the tool's own, in `context["secrets"]`) and hard CPU, memory and process limits. Built-in and sample tools always run. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md).
 
 ### 2. MCP Tools
 
@@ -322,7 +322,7 @@ docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::T
 - **Timeout Limits**: Set appropriate timeouts (default: 30s)
 - **Input Validation**: Validate all inputs in your tool code
 - **Resource Limits**: Be mindful of resource usage
-- **Sandboxing**: With `TOOL_SANDBOX_BACKEND=runner` (the Compose default) tools run in a disposable container with no access to the backend's network or secrets. Tools only get internet access with `"network_access": true`, only to the hosts listed in `"allowed_hosts"` (for example `["api.example.com", "*.wikipedia.org"]`, or `["*"]` for any public host), and never reach internal services or private addresses. Only `httpx`, `requests`, `beautifulsoup4`, `pytz` and the standard library are available (see [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md))
+- **Sandboxing**: With `TOOL_SANDBOX_BACKEND=runner` (the Compose default) tools run in a disposable container with no access to the backend's network or secrets. Tools only get internet access with `"network_access": true`, only to the hosts listed in `"allowed_hosts"` (for example `["api.example.com", "*.wikipedia.org"]`, or `["*"]` for any public host), and never reach internal services or private addresses. API keys go in the tool's `secrets` (write-only, encrypted, read from `context["secrets"]`), not in its code. Only `httpx`, `requests`, `beautifulsoup4`, `pytz` and the standard library are available (see [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md))
 
 ### 4. Performance
 

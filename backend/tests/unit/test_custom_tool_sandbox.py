@@ -297,7 +297,7 @@ class TestToolModel:
         tool = Tool(
             **ToolRequest(
                 name="t", code=USER_CODE, network_access=True, allowed_hosts=["A.com"]
-            ).model_dump()
+            ).model_dump(exclude={"secrets"})
         )
         assert tool.tool_config_metadata == {
             "network_access": True,
