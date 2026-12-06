@@ -10,7 +10,7 @@ from .agent import AgentService, AgentDeploymentService, AgentExecutionService, 
 # )
 from .quota import ResourceQuotaService, QuotaViolationException, ResourceType, QuotaViolationType
 from .guardrails import (
-    GuardrailsService, GuardrailsEngine, ContentFilter, MLContentAnalyzer,
+    GuardrailsService, GuardrailsEngine, ContentFilter,
     ValidationResult, PolicyResult, ViolationType, RiskLevel, ContentCategory
 )
 
@@ -36,7 +36,6 @@ __all__ = [
     "GuardrailsService",
     "GuardrailsEngine",
     "ContentFilter",
-    "MLContentAnalyzer",
     "ValidationResult",
     "PolicyResult",
     "ViolationType",
