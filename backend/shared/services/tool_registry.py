@@ -8,8 +8,6 @@ registration, and execution.
 import asyncio
 import json
 import logging
-import subprocess
-import tempfile
 import time
 from datetime import datetime
 from typing import Dict, List, Optional, Any, Tuple
@@ -24,6 +22,13 @@ from ..models.tool import Tool, ToolType, ToolStatus, ToolRequest, ToolResponse
 from ..models.audit import AuditLog, AuditEventType
 from ..services.base import BaseService
 from ..services.validation import ValidationService
+from .custom_tool_sandbox import (
+    CustomToolRunError,
+    CustomToolsDisabledError,
+    ensure_execution_allowed,
+    resolve_timeout,
+    run_tool_code,
+)
 # from ..services.rbac import RBACService # RBAC Disabled for single-tenant simplified
 from ..logging.config import get_logger
 
@@ -381,62 +386,28 @@ class ToolRegistryService(BaseService):
         return ValidationResult(is_valid=len(errors) == 0, errors=errors)
 
     async def _execute_custom_tool(self, tool, inputs, context, timeout_override):
-        # Simply mocked execution as unsafe subprocess execution needs more care in refactor
-        # But keeping structure:
-        if not tool.code: return {"error": "No code"}
-        # For simplicity in this environment, we might skip actual execution or keep it minimal
-        # The original used subprocess, which is fine if environment allows python.
-        
-        # Creating temp file...
-        with tempfile.NamedTemporaryFile(mode='w', suffix='.py', delete=False) as f:
-            f.write(tool.code)
-            temp_file = f.name
-        
-        execution_script = f'''
-import json
-import sys
-import importlib.util
-from datetime import datetime
+        if not tool.code:
+            raise ToolExecutionError("Tool has no code")
 
-# Mock context
-sys.path.insert(0, '.')
-
-try:
-    spec = importlib.util.spec_from_file_location("tool_module", r"{temp_file}")
-    tool_module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(tool_module)
-    
-    inputs = {json.dumps(inputs)}
-    context = {json.dumps(context or {})}
-    
-    result = tool_module.execute(inputs, context)
-    print(json.dumps({{"status": "success", "result": result}}))
-except Exception as e:
-    print(json.dumps({{"status": "error", "error": str(e)}}))
-'''
-        # We need to run this command.
-        # Check if python is available in container. It is.
-        proc = await asyncio.create_subprocess_exec(
-            'python', '-c', execution_script,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE
-        )
-        stdout, stderr = await proc.communicate()
-        
-        import os
-        try: os.unlink(temp_file)
-        except: pass
-
-        if proc.returncode != 0:
-            raise ToolExecutionError(f"Execution failed: {stderr.decode()}")
-        
+        # User-supplied code is refused unless the operator opted in; code that
+        # ships with the repo (built-in and sample tools) always runs.
         try:
-            res = json.loads(stdout.decode())
-            if res['status'] == 'error':
-                 raise ToolExecutionError(res['error'])
-            return res['result']
-        except json.JSONDecodeError:
-             raise ToolExecutionError(f"Invalid output: {stdout.decode()}")
+            ensure_execution_allowed(tool.code, tool.name)
+        except CustomToolsDisabledError as e:
+            logger.warning(f"Blocked custom tool execution: {tool.name} ({tool.id})")
+            raise ToolExecutionError(str(e)) from e
+
+        timeout = resolve_timeout(timeout_override, getattr(tool, "timeout_seconds", None))
+        try:
+            return await run_tool_code(
+                tool.code,
+                inputs,
+                context,
+                timeout=timeout,
+                entry_point=getattr(tool, "entry_point", None) or "execute",
+            )
+        except CustomToolRunError as e:
+            raise ToolExecutionError(str(e)) from e
 
     async def _execute_mcp_tool(self, tool, inputs, context, timeout):
         return {"status": "not_implemented"}

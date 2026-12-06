@@ -170,6 +170,7 @@ services:
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
+      - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}
     ports:
       - "8001:8000"
     volumes:
