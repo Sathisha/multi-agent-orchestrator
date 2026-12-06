@@ -13,6 +13,7 @@ from datetime import datetime, timedelta
 from typing import Dict, List, Optional, Any, Tuple
 from uuid import UUID, uuid4
 
+import aiohttp
 import websockets
 from sqlalchemy import select, and_, or_
 from sqlalchemy.ext.asyncio import AsyncSession
