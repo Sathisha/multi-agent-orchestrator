@@ -14,7 +14,14 @@ All agent runs go through `AgentExecutorService._execute_agent_logic` (`shared/s
 
 Screened context is also wrapped in `<untrusted_data>` blocks with a notice telling the model not to follow instructions inside them.
 
-A blocked run gets status `blocked`, an `error_message`, and `output_data.guardrails` with the decision. A chain stops at a blocked agent node.
+A blocked run gets status `blocked`, an `error_message`, and `output_data.guardrails` with the decision. A chain stops at a blocked agent node:
+
+- the chain execution gets status `blocked` and an `error_message` naming the node,
+- `node_results[<node_id>]` holds `{"blocked": true, "error": ..., "guardrails": <decision>}`,
+- `node_results["__states__"][<node_id>]` is `BLOCKED` (also returned as `node_states` by the status endpoint),
+- a chat reply from a blocked chain has `message_metadata.blocked = true` and the decision in `message_metadata.guardrails`.
+
+The frontend shows these in the agent test chat, the chain canvas and execution history, the workflow test view and chat (`frontend/src/utils/guardrails.ts`, `frontend/src/components/guardrails/BlockedRunNotice.tsx`).
 
 ## Providers
 

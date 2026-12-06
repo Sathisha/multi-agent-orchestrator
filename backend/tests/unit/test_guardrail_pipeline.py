@@ -372,13 +372,68 @@ async def test_injected_rag_document_is_dropped():
 
 async def test_chain_stops_when_agent_is_blocked():
     from shared.services.agent_executor import AgentExecutionResult, ExecutionStatus
-    from shared.services.chain_orchestrator import ChainExecutionError, ChainOrchestratorService
+    from shared.services.chain_orchestrator import ChainNodeBlockedError, ChainOrchestratorService
 
     agent = SimpleNamespace(id="a1", name="A", config={})
     session = MagicMock()
     session.execute = AsyncMock(return_value=MagicMock(scalar_one_or_none=MagicMock(return_value=agent)))
     node = SimpleNamespace(node_id="n1", agent_id="a1", config={})
-    blocked = AgentExecutionResult(execution_id="e", status=ExecutionStatus.BLOCKED, error_message="Blocked by guardrails")
+    decision = {"stage": "input", "action": "block", "categories": ["prompt_injection"]}
+    blocked = AgentExecutionResult(
+        execution_id="e",
+        status=ExecutionStatus.BLOCKED,
+        output_data={"blocked": True, "guardrails": decision},
+        error_message="Blocked by guardrails",
+    )
     with patch("shared.services.agent_executor.AgentExecutorService.execute_agent", new=AsyncMock(return_value=blocked)):
-        with pytest.raises(ChainExecutionError):
+        with pytest.raises(ChainNodeBlockedError) as exc_info:
             await ChainOrchestratorService()._execute_agent_node(session, node, {"input": "x"}, {})
+    # The UI reads the node and the guardrail decision from the error
+    assert exc_info.value.node_id == "n1"
+    assert exc_info.value.guardrails == decision
+
+
+async def test_chain_records_blocked_node_for_the_ui():
+    """A blocked agent node is stored as blocked in node_results and __states__, and the error keeps its type."""
+    from contextlib import asynccontextmanager
+    from shared.models.chain import ChainEdge, ChainExecution, ChainNode, ChainNodeType
+    from shared.services.chain_orchestrator import ChainNodeBlockedError, ChainOrchestratorService
+
+    nodes = [
+        ChainNode(node_id="start", node_type=ChainNodeType.START, label="Start", config={}),
+        ChainNode(node_id="agent1", node_type=ChainNodeType.AGENT, label="Agent 1", config={}),
+        ChainNode(node_id="end", node_type=ChainNodeType.END, label="End", config={}),
+    ]
+    edges = [
+        ChainEdge(edge_id="e1", source_node_id="start", target_node_id="agent1"),
+        ChainEdge(edge_id="e2", source_node_id="agent1", target_node_id="end"),
+    ]
+    execution = ChainExecution(variables={}, node_results={}, completed_nodes=[], triggered_by=None)
+    execution.id = "exec-1"
+    decision = {"stage": "input", "action": "block", "categories": ["prompt_injection"]}
+
+    async def fake_execute_node(_session, node, _input, _context):
+        if node.node_id == "agent1":
+            raise ChainNodeBlockedError("Agent node agent1 blocked by guardrails: x", node_id="agent1", guardrails=decision)
+        return {"ok": True}
+
+    task_session = MagicMock()
+    task_session.commit = AsyncMock()
+
+    @asynccontextmanager
+    async def session_maker():
+        yield task_session
+
+    session = MagicMock()
+    session.commit = AsyncMock()
+    orchestrator = ChainOrchestratorService(session_maker=session_maker)
+    with patch.object(orchestrator, "_execute_node", new=fake_execute_node), \
+            patch.object(orchestrator, "_log_execution_event", new=AsyncMock()):
+        with pytest.raises(ChainNodeBlockedError) as exc_info:
+            await orchestrator._execute_chain_internal(session, execution, nodes, edges, {"input": "x"})
+
+    assert exc_info.value.guardrails == decision
+    assert execution.node_results["agent1"]["blocked"] is True
+    assert execution.node_results["agent1"]["guardrails"] == decision
+    assert execution.node_results["__states__"]["agent1"] == "BLOCKED"
+    assert execution.node_results["__states__"]["end"] == "PENDING"

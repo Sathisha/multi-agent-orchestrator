@@ -38,6 +38,8 @@ import ExecutionHistory from '../components/chain/ExecutionHistory'
 import NodeConfigPanel from '../components/chain/NodeConfigPanel'
 
 import TestWorkflowModal from '../components/chain/TestWorkflowModal'
+import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
 import { useNotification } from '../contexts/NotificationContext'
 
@@ -133,12 +135,12 @@ const ChainDetailWorkspace: React.FC = () => {
                 // Update node statuses based on execution progress
                 if (nodes.length > 0) {
                     setNodes(currentNodes => currentNodes.map(node => {
-                        let status: 'pending' | 'running' | 'completed' | 'failed' | 'skipped' | undefined = undefined;
+                        let status: NodeRunStatus | undefined = undefined;
 
                         if (data.node_states && data.node_states[node.id]) {
                             const backendStatus = data.node_states[node.id].toLowerCase();
-                            if (['pending', 'running', 'completed', 'failed', 'skipped'].includes(backendStatus)) {
-                                status = backendStatus as any;
+                            if (['pending', 'running', 'completed', 'failed', 'blocked', 'skipped'].includes(backendStatus)) {
+                                status = backendStatus as NodeRunStatus;
                             }
                         }
 
@@ -146,18 +148,24 @@ const ChainDetailWorkspace: React.FC = () => {
                             if (data.completed_nodes?.includes(node.id)) {
                                 status = 'completed'
                             } else if (data.current_node_id === node.id) {
-                                status = 'running'
-                            } else if (data.status === 'failed' && data.current_node_id === node.id) {
-                                status = 'failed'
+                                // A finished run that stopped here failed or was blocked at this node
+                                status = data.status === 'failed' ? 'failed'
+                                    : data.status === 'blocked' ? 'blocked'
+                                        : 'running'
                             }
                         }
 
-                        if (status && status !== node.data.status) {
+                        const errorMessage = status === 'failed' || status === 'blocked'
+                            ? data.error_message || undefined
+                            : undefined
+
+                        if (status && (status !== node.data.status || errorMessage !== node.data.errorMessage)) {
                             return {
                                 ...node,
                                 data: {
                                     ...node.data,
-                                    status
+                                    status,
+                                    errorMessage
                                 }
                             }
                         }
@@ -413,6 +421,14 @@ const ChainDetailWorkspace: React.FC = () => {
             <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 {/* Chain Canvas */}
                 <Box sx={{ flex: 1, position: 'relative' }}>
+                    {executionStatus?.status === 'blocked' && (
+                        <Box sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, maxWidth: 560 }}>
+                            <BlockedRunNotice
+                                title="This run was blocked by guardrails"
+                                errorMessage={executionStatus.error_message}
+                            />
+                        </Box>
+                    )}
                     <ChainCanvas
                         nodes={nodes}
                         edges={edges}

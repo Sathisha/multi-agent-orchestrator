@@ -14,7 +14,8 @@ import {
     CheckCircle as CheckIcon,
     Error as ErrorIcon,
     Cancel as CancelIcon,
-    Refresh as RefreshIcon
+    Refresh as RefreshIcon,
+    GppBad as BlockedIcon
 } from '@mui/icons-material'
 import { ChainExecutionListItem } from '../../types/chain'
 
@@ -30,6 +31,7 @@ const getStatusIcon = (status: string) => {
     switch (status) {
         case 'completed': return <CheckIcon fontSize="small" color="success" />
         case 'failed': return <ErrorIcon fontSize="small" color="error" />
+        case 'blocked': return <BlockedIcon fontSize="small" color="warning" />
         case 'cancelled': return <CancelIcon fontSize="small" color="disabled" />
         case 'running': return <CircularProgress size={16} />
         default: return <PlayIcon fontSize="small" color="action" />
@@ -94,7 +96,7 @@ const ExecutionHistory: React.FC<ExecutionHistoryProps> = ({
                                             <Chip
                                                 label={exec.status}
                                                 size="small"
-                                                color={exec.status === 'completed' ? 'success' : exec.status === 'failed' ? 'error' : 'default'}
+                                                color={exec.status === 'completed' ? 'success' : exec.status === 'failed' ? 'error' : exec.status === 'blocked' ? 'warning' : 'default'}
                                                 sx={{ height: 20, fontSize: '0.6rem' }}
                                             />
                                             {exec.duration_seconds != null && (
@@ -104,7 +106,7 @@ const ExecutionHistory: React.FC<ExecutionHistoryProps> = ({
                                             )}
                                         </Box>
                                         {exec.error_message && (
-                                            <Typography variant="caption" color="error" noWrap title={exec.error_message}>
+                                            <Typography variant="caption" color={exec.status === 'blocked' ? 'warning.main' : 'error'} noWrap title={exec.error_message}>
                                                 {exec.error_message}
                                             </Typography>
                                         )}

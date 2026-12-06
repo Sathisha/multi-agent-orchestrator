@@ -35,6 +35,15 @@ class ChainExecutionError(Exception):
     pass
 
 
+class ChainNodeBlockedError(ChainExecutionError):
+    """Raised when guardrails block an agent node. The chain stops and is marked blocked."""
+
+    def __init__(self, message: str, node_id: Optional[str] = None, guardrails: Optional[Dict[str, Any]] = None):
+        super().__init__(message)
+        self.node_id = node_id
+        self.guardrails = guardrails
+
+
 class CyclicDependencyError(ChainValidationError):
     """Raised when a cyclic dependency is detected in the chain."""
     pass
@@ -510,8 +519,9 @@ class ChainOrchestratorService(BaseService):
         except Exception as e:
             logger.error(f"Chain execution {execution.id} failed: {e}", exc_info=True)
             
-            # Mark as failed
-            execution.status = ChainExecutionStatus.FAILED
+            # Mark as blocked (guardrails) or failed
+            blocked = isinstance(e, ChainNodeBlockedError)
+            execution.status = ChainExecutionStatus.BLOCKED if blocked else ChainExecutionStatus.FAILED
             execution.error_message = str(e)
             execution.error_details = {'exception_type': type(e).__name__}
             execution.completed_at = datetime.now(timezone.utc)
@@ -529,6 +539,8 @@ class ChainOrchestratorService(BaseService):
             # Re-raise if synchronous? No, let caller handle or just log.
             # If called from background, this exception is caught by run_execution_background
             # If called from execute_chain, it propagates.
+            if blocked:
+                raise ChainNodeBlockedError(str(e), node_id=e.node_id, guardrails=e.guardrails) from e
             raise ChainExecutionError(f"Chain execution failed: {str(e)}") from e
     
     async def _execute_chain_internal(
@@ -599,6 +611,7 @@ class ChainOrchestratorService(BaseService):
             async with self.session_maker() as task_session:
                 node = node_map[node_id]
                 node_states[node_id] = "RUNNING"
+                node_input = None
                 
                 # Log Start
                 await self._log_execution_event(
@@ -640,6 +653,22 @@ class ChainOrchestratorService(BaseService):
                     await task_session.commit()
                     return node_id, "COMPLETED", node_output
                     
+                except ChainNodeBlockedError as e:
+                    logger.warning(f"Node {node_id} blocked by guardrails: {e}")
+                    execution.node_results[node_id] = {
+                        "input": node_input,
+                        "blocked": True,
+                        "error": str(e),
+                        "guardrails": e.guardrails,
+                        "timestamp": datetime.now(timezone.utc).isoformat()
+                    }
+                    flag_modified(execution, "node_results")
+                    await self._log_execution_event(
+                        task_session, execution.id, node_id, "node_blocked",
+                        f"Node {node.label} blocked by guardrails: {str(e)}", "WARNING", error_message=str(e)
+                    )
+                    await task_session.commit()
+                    return node_id, "BLOCKED", e
                 except Exception as e:
                     logger.error(f"Error executing node {node_id}: {e}", exc_info=True)
                     await self._log_execution_event(
@@ -688,7 +717,12 @@ class ChainOrchestratorService(BaseService):
                     nid, status, output = await task
                     node_states[node_id] = status
                     
-                    if status == "FAILED":
+                    if status in ("FAILED", "BLOCKED"):
+                        # Keep per-node states so the UI can show which node stopped the chain
+                        execution.node_results['__states__'] = dict(node_states)
+                        flag_modified(execution, "node_results")
+                        if status == "BLOCKED":
+                            raise output
                         raise ChainExecutionError(f"Node {node_id} failed")
                     
                     # If Completed, evaluate successors
@@ -1130,8 +1164,10 @@ class ChainOrchestratorService(BaseService):
 
         # A run blocked by guardrails stops the chain: nothing from it may flow to the next node.
         if status_value == "blocked":
-            raise ChainExecutionError(
-                f"Agent node {node.node_id} blocked by guardrails: {execution_result.error_message}"
+            raise ChainNodeBlockedError(
+                f"Agent node {node.node_id} blocked by guardrails: {execution_result.error_message}",
+                node_id=node.node_id,
+                guardrails=(execution_result.output_data or {}).get("guardrails"),
             )
 
         # Check if execution failed
