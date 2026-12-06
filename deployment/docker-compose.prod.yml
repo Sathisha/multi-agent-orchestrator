@@ -275,8 +275,9 @@ services:
     restart: always
     command: >
       bash -c "
+        : $${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in .env} &&
         superset db upgrade &&
-        superset fab create-admin --username admin --firstname Admin --lastname User --email $${SUPERSET_ADMIN_EMAIL:-admin@example.com} --password "$${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in .env}" &&
+        superset fab create-admin --username admin --firstname Admin --lastname User --email \"$$SUPERSET_ADMIN_EMAIL\" --password \"$$SUPERSET_ADMIN_PASSWORD\" &&
         superset init &&
         superset run -h 0.0.0.0 -p 8088 --with-threads
       "
