@@ -20,7 +20,7 @@ import {
   Folder as FolderIcon,
   FolderOpen as FolderOpenIcon,
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { listChains } from '../../api/chains'
 import { useNavigate, useParams } from 'react-router-dom'
 import PermissionGuard from '../PermissionGuard'
@@ -31,7 +31,7 @@ const WorkflowExplorer: React.FC = () => {
   const { chainId: currentChainId } = useParams<{ chainId: string }>()
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['workflows']))
 
-  const { data: chains, isLoading } = useQuery('chains', () => listChains())
+  const { data: chains, isLoading } = useQuery({ queryKey: ['chains'], queryFn: () => listChains() })
 
   const toggleFolder = (folderId: string) => {
     const newExpanded = new Set(expandedFolders)

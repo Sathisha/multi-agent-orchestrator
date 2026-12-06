@@ -2,10 +2,10 @@ import React from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import { Box, Typography, IconButton, CircularProgress } from '@mui/material'
 import { ArrowBack } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getWorkflow, updateWorkflow } from '../api/workflows'
 
-import { useMutation, useQueryClient } from 'react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 
 const WorkflowDetailWorkspace: React.FC = () => {
     const { workflowId } = useParams<{ workflowId: string }>()
@@ -13,20 +13,18 @@ const WorkflowDetailWorkspace: React.FC = () => {
 
     const queryClient = useQueryClient()
 
-    const { data: workflow, isLoading } = useQuery(
-        ['workflow', workflowId],
-        () => getWorkflow(workflowId!),
-        { enabled: !!workflowId }
-    )
+    const { data: workflow, isLoading } = useQuery({
+        queryKey: ['workflow', workflowId],
+        queryFn: () => getWorkflow(workflowId!),
+        enabled: !!workflowId,
+    })
 
-    const updateMutation = useMutation(
-        (updatedWorkflow: any) => updateWorkflow(workflowId!, updatedWorkflow),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['workflow', workflowId])
-            }
-        }
-    )
+    const updateMutation = useMutation({
+        mutationFn: (updatedWorkflow: any) => updateWorkflow(workflowId!, updatedWorkflow),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['workflow', workflowId] })
+        },
+    })
 
     if (isLoading) {
         return (

@@ -579,6 +579,7 @@ class LLMService:
             stop_sequences=request.stop_sequences,
             stream=request.stream,
             tools=request.tools,
+            tool_choice=request.tool_choice,
             metadata=request.metadata
         )
         

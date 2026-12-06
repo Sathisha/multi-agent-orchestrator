@@ -15,7 +15,7 @@ import {
     Done, Refresh, Bolt, Build, Close, CheckBox, CheckBoxOutlineBlank, Security, Add as AddIcon, MenuBook,
     AutoAwesome as RefineIcon, CheckCircle as CheckCircleIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getAgent,
     updateAgent,
@@ -96,52 +96,56 @@ const AgentDetailWorkspace: React.FC = () => {
     const [selectedRoleToAssign, setSelectedRoleToAssign] = useState('')
     const [selectedAccessType, setSelectedAccessType] = useState('read')
 
-    const { data: configuredModels, isLoading: isLoadingConfigured } = useQuery<LLMModel[]>('llm_models', getModels)
-    const { data: ollamaModels, isLoading: isLoadingOllama } = useQuery<OllamaModel[]>('discovered_ollama_models', discoverOllamaModels, {
+    const { data: configuredModels, isLoading: isLoadingConfigured } = useQuery<LLMModel[]>({ queryKey: ['llm_models'], queryFn: getModels })
+    const { data: ollamaModels, isLoading: isLoadingOllama } = useQuery<OllamaModel[]>({
+        queryKey: ['discovered_ollama_models'],
+        queryFn: discoverOllamaModels,
         retry: 1,
         refetchOnWindowFocus: false,
-        staleTime: 1000 * 60 * 5 // 5 minutes
+        staleTime: 1000 * 60 * 5, // 5 minutes
     })
-    const { data: allTools } = useQuery<Tool[]>('tools', getTools)
-    const { data: roles } = useQuery('roles', getRoles)
-    const { data: agentRoles } = useQuery(
-        ['agentRoles', agentId],
-        () => getAgentRoles(agentId!),
-        { enabled: !!agentId }
-    )
-    const { data: allRAGSources } = useQuery<RAGSource[]>('rag-sources', getRAGSources)
-    const { data: assignedRAGSources, refetch: refetchAssignedSources } = useQuery<RAGSource[]>(
-        ['agentRAGSources', agentId],
-        () => getAgentSources(agentId!),
-        { enabled: !!agentId }
-    )
+    const { data: allTools } = useQuery<Tool[]>({ queryKey: ['tools'], queryFn: getTools })
+    const { data: roles } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: agentRoles } = useQuery({
+        queryKey: ['agentRoles', agentId],
+        queryFn: () => getAgentRoles(agentId!),
+        enabled: !!agentId,
+    })
+    const { data: allRAGSources } = useQuery<RAGSource[]>({ queryKey: ['rag-sources'], queryFn: getRAGSources })
+    const { data: assignedRAGSources, refetch: refetchAssignedSources } = useQuery<RAGSource[]>({
+        queryKey: ['agentRAGSources', agentId],
+        queryFn: () => getAgentSources(agentId!),
+        enabled: !!agentId,
+    })
 
-    const { data: agent, isLoading, isError } = useQuery(
-        ['agent', agentId],
-        () => getAgent(agentId!),
-        {
-            enabled: !!agentId,
-            onSuccess: (data) => {
-                setName(data.name)
-                setDescription(data.description || '')
-                setSystemPrompt(data.system_prompt || '')
-                setStatus(data.status || 'draft')
-                // Use model from config or fallback
-                setModel(data.config?.model || data.config?.model_name || 'gpt-4')
-                setTemperature(data.config?.temperature || 0.7)
-                setMaxTokens(data.config?.max_tokens || 2000)
-                setSuccessCriteria(data.config?.success_criteria || '')
-                setFailureCriteria(data.config?.failure_criteria || '')
-                setCapabilities(data.config?.capabilities || {
-                    context_memory_enabled: true,
-                    knowledge_base_retrieval: true,
-                    internet_search_access: false,
-                    code_interpreter: true,
-                })
-                setSelectedTools(data.available_tools || [])
-            }
-        }
-    )
+    const { data: agent, isLoading, isError } = useQuery({
+        queryKey: ['agent', agentId],
+        queryFn: () => getAgent(agentId!),
+        enabled: !!agentId,
+    })
+
+    // Sync local state when the query data changes (v5 removed query onSuccess)
+    useEffect(() => {
+        if (!agent) return
+        const data = agent
+        setName(data.name)
+        setDescription(data.description || '')
+        setSystemPrompt(data.system_prompt || '')
+        setStatus(data.status || 'draft')
+        // Use model from config or fallback
+        setModel(data.config?.model || data.config?.model_name || 'gpt-4')
+        setTemperature(data.config?.temperature || 0.7)
+        setMaxTokens(data.config?.max_tokens || 2000)
+        setSuccessCriteria(data.config?.success_criteria || '')
+        setFailureCriteria(data.config?.failure_criteria || '')
+        setCapabilities(data.config?.capabilities || {
+            context_memory_enabled: true,
+            knowledge_base_retrieval: true,
+            internet_search_access: false,
+            code_interpreter: true,
+        })
+        setSelectedTools(data.available_tools || [])
+    }, [agent])
 
     const availableModels = useMemo(() => {
         const models: { value: string; label: string; provider: string; group: string }[] = [];
@@ -186,20 +190,18 @@ const AgentDetailWorkspace: React.FC = () => {
         return models;
     }, [configuredModels, ollamaModels, model, agent, isLoadingConfigured, isLoadingOllama]);
 
-    const updateMutation = useMutation(
-        (data: Partial<UpdateAgentRequest>) => updateAgent(agentId!, data),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['agent', agentId])
-                queryClient.invalidateQueries('agents')
-                setHasUnsavedChanges(false)
-                setSnackbar({ open: true, message: 'Agent updated successfully', severity: 'success' })
-            },
-            onError: (error: any) => {
-                setSnackbar({ open: true, message: `Failed to update agent: ${error.message || 'Unknown error'}`, severity: 'error' })
-            }
-        }
-    )
+    const updateMutation = useMutation({
+        mutationFn: (data: Partial<UpdateAgentRequest>) => updateAgent(agentId!, data),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['agent', agentId] })
+            queryClient.invalidateQueries({ queryKey: ['agents'] })
+            setHasUnsavedChanges(false)
+            setSnackbar({ open: true, message: 'Agent updated successfully', severity: 'success' })
+        },
+        onError: (error: any) => {
+            setSnackbar({ open: true, message: `Failed to update agent: ${error.message || 'Unknown error'}`, severity: 'error' })
+        },
+    })
 
     const handleSave = () => {
         // Find provider for selected model
@@ -389,32 +391,28 @@ const AgentDetailWorkspace: React.FC = () => {
         }
     }
 
-    const assignRoleMutation = useMutation(
-        (data: AgentRoleAssignRequest) => assignAgentRole(agentId!, data),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['agentRoles', agentId])
-                setAssignRoleDialogOpen(false)
-                setSnackbar({ open: true, message: 'Role assigned successfully', severity: 'success' })
-            },
-            onError: (error: any) => {
-                setSnackbar({ open: true, message: `Failed to assign role: ${error.message || 'Unknown error'}`, severity: 'error' })
-            }
-        }
-    )
+    const assignRoleMutation = useMutation({
+        mutationFn: (data: AgentRoleAssignRequest) => assignAgentRole(agentId!, data),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['agentRoles', agentId] })
+            setAssignRoleDialogOpen(false)
+            setSnackbar({ open: true, message: 'Role assigned successfully', severity: 'success' })
+        },
+        onError: (error: any) => {
+            setSnackbar({ open: true, message: `Failed to assign role: ${error.message || 'Unknown error'}`, severity: 'error' })
+        },
+    })
 
-    const revokeRoleMutation = useMutation(
-        (roleId: string) => revokeAgentRole(agentId!, roleId),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['agentRoles', agentId])
-                setSnackbar({ open: true, message: 'Role revoked successfully', severity: 'success' })
-            },
-            onError: (error: any) => {
-                setSnackbar({ open: true, message: `Failed to revoke role: ${error.message || 'Unknown error'}`, severity: 'error' })
-            }
-        }
-    )
+    const revokeRoleMutation = useMutation({
+        mutationFn: (roleId: string) => revokeAgentRole(agentId!, roleId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['agentRoles', agentId] })
+            setSnackbar({ open: true, message: 'Role revoked successfully', severity: 'success' })
+        },
+        onError: (error: any) => {
+            setSnackbar({ open: true, message: `Failed to revoke role: ${error.message || 'Unknown error'}`, severity: 'error' })
+        },
+    })
 
     const handleAssignRole = () => {
         if (!selectedRoleToAssign) return
@@ -425,31 +423,27 @@ const AgentDetailWorkspace: React.FC = () => {
     }
 
     // RAG Source Assignment Mutations
-    const assignRAGSourceMutation = useMutation(
-        (sourceId: string) => assignSourceToAgent(agentId!, sourceId),
-        {
-            onSuccess: () => {
-                refetchAssignedSources()
-                setSnackbar({ open: true, message: 'Source assigned successfully', severity: 'success' })
-            },
-            onError: (error: any) => {
-                setSnackbar({ open: true, message: `Failed to assign source: ${error.message || 'Unknown error'}`, severity: 'error' })
-            }
-        }
-    )
+    const assignRAGSourceMutation = useMutation({
+        mutationFn: (sourceId: string) => assignSourceToAgent(agentId!, sourceId),
+        onSuccess: () => {
+            refetchAssignedSources()
+            setSnackbar({ open: true, message: 'Source assigned successfully', severity: 'success' })
+        },
+        onError: (error: any) => {
+            setSnackbar({ open: true, message: `Failed to assign source: ${error.message || 'Unknown error'}`, severity: 'error' })
+        },
+    })
 
-    const removeRAGSourceMutation = useMutation(
-        (sourceId: string) => removeSourceFromAgent(agentId!, sourceId),
-        {
-            onSuccess: () => {
-                refetchAssignedSources()
-                setSnackbar({ open: true, message: 'Source removed successfully', severity: 'success' })
-            },
-            onError: (error: any) => {
-                setSnackbar({ open: true, message: `Failed to remove source: ${error.message || 'Unknown error'}`, severity: 'error' })
-            }
-        }
-    )
+    const removeRAGSourceMutation = useMutation({
+        mutationFn: (sourceId: string) => removeSourceFromAgent(agentId!, sourceId),
+        onSuccess: () => {
+            refetchAssignedSources()
+            setSnackbar({ open: true, message: 'Source removed successfully', severity: 'success' })
+        },
+        onError: (error: any) => {
+            setSnackbar({ open: true, message: `Failed to remove source: ${error.message || 'Unknown error'}`, severity: 'error' })
+        },
+    })
 
     const handleToggleRAGSource = (sourceId: string) => {
         const isAssigned = assignedRAGSources?.some(s => s.id === sourceId)
@@ -548,9 +542,9 @@ const AgentDetailWorkspace: React.FC = () => {
                     <PermissionGuard permission={ACCESS.agents.manage}>
                         <Button
                             variant="contained"
-                            startIcon={updateMutation.isLoading ? <CircularProgress size={16} color="inherit" /> : <Save />}
+                            startIcon={updateMutation.isPending ? <CircularProgress size={16} color="inherit" /> : <Save />}
                             onClick={handleSave}
-                            disabled={!hasUnsavedChanges || updateMutation.isLoading}
+                            disabled={!hasUnsavedChanges || updateMutation.isPending}
                             sx={{
                                 backgroundColor: '#007acc',
                                 '&:hover': { backgroundColor: '#0062a3' },
@@ -561,7 +555,7 @@ const AgentDetailWorkspace: React.FC = () => {
                                 boxShadow: '0 4px 14px 0 rgba(0, 122, 204, 0.2)'
                             }}
                         >
-                            {updateMutation.isLoading ? 'Saving...' : 'Save Agent'}
+                            {updateMutation.isPending ? 'Saving...' : 'Save Agent'}
                         </Button>
                     </PermissionGuard>
                     <IconButton size="small" sx={{ color: '#888' }}>
@@ -1138,7 +1132,7 @@ const AgentDetailWorkspace: React.FC = () => {
                                             <PermissionGuard permission={ACCESS.agents.manage}>
                                                 <IconButton
                                                     onClick={() => revokeRoleMutation.mutate(ar.role_id)}
-                                                    disabled={revokeRoleMutation.isLoading}
+                                                    disabled={revokeRoleMutation.isPending}
                                                     sx={{ color: '#f44336' }}
                                                 >
                                                     <Delete />
@@ -1208,7 +1202,7 @@ const AgentDetailWorkspace: React.FC = () => {
                     <Button
                         onClick={handleAssignRole}
                         variant="contained"
-                        disabled={!selectedRoleToAssign || assignRoleMutation.isLoading}
+                        disabled={!selectedRoleToAssign || assignRoleMutation.isPending}
                         sx={{ bgcolor: '#007acc' }}
                     >
                         Assign
@@ -1281,7 +1275,7 @@ const AgentDetailWorkspace: React.FC = () => {
                                 <List sx={{ maxHeight: 500, overflow: 'auto' }}>
                                     {allRAGSources.map((source) => {
                                         const isAssigned = assignedRAGSources?.some(s => s.id === source.id)
-                                        const isProcessing = assignRAGSourceMutation.isLoading || removeRAGSourceMutation.isLoading
+                                        const isProcessing = assignRAGSourceMutation.isPending || removeRAGSourceMutation.isPending
 
                                         return (
                                             <ListItem

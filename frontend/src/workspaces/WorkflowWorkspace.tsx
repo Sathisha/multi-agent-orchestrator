@@ -1,7 +1,7 @@
 import React, { useState } from 'react'
 import { Box, Typography, Button, Card, CardContent, Grid, CircularProgress, Chip, Dialog, DialogTitle, DialogContent, DialogActions, TextField } from '@mui/material'
 import { Add as AddIcon, AccountTree as WorkflowIcon, PlayArrow as PlayIcon } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getWorkflows, getExecutions, createWorkflow } from '../api/workflows'
 import { useNavigate } from 'react-router-dom'
 
@@ -11,20 +11,21 @@ const WorkflowWorkspace: React.FC = () => {
   const [createDialogOpen, setCreateDialogOpen] = useState(false)
   const [newItemName, setNewItemName] = useState('')
 
-  const { data: workflows, isLoading: loadingWorkflows } = useQuery('workflows', getWorkflows)
-  const { data: executions, isLoading: loadingExecutions } = useQuery('executions', () => getExecutions(50))
+  const { data: workflows, isLoading: loadingWorkflows } = useQuery({ queryKey: ['workflows'], queryFn: getWorkflows })
+  const { data: executions, isLoading: loadingExecutions } = useQuery({ queryKey: ['executions'], queryFn: () => getExecutions(50) })
 
   // Derived states
   const activeExecutions = executions?.filter(ex => ['running', 'pending'].includes(ex.status.toLowerCase())) || []
   const recentExecutions = executions?.slice(0, 6) || []
 
-  const createMutation = useMutation(createWorkflow, {
+  const createMutation = useMutation({
+    mutationFn: createWorkflow,
     onSuccess: (data) => {
-      queryClient.invalidateQueries('workflows')
+      queryClient.invalidateQueries({ queryKey: ['workflows'] })
       setCreateDialogOpen(false)
       setNewItemName('')
       navigate(`/workflows/${data.id}`)
-    }
+    },
   })
 
   const handleCreate = () => {

@@ -25,7 +25,7 @@ import {
   Error as ErrorIcon,
   Schedule as ScheduleIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getAgents, createAgent, deleteAgent, updateAgent, CreateAgentRequest, UpdateAgentRequest, Agent, getAgentTemplates, AgentTemplate } from '../api/agents'
 import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
 import { useNavigate } from 'react-router-dom'
@@ -52,14 +52,15 @@ const AgentWorkspace: React.FC = () => {
   const [ollamaDiscoveryLoading, setOllamaDiscoveryLoading] = useState(false)
   const [discoveredOllamaModels, setDiscoveredOllamaModels] = useState<OllamaModel[]>([])
 
-  const { data: agents, isLoading, refetch } = useQuery('agents', getAgents)
-  const { data: agentTemplates, isLoading: templatesLoading } = useQuery('agentTemplates', getAgentTemplates)
-  const { data: configuredLLMModels, isLoading: llmModelsLoading } = useQuery('llmModels', getModels)
+  const { data: agents, isLoading, refetch } = useQuery({ queryKey: ['agents'], queryFn: getAgents })
+  const { data: agentTemplates, isLoading: templatesLoading } = useQuery({ queryKey: ['agentTemplates'], queryFn: getAgentTemplates })
+  const { data: configuredLLMModels, isLoading: llmModelsLoading } = useQuery({ queryKey: ['llmModels'], queryFn: getModels })
 
 
-  const createMutation = useMutation(createAgent, {
+  const createMutation = useMutation({
+    mutationFn: createAgent,
     onSuccess: () => {
-      queryClient.invalidateQueries('agents')
+      queryClient.invalidateQueries({ queryKey: ['agents'] })
       setWizardOpen(false)
       setTemplateDialogOpen(false)
     },
@@ -105,20 +106,19 @@ const AgentWorkspace: React.FC = () => {
 
 
 
-  const deleteMutation = useMutation(deleteAgent, {
+  const deleteMutation = useMutation({
+    mutationFn: deleteAgent,
     onSuccess: () => {
-      queryClient.invalidateQueries('agents')
-    }
+      queryClient.invalidateQueries({ queryKey: ['agents'] })
+    },
   })
 
-  const updateMutation = useMutation(
-    ({ id, data }: { id: string; data: Partial<UpdateAgentRequest> }) => updateAgent(id, data),
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries('agents')
-      }
-    }
-  )
+  const updateMutation = useMutation({
+    mutationFn: ({ id, data }: { id: string; data: Partial<UpdateAgentRequest> }) => updateAgent(id, data),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['agents'] })
+    },
+  })
 
   // Filter and search logic
   const filteredAgents = useMemo(() => {
@@ -636,7 +636,7 @@ const AgentWorkspace: React.FC = () => {
         open={wizardOpen}
         onClose={() => setWizardOpen(false)}
         onCreate={handleWizardCreate}
-        isLoading={createMutation.isLoading}
+        isLoading={createMutation.isPending}
       />
 
       {/* Template Dialog */}

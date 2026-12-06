@@ -1,7 +1,7 @@
 
 import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     Box,
     Button,
@@ -46,41 +46,37 @@ const ChainWorkspace: React.FC = () => {
     const [newChainDescription, setNewChainDescription] = useState('')
 
     // Fetch chains
-    const { data: chains = [], isLoading, refetch } = useQuery<ChainListItem[]>(
-        'chains',
-        () => listChains()
-    )
+    const { data: chains = [], isLoading, refetch } = useQuery<ChainListItem[]>({
+        queryKey: ['chains'],
+        queryFn: () => listChains(),
+    })
 
     // Create chain mutation
-    const createMutation = useMutation(
-        () => createChain({
+    const createMutation = useMutation({
+        mutationFn: () => createChain({
             name: newChainName,
             description: newChainDescription,
             nodes: [],
             edges: [],
             status: ChainStatus.DRAFT,
         }),
-        {
-            onSuccess: (newChain) => {
-                queryClient.invalidateQueries('chains')
-                setCreateDialogOpen(false)
-                setNewChainName('')
-                setNewChainDescription('')
-                // Navigate to the new chain
-                navigate(`/chains/${newChain.id}`)
-            },
-        }
-    )
+        onSuccess: (newChain) => {
+            queryClient.invalidateQueries({ queryKey: ['chains'] })
+            setCreateDialogOpen(false)
+            setNewChainName('')
+            setNewChainDescription('')
+            // Navigate to the new chain
+            navigate(`/chains/${newChain.id}`)
+        },
+    })
 
     // Delete chain mutation
-    const deleteMutation = useMutation(
-        (chainId: string) => deleteChain(chainId),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries('chains')
-            },
-        }
-    )
+    const deleteMutation = useMutation({
+        mutationFn: (chainId: string) => deleteChain(chainId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['chains'] })
+        },
+    })
 
     const filteredChains = chains.filter((chain) =>
         chain.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -305,9 +301,9 @@ const ChainWorkspace: React.FC = () => {
                     <Button
                         onClick={handleCreateChain}
                         variant="contained"
-                        disabled={!newChainName.trim() || createMutation.isLoading}
+                        disabled={!newChainName.trim() || createMutation.isPending}
                     >
-                        {createMutation.isLoading ? 'Creating...' : 'Create'}
+                        {createMutation.isPending ? 'Creating...' : 'Create'}
                     </Button>
                 </DialogActions>
             </Dialog>

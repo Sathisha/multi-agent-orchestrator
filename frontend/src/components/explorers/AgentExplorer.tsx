@@ -24,7 +24,7 @@ import {
   Bolt,
   Description
 } from '@mui/icons-material'
-import { useQuery } from 'react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getAgents, Agent } from '../../api/agents'
 import { useNavigate, useParams } from 'react-router-dom'
 import PermissionGuard from '../PermissionGuard'
@@ -35,7 +35,7 @@ const AgentExplorer: React.FC = () => {
   const { agentId: currentAgentId } = useParams<{ agentId: string }>()
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['agents']))
 
-  const { data: agents, isLoading } = useQuery('agents', getAgents)
+  const { data: agents, isLoading } = useQuery({ queryKey: ['agents'], queryFn: getAgents })
 
   const toggleFolder = (folderId: string) => {
     const newExpanded = new Set(expandedFolders)

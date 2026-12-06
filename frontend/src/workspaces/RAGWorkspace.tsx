@@ -18,7 +18,7 @@ import {
     Public as PublicIcon,
     VpnKey as KeyIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getRAGSources, addWebsiteSource, uploadPDFSource, deleteRAGSource, queryRAG,
     RAGSource, updateSourceVisibility, getSourceRoles, assignRoleToSource, removeRoleFromSource, SourceRoleResponse
@@ -71,81 +71,77 @@ const RAGWorkspace: React.FC = () => {
     const [testQuery, setTestQuery] = useState('')
     const [queryResults, setQueryResults] = useState<any[]>([])
 
-    const { data: sources, isLoading } = useQuery('rag-sources', getRAGSources)
-    const { data: availableRoles } = useQuery<Role[]>('roles', getRoles)
+    const { data: sources, isLoading } = useQuery({ queryKey: ['rag-sources'], queryFn: getRAGSources })
+    const { data: availableRoles } = useQuery<Role[]>({ queryKey: ['roles'], queryFn: getRoles })
 
     // Fetch roles for selected source
-    const { data: sourceRoles, isLoading: sourceRolesLoading } = useQuery(
-        ['source-roles', selectedSourceForAccess?.id],
-        () => getSourceRoles(selectedSourceForAccess!.id),
-        {
-            enabled: !!selectedSourceForAccess
-        }
-    )
+    const { data: sourceRoles, isLoading: sourceRolesLoading } = useQuery({
+        queryKey: ['source-roles', selectedSourceForAccess?.id],
+        queryFn: () => getSourceRoles(selectedSourceForAccess!.id),
+        enabled: !!selectedSourceForAccess,
+    })
 
-    const addWebsiteMutation = useMutation(addWebsiteSource, {
+    const addWebsiteMutation = useMutation({
+        mutationFn: addWebsiteSource,
         onSuccess: () => {
-            queryClient.invalidateQueries('rag-sources')
+            queryClient.invalidateQueries({ queryKey: ['rag-sources'] })
             setAddDialogOpen(false)
             setWebsiteUrl('')
             setWebsiteName('')
             setIsPublic(false)
-        }
+        },
     })
 
-    const uploadPdfMutation = useMutation(({ file, name }: { file: File, name?: string }) => uploadPDFSource(file, name), {
+    const uploadPdfMutation = useMutation({
+        mutationFn: ({ file, name }: { file: File, name?: string }) => uploadPDFSource(file, name),
         onSuccess: () => {
-            queryClient.invalidateQueries('rag-sources')
+            queryClient.invalidateQueries({ queryKey: ['rag-sources'] })
             setAddDialogOpen(false)
             setPdfFile(null)
             setIsPublic(false) // Note: PDF upload API doesn't support is_public yet in frontend call, added to TODO
-        }
+        },
     })
 
-    const deleteMutation = useMutation(deleteRAGSource, {
+    const deleteMutation = useMutation({
+        mutationFn: deleteRAGSource,
         onSuccess: () => {
-            queryClient.invalidateQueries('rag-sources')
-        }
+            queryClient.invalidateQueries({ queryKey: ['rag-sources'] })
+        },
     })
 
-    const queryMutation = useMutation(queryRAG, {
+    const queryMutation = useMutation({
+        mutationFn: (query: string) => queryRAG(query),
         onSuccess: (data) => {
             setQueryResults(data)
-        }
+        },
     })
 
-    const visibilityMutation = useMutation(
-        ({ id, isPublic }: { id: string, isPublic: boolean }) => updateSourceVisibility(id, isPublic),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries('rag-sources')
-                // Update local state if dialog open
-                if (selectedSourceForAccess) {
-                    setSelectedSourceForAccess(prev => prev ? { ...prev, is_public: !prev.is_public } : null)
-                }
+    const visibilityMutation = useMutation({
+        mutationFn: ({ id, isPublic }: { id: string, isPublic: boolean }) => updateSourceVisibility(id, isPublic),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['rag-sources'] })
+            // Update local state if dialog open
+            if (selectedSourceForAccess) {
+                setSelectedSourceForAccess(prev => prev ? { ...prev, is_public: !prev.is_public } : null)
             }
-        }
-    )
+        },
+    })
 
-    const assignRoleMutation = useMutation(
-        ({ roleId, accessType }: { roleId: string, accessType: string }) =>
+    const assignRoleMutation = useMutation({
+        mutationFn: ({ roleId, accessType }: { roleId: string, accessType: string }) =>
             assignRoleToSource(selectedSourceForAccess!.id, roleId, accessType),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['source-roles', selectedSourceForAccess?.id])
-                setSelectedRole('')
-            }
-        }
-    )
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['source-roles', selectedSourceForAccess?.id] })
+            setSelectedRole('')
+        },
+    })
 
-    const removeRoleMutation = useMutation(
-        (roleId: string) => removeRoleFromSource(selectedSourceForAccess!.id, roleId),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['source-roles', selectedSourceForAccess?.id])
-            }
-        }
-    )
+    const removeRoleMutation = useMutation({
+        mutationFn: (roleId: string) => removeRoleFromSource(selectedSourceForAccess!.id, roleId),
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['source-roles', selectedSourceForAccess?.id] })
+        },
+    })
 
     const handleAddWebsite = () => {
         if (websiteUrl && websiteName) {
@@ -291,13 +287,13 @@ const RAGWorkspace: React.FC = () => {
                                 onKeyPress={(e) => e.key === 'Enter' && handleTestQuery()}
                             />
                             <PermissionGuard permission={ACCESS.agents.execute}>
-                                <IconButton onClick={handleTestQuery} disabled={queryMutation.isLoading} sx={{ color: '#007acc' }}>
+                                <IconButton onClick={handleTestQuery} disabled={queryMutation.isPending} sx={{ color: '#007acc' }}>
                                     <SearchIcon />
                                 </IconButton>
                             </PermissionGuard>
                         </Box>
 
-                        {queryMutation.isLoading && <CircularProgress size={20} />}
+                        {queryMutation.isPending && <CircularProgress size={20} />}
 
                         <List sx={{ overflow: 'auto', maxHeight: 500 }}>
                             {queryResults.map((result, idx) => (
@@ -366,9 +362,9 @@ const RAGWorkspace: React.FC = () => {
                             <Button
                                 variant="contained"
                                 onClick={handleAddWebsite}
-                                disabled={addWebsiteMutation.isLoading || !websiteUrl || !websiteName}
+                                disabled={addWebsiteMutation.isPending || !websiteUrl || !websiteName}
                             >
-                                {addWebsiteMutation.isLoading ? 'Processing...' : 'Add Website'}
+                                {addWebsiteMutation.isPending ? 'Processing...' : 'Add Website'}
                             </Button>
                         </Box>
                     </CustomTabPanel>
@@ -393,9 +389,9 @@ const RAGWorkspace: React.FC = () => {
                             <Button
                                 variant="contained"
                                 onClick={handleUploadPdf}
-                                disabled={uploadPdfMutation.isLoading || !pdfFile}
+                                disabled={uploadPdfMutation.isPending || !pdfFile}
                             >
-                                {uploadPdfMutation.isLoading ? 'Uploading...' : 'Upload & Process'}
+                                {uploadPdfMutation.isPending ? 'Uploading...' : 'Upload & Process'}
                             </Button>
                         </Box>
                     </CustomTabPanel>
@@ -452,7 +448,7 @@ const RAGWorkspace: React.FC = () => {
                         <Button
                             variant="contained"
                             onClick={handleAssignRole}
-                            disabled={!selectedRole || assignRoleMutation.isLoading}
+                            disabled={!selectedRole || assignRoleMutation.isPending}
                         >
                             Add
                         </Button>

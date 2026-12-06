@@ -14,7 +14,7 @@ import {
     ExpandMore as ExpandMoreIcon,
     Lock as LockIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getRoles, createRole, updateRole, deleteRole, getPermissions,
     Role, Permission, CreateRoleRequest, UpdateRoleRequest
@@ -35,33 +35,33 @@ const RoleManagementTab: React.FC = () => {
     const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
 
     // Queries
-    const { data: roles, isLoading: rolesLoading } = useQuery('roles', getRoles)
-    const { data: permissions, isLoading: permissionsLoading } = useQuery('permissions', getPermissions)
+    const { data: roles, isLoading: rolesLoading } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: permissions, isLoading: permissionsLoading } = useQuery({ queryKey: ['permissions'], queryFn: getPermissions })
 
     // Mutations
-    const createMutation = useMutation(createRole, {
+    const createMutation = useMutation({
+        mutationFn: createRole,
         onSuccess: () => {
-            queryClient.invalidateQueries('roles')
+            queryClient.invalidateQueries({ queryKey: ['roles'] })
             setCreateDialogOpen(false)
             resetForm()
         },
     })
 
-    const updateMutation = useMutation(
-        ({ roleId, data }: { roleId: string; data: UpdateRoleRequest }) => updateRole(roleId, data),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries('roles')
-                setEditDialogOpen(false)
-                setSelectedRole(null)
-            }
-        }
-    )
-
-    const deleteMutation = useMutation(deleteRole, {
+    const updateMutation = useMutation({
+        mutationFn: ({ roleId, data }: { roleId: string; data: UpdateRoleRequest }) => updateRole(roleId, data),
         onSuccess: () => {
-            queryClient.invalidateQueries('roles')
-        }
+            queryClient.invalidateQueries({ queryKey: ['roles'] })
+            setEditDialogOpen(false)
+            setSelectedRole(null)
+        },
+    })
+
+    const deleteMutation = useMutation({
+        mutationFn: deleteRole,
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['roles'] })
+        },
     })
 
     const resetForm = () => {
@@ -411,7 +411,7 @@ const RoleManagementTab: React.FC = () => {
                     <Button onClick={() => setCreateDialogOpen(false)} sx={{ color: '#969696' }}>Cancel</Button>
                     <Button
                         onClick={handleCreate}
-                        disabled={!roleName || !roleDescription || createMutation.isLoading}
+                        disabled={!roleName || !roleDescription || createMutation.isPending}
                         variant="contained"
                         sx={{ backgroundColor: '#007acc' }}
                     >
@@ -513,7 +513,7 @@ const RoleManagementTab: React.FC = () => {
                     <Button onClick={() => setEditDialogOpen(false)} sx={{ color: '#969696' }}>Cancel</Button>
                     <Button
                         onClick={handleEdit}
-                        disabled={updateMutation.isLoading}
+                        disabled={updateMutation.isPending}
                         variant="contained"
                         sx={{ backgroundColor: '#007acc' }}
                     >

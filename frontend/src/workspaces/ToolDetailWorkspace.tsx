@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
     Box,
@@ -24,7 +24,7 @@ import {
     Save as SaveIcon,
     Cancel as CancelIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTool, executeTool, updateTool, Tool, CreateToolRequest } from '../api/tools'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
@@ -59,27 +59,25 @@ const ToolDetailWorkspace: React.FC = () => {
     const [testError, setTestError] = useState<string | null>(null)
     const [isExecuting, setIsExecuting] = useState(false)
 
-    const { data: tool, isLoading } = useQuery(
-        ['tool', toolId],
-        () => getTool(toolId!),
-        {
-            enabled: !!toolId,
-            onSuccess: (data) => {
-                setEditedTool(data)
-            }
-        }
-    )
+    const { data: tool, isLoading } = useQuery({
+        queryKey: ['tool', toolId],
+        queryFn: () => getTool(toolId!),
+        enabled: !!toolId,
+    })
 
-    const updateMutation = useMutation(
-        (data: { id: string; tool_request: Partial<CreateToolRequest> }) =>
+    // Sync local state when the query data changes (v5 removed query onSuccess)
+    useEffect(() => {
+        if (tool) setEditedTool(tool)
+    }, [tool])
+
+    const updateMutation = useMutation({
+        mutationFn: (data: { id: string; tool_request: Partial<CreateToolRequest> }) =>
             updateTool(data.id, data.tool_request),
-        {
-            onSuccess: () => {
-                queryClient.invalidateQueries(['tool', toolId])
-                setIsEditing(false)
-            }
-        }
-    )
+        onSuccess: () => {
+            queryClient.invalidateQueries({ queryKey: ['tool', toolId] })
+            setIsEditing(false)
+        },
+    })
 
     const handleExecuteTest = async () => {
         if (!tool) return
@@ -209,7 +207,7 @@ const ToolDetailWorkspace: React.FC = () => {
                                     variant="contained"
                                     startIcon={<SaveIcon />}
                                     onClick={handleSave}
-                                    disabled={updateMutation.isLoading}
+                                    disabled={updateMutation.isPending}
                                     sx={{
                                         backgroundColor: '#007acc',
                                         '&:hover': {

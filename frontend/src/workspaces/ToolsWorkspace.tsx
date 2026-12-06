@@ -8,7 +8,7 @@ import {
   Edit as EditIcon,
   PlayArrow as PlayArrowIcon
 } from '@mui/icons-material'
-import { useQuery, useMutation, useQueryClient } from 'react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { getTools, createTool, deleteTool, updateTool, getToolTemplates, executeTool, Tool, CreateToolRequest } from '../api/tools'
 import { useNavigate } from 'react-router-dom'
 import PermissionGuard from '../components/PermissionGuard'
@@ -30,12 +30,13 @@ const ToolsWorkspace: React.FC = () => {
   const [newToolEntryPoint, setNewToolEntryPoint] = useState('execute')
   const [newToolTimeout, setNewToolTimeout] = useState(60)
 
-  const { data: tools, isLoading } = useQuery('tools', getTools)
-  const { data: templates } = useQuery('tool-templates', getToolTemplates)
+  const { data: tools, isLoading } = useQuery({ queryKey: ['tools'], queryFn: getTools })
+  const { data: templates } = useQuery({ queryKey: ['tool-templates'], queryFn: getToolTemplates })
 
-  const createMutation = useMutation(createTool, {
+  const createMutation = useMutation({
+    mutationFn: createTool,
     onSuccess: () => {
-      queryClient.invalidateQueries('tools')
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
       setCreateDialogOpen(false)
       setNewToolName('')
       setNewToolDesc('')
@@ -47,21 +48,20 @@ const ToolsWorkspace: React.FC = () => {
     },
   })
 
-  const deleteMutation = useMutation(deleteTool, {
+  const deleteMutation = useMutation({
+    mutationFn: deleteTool,
     onSuccess: () => {
-      queryClient.invalidateQueries('tools')
-    }
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
+    },
   })
 
-  const updateMutation = useMutation(
-    (data: { id: string; tool_request: Partial<CreateToolRequest> }) => updateTool(data.id, data.tool_request),
-    {
-      onSuccess: () => {
-        queryClient.invalidateQueries('tools')
-        setEditDialogOpen(false)
-      }
-    }
-  )
+  const updateMutation = useMutation({
+    mutationFn: (data: { id: string; tool_request: Partial<CreateToolRequest> }) => updateTool(data.id, data.tool_request),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['tools'] })
+      setEditDialogOpen(false)
+    },
+  })
 
   const handleCreate = () => {
     // Use first template as default or empty values
@@ -372,7 +372,7 @@ const ToolsWorkspace: React.FC = () => {
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setCreateDialogOpen(false)}>Cancel</Button>
-          <Button onClick={handleCreate} disabled={!newToolName || createMutation.isLoading}>Create</Button>
+          <Button onClick={handleCreate} disabled={!newToolName || createMutation.isPending}>Create</Button>
         </DialogActions>
       </Dialog>
 
@@ -479,7 +479,7 @@ const ToolsWorkspace: React.FC = () => {
                   })
                 }
               }}
-              disabled={updateMutation.isLoading}
+              disabled={updateMutation.isPending}
             >
               Save
             </Button>
