@@ -6,6 +6,7 @@ from typing import Dict, List, Optional, Any, AsyncGenerator
 import httpx
 import json
 
+from .tools import apply_ollama_tool_params, from_ollama_message, to_ollama_messages
 from .base import (
     BaseLLMProvider, 
     LLMProviderConfig, 
@@ -119,16 +120,8 @@ class OllamaProvider(BaseLLMProvider):
                         error_code="MODEL_PULL_FAILED"
                     )
             
-            # Convert messages to Ollama format
-            ollama_messages = []
-            for msg in request.messages:
-                message_dict = {
-                    "role": msg.role,
-                    "content": msg.content
-                }
-                if msg.images:
-                    message_dict["images"] = msg.images
-                ollama_messages.append(message_dict)
+            # Convert messages to Ollama format (tool calls and results included)
+            ollama_messages = to_ollama_messages(request.messages)
             
             # Prepare request payload
             payload = {
@@ -147,6 +140,8 @@ class OllamaProvider(BaseLLMProvider):
             
             if self.config.keep_alive:
                 payload["keep_alive"] = self.config.keep_alive
+
+            apply_ollama_tool_params(payload, request)
             
             # Make request with retries
             max_retries = 3
@@ -158,6 +153,15 @@ class OllamaProvider(BaseLLMProvider):
                     response.raise_for_status()
                     break
                 except httpx.HTTPStatusError as e:
+                    if (
+                        e.response.status_code == 400
+                        and "tools" in payload
+                        and "does not support tools" in e.response.text
+                    ):
+                        # Not every local model can call tools: answer without them.
+                        self.logger.warning(f"Model '{request.model}' does not support tools; retrying without them")
+                        payload.pop("tools")
+                        continue
                     if e.response.status_code == 500 and attempt < max_retries - 1:
                         self.logger.warning(f"Ollama generation failed with 500 (attempt {attempt + 1}/{max_retries}). Retrying in {retry_delay}s...")
                         await asyncio.sleep(retry_delay)
@@ -176,7 +180,8 @@ class OllamaProvider(BaseLLMProvider):
             # Extract response content
             content = ""
             if "message" in response_data and "content" in response_data["message"]:
-                content = response_data["message"]["content"]
+                content = response_data["message"]["content"] or ""
+            tool_calls = from_ollama_message(response_data.get("message"))
             
             # Calculate usage (Ollama doesn't provide token counts, so we estimate)
             prompt_tokens = self._estimate_tokens(" ".join([msg.content for msg in request.messages]))
@@ -191,6 +196,7 @@ class OllamaProvider(BaseLLMProvider):
             
             return LLMResponse(
                 content=content,
+                tool_calls=tool_calls,
                 model=request.model,
                 usage=usage,
                 finish_reason=response_data.get("done_reason", "stop"),
