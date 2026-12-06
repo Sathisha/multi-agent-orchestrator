@@ -53,6 +53,15 @@ def encrypt_secret(value: Optional[str]) -> Optional[str]:
     return PREFIX + _fernet().encrypt(value.encode()).decode()
 
 
+def encrypt_always(value: str) -> str:
+    """Encrypt ``value`` even if it already looks encrypted.
+
+    Use this for values a user typed, so a pasted ``enc:v1:...`` string is
+    stored as text and never decrypted as someone else's token.
+    """
+    return PREFIX + _fernet().encrypt(value.encode()).decode()
+
+
 def decrypt_secret(value: Optional[str]) -> Optional[str]:
     if not is_encrypted(value):
         return value
