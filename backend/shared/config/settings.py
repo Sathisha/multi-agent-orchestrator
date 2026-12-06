@@ -3,7 +3,7 @@
 import os
 from typing import Optional
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,12 +37,15 @@ class RedisSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="REDIS_")
 
 
+DEFAULT_SECRET_KEY_PLACEHOLDER = "your-secret-key-change-in-production"
+
+
 class SecuritySettings(BaseSettings):
     """Security and authentication settings."""
     
     secret_key: str = Field(
-        default="your-secret-key-change-in-production",
-        description="Secret key for JWT signing"
+        default=DEFAULT_SECRET_KEY_PLACEHOLDER,
+        description="Secret key for JWT signing (required outside development)"
     )
     algorithm: str = Field(default="HS256", description="JWT algorithm")
     access_token_expire_minutes: int = Field(
@@ -73,6 +76,16 @@ class SecuritySettings(BaseSettings):
         default=None, description="Keycloak client secret"
     )
     
+    @field_validator("secret_key", mode="before")
+    @classmethod
+    def _empty_secret_means_unset(cls, value):
+        # `SECURITY_SECRET_KEY=` in a copied .env.example means "not set". In
+        # development the placeholder is used with a warning; elsewhere
+        # shared.core.startup_checks refuses to start.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_SECRET_KEY_PLACEHOLDER
+        return value
+
     model_config = SettingsConfigDict(env_prefix="SECURITY_")
 
 

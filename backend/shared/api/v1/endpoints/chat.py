@@ -1,3 +1,5 @@
+import ast
+import json
 import logging
 import uuid
 from datetime import datetime
@@ -206,7 +208,6 @@ async def send_message(
                         if isinstance(val, str) and val.strip().startswith("{") and ("result" in val or "message" in val or "thought" in val):
                             try:
                                 # Try to clean potential python dict string (single quotes) or json (double quotes)
-                                import ast
                                 # Use literal_eval for python-style dicts (common in logs/repr)
                                 parsed = ast.literal_eval(val) if "'" in val else json.loads(val)
                                 

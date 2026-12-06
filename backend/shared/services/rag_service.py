@@ -4,6 +4,7 @@ import uuid
 from datetime import datetime
 from typing import List, Optional, Dict, Any
 import aiohttp
+import yarl
 from bs4 import BeautifulSoup
 import io
 from pypdf import PdfReader
@@ -16,6 +17,11 @@ from shared.models.rag import RAGSource, AgentRAGSource, RAGSourceType, RAGStatu
 from shared.models.agent import Agent
 from shared.services.base import BaseService
 from shared.services.memory_manager import MemoryManager, MemoryConfig
+from shared.core.outbound import safe_client_session, validate_outbound_url
+
+WEBSITE_FETCH_TIMEOUT_SECONDS = 30
+WEBSITE_MAX_REDIRECTS = 5
+WEBSITE_MAX_BYTES = 10 * 1024 * 1024
 
 # We can reuse MemoryManager's embedding and vector logic, 
 # or instantiate a minimal version of it just for embeddings/chroma.
@@ -133,19 +139,40 @@ class RAGService(BaseService):
             self.logger.exception("Error processing RAG source")
             raise e
 
+    async def _fetch_website_html(self, url: str) -> str:
+        """Fetch a user-supplied URL without reaching private addresses.
+
+        Every hop of a redirect is checked, and the resolver re-checks the
+        address at connect time, so DNS rebinding can't reach internal services.
+        """
+        timeout = aiohttp.ClientTimeout(total=WEBSITE_FETCH_TIMEOUT_SECONDS)
+        async with safe_client_session(timeout=timeout) as session:
+            for _ in range(WEBSITE_MAX_REDIRECTS + 1):
+                await validate_outbound_url(url)
+                async with session.get(url, allow_redirects=False) as response:
+                    if response.status in (301, 302, 303, 307, 308) and "Location" in response.headers:
+                        url = str(response.url.join(yarl.URL(response.headers["Location"])))
+                        continue
+                    response.raise_for_status()
+                    body = bytearray()
+                    async for chunk in response.content.iter_chunked(64 * 1024):
+                        body.extend(chunk)
+                        if len(body) > WEBSITE_MAX_BYTES:
+                            raise ValueError(f"Website is larger than {WEBSITE_MAX_BYTES} bytes")
+                    return body.decode(response.get_encoding() or "utf-8", errors="replace")
+            raise ValueError("Too many redirects")
+
     async def _scrape_website(self, url: str) -> str:
-        async with aiohttp.ClientSession() as session:
-            async with session.get(url) as response:
-                html = await response.text()
-                soup = BeautifulSoup(html, 'html.parser')
-                # Remove script and style elements
-                for script in soup(["script", "style"]):
-                    script.extract()
-                text = soup.get_text()
-                lines = (line.strip() for line in text.splitlines())
-                chunks = (phrase.strip() for line in lines for phrase in line.split("  "))
-                text = '\n'.join(chunk for chunk in chunks if chunk)
-                return text
+        html = await self._fetch_website_html(url)
+        soup = BeautifulSoup(html, 'html.parser')
+        # Remove script and style elements
+        for script in soup(["script", "style"]):
+            script.extract()
+        text = soup.get_text()
+        lines = (line.strip() for line in text.splitlines())
+        chunks = (phrase.strip() for line in lines for phrase in line.split("  "))
+        text = '\n'.join(chunk for chunk in chunks if chunk)
+        return text
 
     async def _parse_pdf_bytes(self, content: bytes) -> str:
         text = ""

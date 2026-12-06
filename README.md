@@ -1,250 +1,207 @@
-# AI Agent Framework
+# Multi-Agent Orchestrator
 
-A comprehensive platform that enables developers to create, orchestrate, and deploy AI agents with minimal complexity while maintaining enterprise-grade capabilities.
+A self-hosted platform for building AI agents, connecting them to tools and knowledge, and chaining them into multi-agent workflows. Runs on Docker Compose, with local models through Ollama or cloud models from OpenAI, Anthropic, Azure OpenAI and Google Gemini.
+
+> **Upgrading an existing install?** Read [docs/UPGRADING.md](docs/UPGRADING.md) first: there are steps to take before you pull.
 
 ## 🚀 Key Features
 
-- **VS Code-Style Interface**: Familiar developer experience with workspaces for agents, workflows, tools, MCP servers, and knowledge bases.
-- **Advanced Workflow Orchestration**: Create complex, multi-agent workflows with branching, parallel execution, and conditional logic.
-- **API-First Design**: Execute workflows programmatically via securely authenticated REST APIs.
-- **Enterprise Security**: Built-in RBAC (Casbin), guardrails, audit trails, and compliance features.
-- **RAG (Retrieval-Augmented Generation)**: Knowledge base with PDF upload, web scraping, and vector search for context-aware agents.
-- **MCP Integration**: Model Context Protocol support for dynamic tool, resource, and prompt discovery from external servers.
-- **LLM Management**: Centralized management for OpenAI, Anthropic, Azure OpenAI, Gemini, and local Ollama models.
-- **Ollama Integration**: Auto-discovery and easy import of local Ollama models.
-- **Model Testing**: Built-in playground to test and validate different LLM models and configurations.
-- **Agent Capabilities**: Configurable agents with specific LLM selection, tool integration, and knowledge base access.
-- **Extensible Architecture**: Plugin system for custom tools and MCP server integrations.
-- **Self-Hosting**: Complete data sovereignty with Docker-first deployment.
+- **Agents**: pick a model, write a system prompt, add tools and knowledge, and test it in a chat.
+- **Workflows (chains)**: a visual editor for multi-agent graphs with sequential, parallel and conditional steps, run from the UI or the REST API.
+- **Multiple LLM providers**: OpenAI, Anthropic, Azure OpenAI, Google Gemini and Ollama. Local Ollama models are discovered and imported in one click, and a playground tests any model.
+- **Tools**: built-in tools (web search, Wikipedia and more), custom Python tools run in a locked-down sandbox, and native tool calling for OpenAI, Azure OpenAI and Anthropic (opt-in).
+- **Knowledge base (RAG)**: PDFs and web pages, chunked and embedded into ChromaDB, shared per agent.
+- **Memory**: agents recall relevant earlier exchanges.
+- **Guardrails on every run**: a rule pre-filter plus a classifier (Llama Guard by default, or OpenAI moderation) on input, retrieved context and output. They fail closed and every decision is audited.
+- **Access control**: login on every API route, four roles with fine-grained permissions, per-user API keys and encrypted provider keys.
+- **MCP servers**: register Model Context Protocol servers and discover their tools, resources and prompts. Agents can't call MCP tools yet (see [Status](#-status)).
 
 ## 📸 Architecture & Flow Diagrams
 
-![Architecture Overview](docs/diagrams/architecture-overview.png)
-_Overall system architecture with all major components_
+```mermaid
+flowchart LR
+    User((User)) --> UI[Web UI<br/>React, nginx]
+    Client((API client)) -->|X-API-Key, workflow execute| API
+    UI -->|Bearer token| API[Backend API<br/>FastAPI<br/>login + role checks]
+    API --> Chains[Chain orchestrator]
+    Chains -->|each agent node| Exec
+    API --> Exec[Agent executor]
+    Exec --> Guard[Guardrails<br/>input, context, output]
+    Guard --> Ollama
+    Exec --> RAG[RAG + memory]
+    RAG --> Chroma[(ChromaDB)]
+    Exec --> LLM[LLM providers]
+    LLM --> Ollama[Ollama<br/>local models]
+    LLM --> Cloud[OpenAI, Azure,<br/>Anthropic, Gemini]
+    Exec --> Tools[Tool registry]
+    Tools -->|token, internal network| Runner[tool-runner]
+    Runner --> Sandbox[Sandbox container<br/>per call]
+    Sandbox -->|allowed hosts only| Proxy[Egress proxy] --> Internet((Internet))
+    API --> PG[(PostgreSQL)]
+    API --> Redis[(Redis)]
+```
 
-![Workflow Orchestration Flow](docs/diagrams/flow-workflow-orchestration.png)
-_Visual Workflow Orchestrator for complex agent chains_
+Every agent run, alone or as a chain step, goes through the same path:
 
-![Agent Execution Flow](docs/diagrams/flow-agent-execution.png)
-_Agent execution sequence and lifecycle_
+```mermaid
+sequenceDiagram
+    participant C as Client
+    participant A as API (auth + permissions)
+    participant E as Agent executor
+    participant G as Guardrails
+    participant M as Model
+    participant T as Tools (sandbox)
+    C->>A: execute (token)
+    A->>E: run
+    E->>G: input check
+    G-->>E: allow / block (fail closed)
+    E->>G: screen RAG, memory
+    E->>M: prompt (+ tool definitions)
+    M-->>E: tool calls
+    E->>T: run tool
+    T-->>E: result
+    E->>G: screen tool result
+    E->>M: continue
+    M-->>E: answer
+    E->>G: output check
+    E-->>C: answer, or status "blocked"
+```
+
+PlantUML versions with more detail are in [docs/diagrams/](docs/diagrams/README.md).
 
 ### Interactive Multi-Agent Workflows
 
-The platform supports sophisticated multi-agent workflows with conditional routing and conversational interactions. Here's an example of the **Interactive Smartphone Buying Guide**:
+The platform supports multi-agent workflows with conditional routing and conversational interactions. Here's an example of the **Interactive Smartphone Buying Guide**:
 
 ![Interactive Workflow](docs/diagrams/interactive-workflow.png)
 _Question-driven workflow with conditional routing to specialized agents_
 
-**Key Features:**
-- **Question-Driven**: Qualifier agent asks clarifying questions before providing recommendations
-- **Conditional Routing**: Router agent analyzes user preferences and routes to the appropriate specialist
-- **Specialized Agents**: Each specialist (Budget, Camera, Gaming, Business) provides targeted expertise
-- **Personalized Output**: Summarizer compiles specialist recommendations into tailored advice
-- **Conversational Flow**: Multi-turn interactions with context preservation across messages
-
-
-## 🛡️ Enterprise-Grade Capabilities
-
-Designed for mission-critical applications, the platform includes a robust suite of enterprise features:
-
-### 🔐 Advanced Security & RBAC
-- **Fine-Grained Access Control**: Implements Casbin for attribute-based and role-based access control (RBAC).
-  - **System Admin**: Full access to all system configurations and user management.
-  - **Developer**: Create and manage agents, workflows, and tools.
-  - **User/Viewer**: Execute agents and view results without modification rights.
-- **Identity Management**: Integrated Keycloak for centralized authentication, SSO, and user management.
-- **Secure Communication**: End-to-end encryption for all data in transit.
-
-### 🛡️ AI Guardrails & Safety
-- **Input/Output Validation**: Real-time validation of LLM inputs and outputs to prevent injection attacks and ensure content safety.
-- **Policy Enforcement**: Define and enforce organization-wide policies for AI agent behaviors.
-- **Hallucination Detection**: Mechanisms to cross-reference and validate LLM-generated content (planned).
-
-### ⚖️ Scalability & Reliability
-- **Load Balancing**: Kong Gateway acts as an API gateway to manage traffic, enforce rate limits, and provide load balancing across services.
-- **High Availability**: Stateless microservices architecture designed to run on Kubernetes or Docker Swarm.
-- **Resource Management**: Optimized container orchestration to handle varying loads efficiently.
-
-### 📊 Audit & Compliance
-- **Comprehensive Audit Logs**: Detailed tracking of who did what and when for security auditing.
-- **Execution History**: Complete storage of agent execution runs, prompts, and completion data for review.
-- **Data Sovereignty**: Flexible deployment options allow you to keep all data within your own infrastructure.
+- **Question-Driven**: a qualifier agent asks clarifying questions before recommending anything
+- **Conditional Routing**: a router agent sends the conversation to the right specialist
+- **Specialized Agents**: each specialist (Budget, Camera, Gaming, Business) gives targeted advice
+- **Personalized Output**: a summarizer compiles the recommendations
+- **Conversational Flow**: context is kept across messages
 
 ## 🏗️ Architecture
 
-- **Backend**: Python microservices with FastAPI, PostgreSQL, Redis
-- **Frontend**: React 18+ with TypeScript and VS Code-style interface
-- **Orchestration**: Custom graph-based workflow engine with parallel execution support
-- **LLM Providers**: OpenAI, Anthropic, Azure OpenAI, Google Gemini,  and Ollama
-- **Security**: Keycloak authentication, Casbin RBAC, comprehensive guardrails
-- **Monitoring**: Prometheus metrics with Apache Superset dashboards
+| Part | Technology |
+|---|---|
+| Backend | Python 3.13, FastAPI, SQLAlchemy (async), Alembic, PostgreSQL 15, Redis 7 |
+| Frontend | React 18, TypeScript, Material-UI, React Flow, Monaco Editor, TanStack Query v5, Vite, served by nginx |
+| Workflows | Built-in graph engine (`chain_orchestrator.py`) with parallel and conditional steps |
+| Vector store | ChromaDB (embedded), embeddings from Ollama, OpenAI or SentenceTransformers |
+| Local models | Ollama (`llama3.2`, `nomic-embed-text` and `llama-guard3:1b` pulled on first start) |
+| Tool sandbox | `tool-runner` service: one throwaway container per tool call, egress proxy with per-tool host allow-lists, optional gVisor |
+| Auth | Backend-issued JWTs, role-based permissions in PostgreSQL, Fernet-encrypted secrets |
+| Monitoring | Prometheus metrics at `/metrics`, structured JSON logs, audit log table |
 
-## 📋 Project Status
+Docker Compose also starts Keycloak, Kong, Superset and Fluentd. The application does not use Keycloak, Kong or Superset, and they will move to an optional profile. See [DOCKER_IMAGES.md](DOCKER_IMAGES.md).
 
-This project is in **Active Development**. Core architecture is in place, featuring:
-- **Docker-First Development**: Consistent environments for all developers.
-- **RBAC Implementation**: Role-based access control with System Admin, Developer, and User/Viewer roles.
-- **Internal Workflow Engine**: Custom graph-based orchestration engine with parallel execution and conditional routing.
-- **Multi-Provider LLM Support**: Integrated support for OpenAI, Anthropic, Azure OpenAI, Google Gemini, and Ollama.
-- **Model Management**: Auto-discovery and testing for local and cloud LLM models.
-- **RAG System**: Knowledge base with PDF and web content ingestion, vector storage with ChromaDB.
-- **MCP Integration**: Dynamic discovery and execution of tools, resources, and prompts from MCP servers.
-- **Single-Tenant Architecture**: Multi-tenancy removed for simplified deployment and maintenance.
-- **Interactive Workflows**: Conversational multi-agent workflows with context preservation.
+## 📋 Status
 
-## 🛠️ Technology Stack
+Active development, single-tenant. What works and what doesn't yet:
 
-- **Backend**: Python 3.11+, FastAPI, SQLAlchemy, PostgreSQL, Redis, ChromaDB
-- **Frontend**: React 18+, TypeScript, Material-UI, Monaco Editor, React Flow
-- **Infrastructure**: Docker, Docker Compose, Kong Gateway
-- **Security**: Keycloak, Casbin, Custom Guardrails Engine
-- **Monitoring**: Prometheus, Apache Superset, Structured Logging
-- **AI/ML**: LangChain, SentenceTransformers, OpenAI/Anthropic/Gemini SDKs, Ollama
+| Area | Status |
+|---|---|
+| Agents, chat, templates, chains | Works |
+| LLM providers (5) and Ollama discovery | Works |
+| RAG knowledge base | Works |
+| Guardrails | Enforced on every agent run and chain node; fail closed |
+| Access control | Enforced on every route; frontend hides what a role can't use |
+| Custom tools | Sandboxed. User-written tools are off until you set `CUSTOM_TOOLS_ENABLED=true`. Per-tool secrets and the network settings in the tool editor are not on `master` yet. |
+| Native tool calling | OpenAI, Azure OpenAI and Anthropic, behind `AGENT_RUNTIME_NATIVE_TOOLS=true`. Gemini and Ollama use the prompt-based tool picker. |
+| MCP | Servers can be registered and introspected; agents can't call MCP tools yet. A move to the current MCP spec is planned. |
+| Memory | Recall and store work; no UI to manage memories |
+| Human approval steps | Not built yet |
 
-## ⚙️ Configuration
-
-### Memory & Embeddings
-The memory system can be configured using environment variables:
-- `MEMORY_EMBEDDING_PROVIDER`: "openai" (default) or "local" (SentenceTransformers).
-- `MEMORY_EMBEDDING_MODEL`: e.g., "text-embedding-3-small" (default) or "all-MiniLM-L6-v2".
-- `OPENAI_API_KEY`: Required if using the OpenAI provider.
-- `MEMORY_VECTOR_DB_PATH`: Path to the vector database (default: `./data/chroma`).
-
-### RAG & Knowledge Base
-The RAG system supports multiple content sources:
-- **PDF Documents**: Upload and process PDF files with automatic text extraction
-- **Web Content**: Scrape and index content from URLs
-- **Vector Storage**: ChromaDB for semantic search and context retrieval
-- **Chunking**: Configurable text splitting for optimal embedding performance
-
-## 📁 Project Structure
-
-```
-multi-agent-orchestrator/
-├── .kiro/                          # Kiro configuration and specs
-├── backend/                        # Python FastAPI services
-├── frontend/                       # React TypeScript application
-├── infrastructure/                 # Deployment and infrastructure
-├── docs/                           # Documentation
-└── config/                         # Configuration files
-```
+See the [Roadmap](ROADMAP.md) for what's next.
 
 ## 🚀 Getting Started
 
 ### Prerequisites
 
-- **Docker**: Install Docker Desktop or Docker Engine
-- **Docker Compose**: Included with Docker Desktop, or install separately
-- **Make**: (Optional) For running simplified commands. Windows users can use WSL2 or Git Bash.
+- Docker Engine or Docker Desktop with Compose v2
+- 16 GB RAM recommended (Ollama alone reserves 4 to 8 GB); an NVIDIA GPU is optional
+- `make` (optional)
 
 ### Quick Start
 
-1. **Clone and Setup**:
-   ```bash
-   git clone <repository-url>
-   cd multi-agent-orchestrator
-   ```
-
-2. **Start Development Environment**:
-   ```bash
-   make dev-deploy
-   ```
-   This command builds all images and starts the services in development mode.
-
-3. **Access the Application**:
-   - **Frontend**: http://localhost:3000
-   - **Backend API**: http://localhost:8000
-   - **API Documentation**: http://localhost:8000/docs
-   - **Superset (Monitoring)**: http://localhost:8088 (User: `admin`, Pass: `admin`)
-   - **Prometheus**: http://localhost:9090
-   - **Keycloak**: http://localhost:8080 (User: `admin`, Pass: `admin`)
-
-### Development Commands
-
-We provide a `Makefile` to simplify common development tasks:
-
 ```bash
-# 🏗️  Local Development
-make dev-build        # Build all Docker images locally
-make dev-deploy       # Deploy locally (build + start all services)
-make logs             # View backend logs
-make shell            # Open shell in backend container
-make clean            # Stop and remove all containers/volumes
-
-# 🧪 Testing
-make test             # Run all tests with coverage
-make test-quick       # Run quick tests (no slow tests)
-
-# 🚀 Production
-make prod-deploy      # Deploy using production images from GHCR
-make prod-stop        # Stop production deployment
-
-# 📦 CI/CD
-make docker-publish   # Build and push images to GHCR (requires permissions)
+git clone https://github.com/Sathisha/multi-agent-orchestrator.git
+cd multi-agent-orchestrator
+cp .env.example .env
 ```
 
-### Docker-First Development
-
-This project uses a **Docker-first development approach**:
-
-- ✅ All development and testing happens in Docker containers
-- ✅ No need to install Python, dependencies, or databases on your host
-- ✅ Consistent environment across all developers and deployment targets
-- ✅ Easy setup and teardown of development environment
-
-### Production Deployment
-
-For production environments, we recommend using the pre-built images stored in GitHub Container Registry (GHCR) rather than building from source.
-
-1. **Pull and Deploy**:
-   ```bash
-   make prod-deploy
-   ```
-   This uses `docker-compose.prod.yml` to pull optimized images and run them.
-
-2. **Update**:
-   ```bash
-   make prod-update
-   ```
-
-## 📡 API Documentation
-
-Comprehensive API documentation is available in multiple formats:
-
-### Interactive Documentation
-- **[Swagger UI (Live)](https://sathisha.github.io/multi-agent-orchestrator/api/swagger-ui.html)** - Interactive API explorer hosted on GitHub Pages
-- **[Local Swagger UI](http://localhost:8000/docs)** - When running the application locally
-- **[ReDoc](http://localhost:8000/redoc)** - Alternative documentation format
-
-### Documentation Resources
-- **[API Guide](API.md)** - Comprehensive guide covering:
-  - Authentication methods (API Keys, JWT, Sessions)
-  - All endpoint categories and usage
-  - Common use cases and examples
-  - Best practices and rate limiting
-- **[OpenAPI Specification](https://sathisha.github.io/multi-agent-orchestrator/api/openapi.json)** - Machine-readable OpenAPI 3.1 spec for importing into tools like Postman or Insomnia
-
-### Generating API Docs
+Edit `.env` and set at least `SECURITY_SECRET_KEY`, `SECURITY_ENCRYPTION_KEY` and `TOOL_RUNNER_TOKEN` (commands to generate each are in the file and in [docs/CONFIGURATION.md](docs/CONFIGURATION.md)). Then:
 
 ```bash
-# Export OpenAPI specification
-make api-docs
-
-# Serve docs locally for testing
-make api-docs-serve
+docker compose up -d --build     # or: make build && make deploy
 ```
 
-The OpenAPI specification is automatically updated via GitHub Actions when backend code changes are pushed to the main branch.
+The first start pulls three Ollama models (about 4 GB), so give it a few minutes.
+
+| Service | URL |
+|---|---|
+| Web UI | http://localhost:3000 |
+| Backend API | http://localhost:8001 |
+| API docs (Swagger) | http://localhost:8001/docs |
+| Prometheus | http://localhost:9090 |
+
+Sign in as **`admin@example.com` / `admin`** (created by the sample data seed) and change the password straight away. To skip the sample admin, create your own first with `docker compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<password>'` and set `FORCE_SEEDING=false`.
+
+No GPU? Remove the `deploy.resources.reservations.devices` blocks from `docker-compose.yml`.
+
+### Make targets
+
+```bash
+make help          # list targets
+make build         # build all images
+make deploy        # start the stack
+make stop          # stop it
+make logs          # backend logs
+make shell         # shell in the backend container
+make clean         # stop and delete containers and volumes (all data)
+make lock          # re-lock backend dependencies after editing pyproject.toml
+make audit         # vulnerability check of all lock files
+make sbom          # CycloneDX SBOMs into sbom/
+make soup          # regenerate docs/SOUP.md
+```
+
+Some targets (`clean`, `diagrams`, `api-docs`) still use Windows shell commands.
+
+### Development without Docker
+
+```bash
+cd backend && uv sync --frozen && uv run --frozen pytest tests/unit -q
+cd frontend && npm ci && npx tsc --noEmit && npm test && npm run dev
+```
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) and [AGENTS.md](AGENTS.md).
+
+### Production
+
+Use the self-contained [deployment/](deployment/README.md) package, which pulls pre-built images from GHCR. See [DEPLOYMENT.md](DEPLOYMENT.md).
+
+## 📡 API
+
+Every route except login, registration, token refresh and `/health` needs `Authorization: Bearer <token>`. Workflows can also be started with an API key (`X-API-Key`). The live reference is at http://localhost:8001/docs; [API.md](API.md) covers authentication and the common calls.
 
 ## 📚 Documentation
 
-- [📘 **User Guide**](docs/USER_GUIDE.md): **Start Here!** Step-by-step guide for creating agents, workflows, and using RAG.
-- [Workflow Usage Guide](docs/workflow_usage.md): Comprehensive guide on creating and using workflows, including API usage.
-- [Tools Documentation](docs/TOOLS.md): Detailed guide on built-in tools and custom tool development.
-- [Tools Quickstart](docs/TOOLS_QUICKSTART.md): Quick reference for using tools in agents.
-- [Available Tools](docs/AVAILABLE_TOOLS.md): Complete list of all built-in tools with examples.
-- [Deployment Guide](DEPLOYMENT.md): Detailed deployment instructions.
-- [Docker Images](DOCKER_IMAGES.md): Information about the Docker images and containers used.
+| Doc | For |
+|---|---|
+| [User Guide](docs/USER_GUIDE.md) | Start here: models, agents, knowledge base, workflows |
+| [Workflow Usage](docs/workflow_usage.md) | Building workflows and calling them through the API |
+| [Configuration](docs/CONFIGURATION.md) | Every environment variable |
+| [Upgrade notes](docs/UPGRADING.md) | Moving an existing install to the current version |
+| [Access control](docs/ACCESS_CONTROL.md) | Login, roles, permissions, API keys |
+| [Guardrails](docs/GUARDRAILS.md) | What is checked, classifiers, audit trail |
+| [Tools](docs/TOOLS.md), [Tools Quickstart](docs/TOOLS_QUICKSTART.md), [Available Tools](docs/AVAILABLE_TOOLS.md) | Built-in and custom tools |
+| [Custom tool sandbox](docs/CUSTOM_TOOL_SANDBOX.md) | How tool code is isolated |
+| [Memory](docs/MEMORY.md) | Agent memory and embeddings |
+| [API](API.md) | REST API overview |
+| [Deployment](DEPLOYMENT.md), [Docker Images](DOCKER_IMAGES.md) | Running it for real |
+| [SOUP register](docs/SOUP.md) | Every third-party package and image, generated from the lock files |
 
 ## 📄 License & Attribution
 
@@ -265,13 +222,14 @@ This project incorporates and extends the following open-source software:
   - See `deployment/LICENSES/OLLAMA-LICENSE` for full license text
 
 **Docker Base Images:**
+- Python (PSF License), Node.js (MIT)
 - PostgreSQL (PostgreSQL License)
-- Redis (BSD 3-Clause)
-- Keycloak (Apache 2.0)
-- Kong Gateway (Apache 2.0)
+- Redis (`redis:7-alpine` now resolves to 7.4, which is RSALv2/SSPLv1, not BSD; see [ROADMAP.md](ROADMAP.md))
 - Prometheus (Apache 2.0)
-- Apache Superset (Apache 2.0)
 - nginx (2-Clause BSD)
+- Keycloak, Kong Gateway, Apache Superset (Apache 2.0); started by Compose but not used by the application
+
+The full list, with versions and licences, is in [docs/SOUP.md](docs/SOUP.md).
 
 ### LLM Model Licensing
 
@@ -279,8 +237,8 @@ This project incorporates and extends the following open-source software:
 
 **Pre-configured Models** (auto-downloaded on first startup):
 - `nomic-embed-text` - Apache License 2.0
-- `llama3.2` - Llama 3.2 Community License
-- `llama-guard3:1b` - Llama 3.2 Community License (guardrail classifier)
+- `llama3.2` - Llama 3.2 Community License (Meta)
+- `llama-guard3:1b` - Llama 3.2 Community License (Meta), used by the guardrails
 
 **User Responsibility**: When you pull additional models using `ollama pull <model>`, you are responsible for:
 1. Reviewing the model's license (available at https://ollama.com/library/<model>)

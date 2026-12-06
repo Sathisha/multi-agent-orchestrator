@@ -1,140 +1,91 @@
 @startuml architecture-overview
 
-!define RECTANGLE class
+title Multi-Agent Orchestrator - System Architecture
 
-title Multi-Agent Orchestrator - System Architecture Overview
-
-' Define color scheme
-skinparam rectangleBackgroundColor<<Frontend>> LightBlue
-skinparam rectangleBackgroundColor<<Backend>> LightGreen
-skinparam rectangleBackgroundColor<<Database>> LightYellow
-skinparam rectangleBackgroundColor<<Security>> LightCoral
-skinparam rectangleBackgroundColor<<External>> LightGray
-skinparam rectangleBackgroundColor<<Infrastructure>> Wheat
-
-' User layer
-actor "End User" as User
-actor "Developer" as Dev
-actor "System Admin" as Admin
-
-' Frontend layer
-package "Frontend Layer" <<Frontend>> {
-  [Web UI\n(React 18+ TypeScript)] as WebUI
-  [Monaco Editor] as Editor
-  [React Flow\n(Workflow Designer)] as ReactFlow
+skinparam componentStyle rectangle
+skinparam shadowing false
+skinparam package {
+  BackgroundColor<<Frontend>> #E3F2FD
+  BackgroundColor<<Backend>> #E8F5E9
+  BackgroundColor<<Data>> #FFFDE7
+  BackgroundColor<<Sandbox>> #FCE4EC
+  BackgroundColor<<Models>> #F5F5F5
 }
 
-' API Gateway and Load Balancer
-package "Infrastructure Layer" <<Infrastructure>> {
-  [Kong Gateway\n(API Gateway)] as Kong
-  [Prometheus\n(Metrics)] as Prometheus
-  [Apache Superset\n(Visualization)] as Superset
+actor "User" as User
+actor "API client\n(API key)" as Client
+
+package "Web UI (nginx)" <<Frontend>> {
+  [React 18 + TypeScript\nReact Flow chain editor\nrole-aware pages] as WebUI
 }
 
-' Security Layer
-package "Security Layer" <<Security>> {
-  [Keycloak\n(Identity & Access)] as Keycloak
-  [Casbin\n(RBAC Engine)] as Casbin
-  [Guardrails\nEngine] as Guardrails
+package "Backend (FastAPI, Python 3.13)" <<Backend>> {
+  [Auth: JWT login,\nroles + permissions\non every router] as Auth
+  [Agent executor\n(one path for agents\nand chain nodes)] as Executor
+  [Chain orchestrator\n(sequential, parallel,\nconditional)] as Chains
+  [Guardrail pipeline\nrules + classifier,\nfail closed] as Guard
+  [LLM providers\n(native tool calling\nwhere supported)] as LLM
+  [Tool registry] as Tools
+  [RAG + memory] as RAG
+  [MCP gateway\n(discovery only)] as MCP
+  [Audit log] as Audit
 }
 
-' Backend Services
-package "Backend Services" <<Backend>> {
-  [FastAPI\nApplication] as FastAPI
-  [Agent Service] as AgentSvc
-  [Workflow\nOrchestrator] as WorkflowSvc
-  [LLM Provider\nManager] as LLMManager
-  [Tool Manager] as ToolManager
-  [Memory Service] as MemorySvc
+package "Data" <<Data>> {
+  database "PostgreSQL" as PG
+  database "Redis" as Redis
+  database "ChromaDB\n(embedded)" as Chroma
 }
 
-' Database Layer
-package "Data Layer" <<Database>> {
-  database "PostgreSQL\n(Primary DB)" as PostgreSQL
-  database "Redis\n(Cache & Sessions)" as Redis
-  database "ChromaDB\n(Vector Store)" as ChromaDB
+package "Tool sandbox" <<Sandbox>> {
+  [tool-runner\n(Docker socket,\nno app secrets)] as Runner
+  [sandbox container\n(one per call,\nread-only, limits)] as Sandbox
+  [egress proxy\n(per-call host\nallow-list)] as Proxy
 }
 
-' External LLM Providers
-package "LLM Providers" <<External>> {
-  cloud "OpenAI" as OpenAI
-  cloud "Anthropic\n(Claude)" as Anthropic
-  cloud "Google Gemini" as Gemini
-  cloud "Azure OpenAI" as Azure
-  [Ollama\n(Local Models)] as Ollama
+package "Models" <<Models>> {
+  [Ollama\nllama3.2, nomic-embed-text,\nllama-guard3:1b] as Ollama
+  cloud "OpenAI / Azure OpenAI /\nAnthropic / Gemini" as Cloud
 }
 
-' Connections - User to Frontend
-User --> WebUI : Browse /\nInteract
-Dev --> WebUI : Create Agents /\nBuild Workflows
-Admin --> WebUI : Manage Users /\nConfigure System
+[MCP bridge\n(stdio servers\nover HTTP)] as Bridge
+[Prometheus] as Prom
+cloud "Internet\n(allowed hosts only)" as Internet
 
-' Frontend to Gateway
-WebUI --> Kong : HTTPS API Calls
-Editor -[hidden]-> Kong
-ReactFlow -[hidden]-> Kong
+User --> WebUI
+WebUI --> Auth : /api/v1 + Bearer token
+Client --> Auth : POST /chains/{id}/execute\nX-API-Key
 
-' Gateway to Security
-Kong --> Keycloak : Authenticate
-Kong --> FastAPI : Forward Requests
+Auth --> Chains
+Auth --> Executor
+Chains --> Executor : each agent node
+Executor --> Guard : input, context, output
+Guard --> Ollama : Llama Guard
+Guard ..> Cloud : or OpenAI moderation
+Executor --> RAG
+Executor --> LLM
+Executor --> Tools
+LLM --> Ollama
+LLM --> Cloud
+RAG --> Chroma
+RAG --> Ollama : embeddings
+Guard --> Audit
+Audit --> PG
+Executor --> PG
+Executor --> Redis
+MCP --> Bridge
 
-' Backend Internal
-FastAPI --> Casbin : Check Permissions
-FastAPI --> Guardrails : Validate Input/Output
-FastAPI --> AgentSvc : Execute Agent
-FastAPI --> WorkflowSvc : Execute Workflow
-FastAPI --> LLMManager : Manage Models
-FastAPI --> ToolManager : Execute Tools
-FastAPI --> MemorySvc : Store/Retrieve Memory
+Tools --> Runner : HTTP + token\n(internal network)
+Runner --> Sandbox : docker run
+Sandbox --> Proxy : only if network_access
+Proxy --> Internet
 
-' Backend to Data Layer
-AgentSvc --> PostgreSQL : Store Agent Config
-WorkflowSvc --> PostgreSQL : Store Workflows
-LLMManager --> PostgreSQL : Store LLM Configs
-FastAPI --> Redis : Cache / Sessions
-MemorySvc --> ChromaDB : Embeddings
-MemorySvc --> PostgreSQL : Conversation History
+Prom --> Auth : /metrics
 
-' Backend to LLM Providers
-LLMManager --> OpenAI : API Calls
-LLMManager --> Anthropic : API Calls
-LLMManager --> Gemini : API Calls
-LLMManager --> Azure : API Calls
-LLMManager --> Ollama : Local Inference
-
-AgentSvc --> LLMManager : Get LLM Response
-
-' Monitoring
-FastAPI --> Prometheus : Export Metrics
-Prometheus --> Superset : Query Metrics
-Admin --> Superset : View Dashboards
-
-' Notes
-note right of Keycloak
-  - JWT Token Generation
-  - SSO Support
-  - User Management
-end note
-
-note right of Casbin
-  - Role-Based Access Control
-  - System Admin
-  - Developer
-  - User/Viewer
-end note
-
-note right of Guardrails
-  - Input Validation
-  - Output Sanitization
-  - Policy Enforcement
-end note
-
-note bottom of Ollama
-  Local LLM models:
-  - tinyllama
-  - phi
-  - llama3.2
-  - nomic-embed-text
+note bottom of Sandbox
+  No network by default.
+  Never reaches Postgres, Redis,
+  Ollama or private addresses.
 end note
 
 @enduml
