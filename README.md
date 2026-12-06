@@ -279,8 +279,8 @@ This project incorporates and extends the following open-source software:
 
 **Pre-configured Models** (auto-downloaded on first startup):
 - `nomic-embed-text` - Apache License 2.0
-- `tinyllama` - Apache License 2.0
-- `phi` - MIT License
+- `llama3.2` - Llama 3.2 Community License
+- `llama-guard3:1b` - Llama 3.2 Community License (guardrail classifier)
 
 **User Responsibility**: When you pull additional models using `ollama pull <model>`, you are responsible for:
 1. Reviewing the model's license (available at https://ollama.com/library/<model>)

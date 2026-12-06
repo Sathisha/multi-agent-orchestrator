@@ -21,19 +21,17 @@ The custom Ollama image automatically downloads the following models on first st
 - **Source**: https://ollama.com/library/nomic-embed-text
 - **License URL**: https://www.apache.org/licenses/LICENSE-2.0
 
-### tinyllama
-- **Purpose**: Lightweight general-purpose LLM
-- **License**: Apache License 2.0
-- **Size**: ~637MB
-- **Source**: https://ollama.com/library/tinyllama
-- **License URL**: https://www.apache.org/licenses/LICENSE-2.0
+### llama-guard3:1b
+- **Purpose**: Guardrail safety classifier (pulled when `GUARDRAILS_CLASSIFIER=llama_guard`, the default)
+- **License**: Llama 3.2 Community License
+- **Source**: https://ollama.com/library/llama-guard3
+- **License URL**: https://www.llama.com/llama3_2/license/
 
-### phi
-- **Purpose**: Small but capable LLM (Microsoft)
-- **License**: MIT License
-- **Size**: ~1.6GB
-- **Source**: https://ollama.com/library/phi
-- **License URL**: https://opensource.org/licenses/MIT
+### llama3.2
+- **Purpose**: Default general-purpose LLM
+- **License**: Llama 3.2 Community License
+- **Source**: https://ollama.com/library/llama3.2
+- **License URL**: https://www.llama.com/llama3_2/license/
 
 ## Important Notes on Model Licensing
 

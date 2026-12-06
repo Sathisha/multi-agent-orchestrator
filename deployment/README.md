@@ -73,6 +73,16 @@ MEMORY_EMBEDDING_MODEL=text-embedding-3-small
 OPENAI_API_KEY=sk-your-actual-api-key
 ```
 
+### Guardrails
+
+Every agent run is checked by guardrails, and they fail closed. If the safety classifier can't be reached, runs are blocked.
+
+- **Default (`GUARDRAILS_CLASSIFIER=llama_guard`)**: the `ollama` service pulls `llama-guard3:1b` on first start, before the other models. Runs are blocked until that pull finishes, which takes a few minutes on a fresh volume. You can check with `docker exec ai-agent-framework-ollama ollama list`.
+- **Hosted alternative**: set `GUARDRAILS_CLASSIFIER=openai_moderation` and `OPENAI_API_KEY` (or `GUARDRAILS_OPENAI_API_KEY`) in `.env`.
+- **PII handling**: `GUARDRAILS_PII_MODE` takes `redact` (the default), `block` or `allow`.
+
+See `backend/GUARDRAILS_IMPLEMENTATION.md` for details.
+
 ### GPU Support
 
 The compose file includes GPU support for NVIDIA GPUs. If you don't have a GPU or want to disable GPU usage, remove the `deploy.resources` sections from the backend and ollama services in `docker-compose.prod.yml`.
@@ -157,8 +167,8 @@ This deployment package includes software from multiple sources:
 
 **Auto-Downloaded Models** (on first startup):
 - `nomic-embed-text` - Apache License 2.0
-- `tinyllama` - Apache License 2.0  
-- `phi` - MIT License
+- `llama3.2` - Llama 3.2 Community License
+- `llama-guard3:1b` - Llama 3.2 Community License (guardrail classifier; not pulled when `GUARDRAILS_CLASSIFIER` is not `llama_guard`)
 
 **Your Responsibility**: When you pull additional models using `ollama pull <model>`, you must:
 1. Review the model's license (check https://ollama.com/library/<model>)
