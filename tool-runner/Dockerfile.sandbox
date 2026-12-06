@@ -1,0 +1,15 @@
+# Image each tool call runs in. Started by the tool runner with no network
+# (unless the tool needs it), a read-only root, no capabilities and as
+# nobody (65534). Only the packages in sandbox-requirements.txt are available.
+FROM python:3.11-slim
+
+COPY sandbox-requirements.txt /tmp/requirements.txt
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
+    && rm /tmp/requirements.txt
+
+COPY runner/harness.py /opt/tool-harness/harness.py
+RUN chmod 0444 /opt/tool-harness/harness.py
+
+USER 65534:65534
+WORKDIR /tmp
+CMD ["python", "-I", "/opt/tool-harness/harness.py"]

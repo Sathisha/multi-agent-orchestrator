@@ -48,6 +48,14 @@ jobs:
             context: ./infrastructure/docker/mcp-bridge
             dockerfile: Dockerfile
             image_suffix: -mcp-bridge
+          - service: tool-runner
+            context: ./tool-runner
+            dockerfile: Dockerfile
+            image_suffix: -tool-runner
+          - service: tool-sandbox
+            context: ./tool-runner
+            dockerfile: Dockerfile.sandbox
+            image_suffix: -tool-sandbox
 
     steps:
       - name: Checkout repository

@@ -1,0 +1,7 @@
+# Packages available to custom tool code inside the sandbox.
+# Keep versions in step with backend/uv.lock. Regenerate with:
+#   uv pip compile --generate-hashes --python-version 3.11 sandbox-requirements.in -o sandbox-requirements.txt
+httpx==0.29.0
+requests==2.34.2
+beautifulsoup4==4.15.0
+pytz==2026.6

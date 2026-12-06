@@ -35,7 +35,7 @@ When an agent with tools receives a user request, it:
 
 Custom tools are Python functions you write and register in the system.
 
-> **Disabled by default.** Custom tool code is not sandboxed yet: it runs in a separate Python process inside the backend container, which can reach the database and other internal services. The built-in and sample tools that ship with the project always run. Tools you write or edit only run when the operator sets `CUSTOM_TOOLS_ENABLED=true`, which is only safe on a trusted, single-user deployment. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md) for the sandbox plan.
+> **User-written tools are off by default.** Set `CUSTOM_TOOLS_ENABLED=true` to allow them. With the Docker Compose setup and `TOOL_RUNNER_TOKEN` set, every tool call runs in the tool-runner sandbox: a throwaway container with no network (unless the tool has `network_access: true`), a read-only filesystem, no secrets and hard CPU, memory and process limits. Built-in and sample tools always run. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md).
 
 ### 2. MCP Tools
 
@@ -322,7 +322,7 @@ docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::T
 - **Timeout Limits**: Set appropriate timeouts (default: 30s)
 - **Input Validation**: Validate all inputs in your tool code
 - **Resource Limits**: Be mindful of resource usage
-- **No sandbox yet**: Custom tools run in a child process with a scrubbed environment, a timeout and memory/CPU limits, but not in an isolated sandbox. User-written tools are off unless `CUSTOM_TOOLS_ENABLED=true` (see [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md))
+- **Sandboxing**: With `TOOL_SANDBOX_BACKEND=runner` (the Compose default) tools run in a disposable container with no access to the backend's network or secrets. Tools only get internet access with `"network_access": true`, and never reach internal services. Only `httpx`, `requests`, `beautifulsoup4`, `pytz` and the standard library are available (see [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md))
 
 ### 4. Performance
 

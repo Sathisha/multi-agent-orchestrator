@@ -52,6 +52,20 @@ class Tool(BaseEntity):
     # Validation
     last_validated_at: Mapped[Optional[DateTime]] = mapped_column(DateTime(timezone=True), nullable=True)
     validation_errors: Mapped[List[str]] = mapped_column(JSONB, default=text("'[]'::jsonb"))
+
+    # Whether a user-written tool may reach the internet when it runs in the
+    # tool-runner sandbox. Stored in tool_metadata so no migration is needed.
+    # Shipped tools always get network access; the internal network never.
+    @property
+    def network_access(self) -> bool:
+        return (self.tool_config_metadata or {}).get("network_access") is True
+
+    @network_access.setter
+    def network_access(self, value: bool) -> None:
+        self.tool_config_metadata = {
+            **(self.tool_config_metadata or {}),
+            "network_access": bool(value),
+        }
     
     # Relations
     # For now assuming MCP server relation is optional or stubbed if MCP model missing
@@ -75,6 +89,7 @@ class ToolRequest(BaseModel):
     tags: Optional[List[str]] = []
     capabilities: Optional[List[str]] = []
     timeout_seconds: Optional[int] = 30
+    network_access: bool = False
 
 class ToolResponse(BaseModel):
     id: UUID
@@ -93,6 +108,7 @@ class ToolResponse(BaseModel):
     average_execution_time: Optional[int]
     last_validated_at: Optional[Any] # datetime
     validation_errors: List[str]
+    network_access: bool = False
     created_at: Any
     updated_at: Any
 

@@ -134,3 +134,150 @@ class TestRunner:
             tool["code"], {"json_string": '{"a": 1}'}, timeout=10
         )
         assert result is not None
+
+
+class TestBackends:
+    def test_backend_defaults_to_local(self, monkeypatch):
+        monkeypatch.delenv(sandbox.BACKEND_ENV_VAR, raising=False)
+        assert sandbox.sandbox_backend() == "local"
+
+    def test_unknown_backend_is_an_error(self, monkeypatch):
+        monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "docker")
+        with pytest.raises(sandbox.CustomToolRunError, match="TOOL_SANDBOX_BACKEND"):
+            sandbox.sandbox_backend()
+
+    async def test_runner_backend_is_used_when_configured(self, monkeypatch):
+        calls = []
+
+        async def fake_runner(*args):
+            calls.append(args)
+            return "from runner"
+
+        monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "runner")
+        monkeypatch.setattr(sandbox, "_run_in_runner", fake_runner)
+        result = await sandbox.execute_tool_code(USER_CODE, {"a": 1}, network=True)
+        assert result == "from runner"
+        assert calls[0][-1] is True  # network flag passed through
+
+    async def test_local_backend_runs_in_process(self, monkeypatch):
+        monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "local")
+        assert await sandbox.execute_tool_code(USER_CODE, {"a": 1}, timeout=10) == {
+            "echo": {"a": 1}
+        }
+
+    def test_network_only_for_shipped_tools_or_opt_in(self):
+        from shared.services import builtin_tools
+
+        shipped = builtin_tools.get_tool_by_name("wikipedia")["code"]
+        assert sandbox.tool_needs_network(shipped, None) is True
+        assert sandbox.tool_needs_network(USER_CODE, None) is False
+        assert sandbox.tool_needs_network(USER_CODE, {"network_access": "yes"}) is False
+        assert sandbox.tool_needs_network(USER_CODE, {"network_access": True}) is True
+
+
+class TestRunnerClient:
+    @staticmethod
+    def _transport(handler):
+        import httpx
+
+        return httpx.MockTransport(handler)
+
+    async def test_sends_call_with_token(self, monkeypatch):
+        import json
+
+        import httpx
+
+        seen = {}
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            seen["url"] = str(request.url)
+            seen["auth"] = request.headers["Authorization"]
+            seen["body"] = json.loads(request.content)
+            return httpx.Response(200, json={"status": "success", "result": 42})
+
+        monkeypatch.setenv(sandbox.RUNNER_URL_ENV_VAR, "http://runner:8080/")
+        monkeypatch.setenv(sandbox.RUNNER_TOKEN_ENV_VAR, "t" * 40)
+        result = await sandbox._run_in_runner(
+            USER_CODE, {"x": 1}, None, 5, "execute", False, self._transport(handler)
+        )
+        assert result == 42
+        assert seen["url"] == "http://runner:8080/run"
+        assert seen["auth"] == "Bearer " + "t" * 40
+        assert seen["body"] == {
+            "code": USER_CODE,
+            "entry_point": "execute",
+            "inputs": {"x": 1},
+            "context": {},
+            "timeout": 5,
+            "network": False,
+        }
+
+    async def test_missing_token_fails_closed(self, monkeypatch):
+        monkeypatch.delenv(sandbox.RUNNER_TOKEN_ENV_VAR, raising=False)
+        with pytest.raises(sandbox.CustomToolRunError, match="TOOL_RUNNER_TOKEN"):
+            await sandbox._run_in_runner(USER_CODE, {}, None, 5, "execute", False)
+
+    @pytest.mark.parametrize(
+        ("status", "body", "message"),
+        [
+            (200, {"status": "error", "error": "ValueError: boom"}, "boom"),
+            (401, {"error": "Unauthorized"}, "HTTP 401"),
+            (503, {"error": "busy"}, "HTTP 503"),
+        ],
+    )
+    async def test_errors_are_reported(self, monkeypatch, status, body, message):
+        import httpx
+
+        monkeypatch.setenv(sandbox.RUNNER_TOKEN_ENV_VAR, "t" * 40)
+        transport = self._transport(lambda r: httpx.Response(status, json=body))
+        with pytest.raises(sandbox.CustomToolRunError, match=message):
+            await sandbox._run_in_runner(
+                USER_CODE, {}, None, 5, "execute", False, transport
+            )
+
+    async def test_unreachable_runner(self, monkeypatch):
+        import httpx
+
+        def handler(request):
+            raise httpx.ConnectError("refused")
+
+        monkeypatch.setenv(sandbox.RUNNER_TOKEN_ENV_VAR, "t" * 40)
+        with pytest.raises(sandbox.CustomToolRunError, match="unreachable"):
+            await sandbox._run_in_runner(
+                USER_CODE, {}, None, 5, "execute", False, self._transport(handler)
+            )
+
+
+class TestToolModel:
+    def test_network_access_round_trips_through_metadata(self):
+        from shared.models.tool import Tool, ToolRequest, ToolResponse
+
+        tool = Tool(
+            **ToolRequest(name="t", code=USER_CODE, network_access=True).model_dump()
+        )
+        assert tool.tool_config_metadata == {"network_access": True}
+        assert tool.network_access is True
+        tool.network_access = False
+        assert tool.tool_config_metadata == {"network_access": False}
+        assert "network_access" in ToolResponse.model_fields
+        assert Tool(name="u").network_access is False
+
+
+class TestRunnerNotConfigured:
+    async def test_shipped_tools_fall_back_to_local(self, monkeypatch):
+        from shared.services import builtin_tools
+
+        monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "runner")
+        monkeypatch.delenv(sandbox.RUNNER_TOKEN_ENV_VAR, raising=False)
+        code = builtin_tools.get_tool_by_name("json_parser")["code"]
+        result = await sandbox.execute_tool_code(
+            code, {"json_string": '{"a": 1}'}, timeout=10
+        )
+        assert result is not None
+
+    async def test_user_code_fails_closed(self, monkeypatch):
+        monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "runner")
+        monkeypatch.setenv(sandbox.ENABLE_ENV_VAR, "true")
+        monkeypatch.delenv(sandbox.RUNNER_TOKEN_ENV_VAR, raising=False)
+        with pytest.raises(sandbox.CustomToolRunError, match="TOOL_RUNNER_TOKEN"):
+            await sandbox.execute_tool_code(USER_CODE, {}, timeout=10)

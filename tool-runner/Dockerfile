@@ -1,0 +1,19 @@
+# Tool runner: receives tool calls from the backend and starts one sandbox
+# container per call through the Docker CLI. It holds no database or LLM
+# credentials. It needs the engine socket, so keep it off any network except
+# the internal one it shares with the backend.
+FROM docker:29-cli
+
+RUN apk add --no-cache python3
+
+WORKDIR /srv
+COPY runner/ /srv/runner/
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --retries=3 \
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/health', timeout=3)"
+
+ENTRYPOINT ["python3", "-m", "runner.server"]
