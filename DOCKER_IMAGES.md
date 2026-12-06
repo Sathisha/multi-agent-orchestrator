@@ -94,7 +94,7 @@ This document provides a comprehensive list of all Docker images used in the mul
 ## AI/ML Services
 
 ### 7. Ollama
-- **Image**: `ollama/ollama:latest` (custom build with entrypoint)
+- **Image**: `ollama/ollama:0.40.21` (custom build with entrypoint)
 - **Build Context**: `./infrastructure/docker/ollama/Dockerfile.ollama`
 - **Container Name**: `ai-agent-framework-ollama`
 - **Purpose**: Local Large Language Model (LLM) hosting and inference

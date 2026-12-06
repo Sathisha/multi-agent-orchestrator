@@ -7,7 +7,7 @@ This deployment package includes the following third-party software components:
 - **Source**: https://github.com/ollama/ollama
 - **License**: MIT License
 - **Copyright**: Copyright (c) Ollama
-- **Usage**: We extend the official `ollama/ollama:latest` Docker image with a custom entrypoint script to auto-pull recommended models.
+- **Usage**: We extend the official `ollama/ollama:0.40.21` Docker image with a custom entrypoint script to auto-pull recommended models.
 - **License File**: See `LICENSES/OLLAMA-LICENSE`
 
 ## LLM Models (Auto-Downloaded)

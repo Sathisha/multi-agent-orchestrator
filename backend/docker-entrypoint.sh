@@ -1,6 +1,19 @@
 #!/bin/bash
 set -e
 
+# Run as the unprivileged "app" user. When started as root, first give "app"
+# the writable data directories (volumes created by older root-run images are
+# owned by root), then re-run this script as "app".
+APP_USER="${APP_USER:-app}"
+if [ "$(id -u)" = "0" ] && id "$APP_USER" >/dev/null 2>&1; then
+    for dir in /app/data /app/logs; do
+        mkdir -p "$dir" 2>/dev/null || true
+        find "$dir" ! -user "$APP_USER" -exec chown "$APP_USER:$APP_USER" {} + 2>/dev/null || true
+    done
+    export HOME="/home/$APP_USER"
+    exec setpriv --reuid="$APP_USER" --regid="$APP_USER" --init-groups --no-new-privs "$0" "$@"
+fi
+
 echo "🚀 Starting AI Agent Framework Backend..."
 
 # Function to wait for database to be ready
