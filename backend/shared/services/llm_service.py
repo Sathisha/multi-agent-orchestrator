@@ -16,7 +16,8 @@ from .llm_providers import (
     LLMError,
     LLMProviderType,
     LLMConnectionError,
-    LLMRateLimitError
+    LLMRateLimitError,
+    ToolDefinition,
 )
 from ..models.agent import LLMProvider, AgentConfig
 
@@ -210,6 +211,23 @@ class LLMService:
         stream: bool = False,
         credentials: Optional[Dict[str, Any]] = None
     ) -> LLMResponse:
+        """Generate a response from role/content message dicts (no tools)."""
+        return await self.generate(
+            [LLMMessage(role=msg["role"], content=msg["content"]) for msg in messages],
+            agent_config,
+            stream=stream,
+            credentials=credentials,
+        )
+
+    async def generate(
+        self,
+        messages: List[LLMMessage],
+        agent_config: AgentConfig,
+        tools: Optional[List[ToolDefinition]] = None,
+        tool_choice: Optional[str] = None,
+        stream: bool = False,
+        credentials: Optional[Dict[str, Any]] = None
+    ) -> LLMResponse:
         """Generate response using configured LLM provider.
         
         Args:
@@ -230,22 +248,18 @@ class LLMService:
         start_time = time.time()
         
         try:
-            # Convert messages to LLMMessage objects
-            llm_messages = [
-                LLMMessage(role=msg["role"], content=msg["content"])
-                for msg in messages
-            ]
-            
             # Create LLM request
             request = LLMRequest(
-                messages=llm_messages,
+                messages=messages,
                 model=agent_config.model,
                 temperature=agent_config.temperature,
                 max_tokens=agent_config.max_tokens,
                 top_p=agent_config.top_p,
                 top_k=agent_config.top_k,
                 stop_sequences=agent_config.stop_sequences,
-                stream=stream
+                stream=stream,
+                tools=tools or None,
+                tool_choice=tool_choice if tools else None,
             )
             
             # Get provider - handle both enum and string values

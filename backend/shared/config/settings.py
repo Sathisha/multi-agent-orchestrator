@@ -180,6 +180,21 @@ class GuardrailsSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="GUARDRAILS_")
 
 
+class AgentRuntimeSettings(BaseSettings):
+    """Agent runtime settings.
+
+    native_tools switches direct agent runs to the provider's own tool calling
+    (OpenAI, Azure OpenAI, Anthropic). Other providers, and runs with the
+    switch off, keep the prompt-based tool selection.
+    """
+
+    native_tools: bool = Field(default=False, description="Use native tool calling where the provider supports it")
+    max_steps: int = Field(default=5, ge=1, le=20, description="Model calls per run before tools are switched off")
+    max_tool_calls: int = Field(default=10, ge=1, le=50, description="Tool executions per run")
+
+    model_config = SettingsConfigDict(env_prefix="AGENT_RUNTIME_")
+
+
 class Settings(BaseSettings):
     """Main application settings."""
     
@@ -200,6 +215,7 @@ class Settings(BaseSettings):
     memory: MemorySettings = Field(default_factory=MemorySettings)
     llm: LLMSettings = Field(default_factory=LLMSettings)
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
+    agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
 
     # Zeebe settings
     zeebe_gateway_host: str = Field(default="zeebe", description="Zeebe gateway host")

@@ -171,6 +171,7 @@ services:
       # Guardrails are mandatory and fail closed: runs are blocked if the classifier is unreachable.
       - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
       - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
+      - AGENT_RUNTIME_NATIVE_TOOLS=${AGENT_RUNTIME_NATIVE_TOOLS:-false}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}

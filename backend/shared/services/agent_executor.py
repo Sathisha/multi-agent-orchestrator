@@ -28,6 +28,10 @@ from .guardrail_pipeline import (
     wrap_untrusted,
 )
 
+from .agent_runtime import AgentRuntime, build_tool_definitions, provider_key, supports_native_tools
+from .llm_providers.base import LLMMessage
+from ..config.settings import get_settings
+
 logger = logging.getLogger(__name__)
 
 try:
@@ -591,8 +595,14 @@ class AgentExecutorService(BaseService):
             # Check if agent has tools configured
             available_tools = agent.available_tools or []
             tool_executions = []
+            runtime_settings = get_settings().agent_runtime
+            use_native_tools = bool(
+                available_tools and runtime_settings.native_tools and supports_native_tools(raw_provider)
+            )
+            if use_native_tools:
+                logger.info(f"[EXEC-LOGIC] Using native tool calling ({provider_key(raw_provider)}) for {context.execution_id}")
             
-            if available_tools:
+            if available_tools and not use_native_tools:
                 logger.info(f"[EXEC-LOGIC] Phase 1: Tool Analysis & Execution for {context.execution_id}")
                 try:
                     from ..services.tool_executor import ToolExecutorService
@@ -676,10 +686,23 @@ class AgentExecutorService(BaseService):
             
             logger.info(f"[EXEC-LOGIC] Calling LLM service for execution {context.execution_id} (timeout: {context.timeout_seconds}s)")
             
-            llm_response = await asyncio.wait_for(
-                self.llm_service.generate_response(messages, agent_config, stream=False, credentials=custom_creds),
-                timeout=context.timeout_seconds
-            )
+            native_usage = None
+            if use_native_tools:
+                loop_result = await asyncio.wait_for(
+                    self._run_native_tool_loop(
+                        messages, available_tools, agent_config, custom_creds,
+                        context, guardrails, policy, audit_ctx, runtime_settings,
+                    ),
+                    timeout=context.timeout_seconds
+                )
+                llm_response = loop_result.response
+                native_usage = loop_result.usage
+                tool_executions = loop_result.tool_executions
+            else:
+                llm_response = await asyncio.wait_for(
+                    self.llm_service.generate_response(messages, agent_config, stream=False, credentials=custom_creds),
+                    timeout=context.timeout_seconds
+                )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
 
             # Output guardrail: before the answer is returned or stored.
@@ -702,7 +725,10 @@ class AgentExecutorService(BaseService):
             execution_time_ms = int((time.time() - start_time) * 1000)
             
             # Calculate total tokens (Phase 1 + Phase 2)
-            phase2_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
+            if native_usage is not None:
+                phase2_tokens = native_usage.total_tokens
+            else:
+                phase2_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
             phase1_tokens = tool_usage.get("total_tokens", 0)
             total_tokens_used = phase1_tokens + phase2_tokens
             
@@ -713,7 +739,15 @@ class AgentExecutorService(BaseService):
             result = AgentExecutionResult(
                 execution_id=context.execution_id,
                 status=ExecutionStatus.COMPLETED,
-                output_data={"content": response_content, "model": llm_response.model},
+                output_data={
+                    "content": response_content,
+                    "model": llm_response.model,
+                    **({"tool_calls": [
+                        {"tool": t["tool"], "parameters": t["parameters"],
+                         "status": (t.get("result") or {}).get("status"), "withheld": t.get("withheld", False)}
+                        for t in tool_executions
+                    ]} if use_native_tools and tool_executions else {}),
+                },
                 tokens_used=total_tokens_used,
                 execution_time_ms=execution_time_ms,
                 cost=cost,
@@ -765,6 +799,40 @@ class AgentExecutorService(BaseService):
         except Exception as e:
             logger.error(f"Memory service unavailable, running without memory: {e}")
             return None
+
+    # --- Native tool calling ------------------------------------------------
+
+    async def _run_native_tool_loop(self, messages, available_tools, agent_config, credentials,
+                                    context, guardrails, policy, audit_ctx, runtime_settings):
+        """Model call with the provider's own tool calling (see agent_runtime.py)."""
+        from .tool_executor import ToolExecutorService
+
+        tool_service = ToolExecutorService(self.session, llm_service=self.llm_service)
+        tools_info = await tool_service.get_tools_info(available_tools)
+        tools, name_map = build_tool_definitions(tools_info)
+        if not tools:
+            logger.warning(f"[EXEC-LOGIC] None of the agent's tools were found: {available_tools}")
+
+        llm_messages = [LLMMessage(role=m["role"], content=m["content"]) for m in messages]
+        tool_user_id = context.user_id or context.agent_id
+
+        async def call_model(msgs, tool_defs, tool_choice):
+            return await self.llm_service.generate(
+                msgs, agent_config, tools=tool_defs, tool_choice=tool_choice, credentials=credentials
+            )
+
+        async def run_tool(name, arguments):
+            return await tool_service.execute_tool_by_name(name, arguments, tool_user_id, agent_id=context.agent_id)
+
+        async def screen_result(text, call):
+            # Context guardrail: tool results are untrusted data.
+            kept = await self._screen_context(guardrails, policy, [text], f"tool_result:{call.name}", audit_ctx)
+            return kept[0] if kept else None
+
+        runtime = AgentRuntime(
+            max_steps=runtime_settings.max_steps, max_tool_calls=runtime_settings.max_tool_calls
+        )
+        return await runtime.run_tool_loop(llm_messages, tools, call_model, run_tool, screen_result, name_map)
 
     # --- Guardrail helpers -------------------------------------------------
 

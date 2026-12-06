@@ -236,6 +236,16 @@ RESPONSE FORMAT:
             logger.error(f"LLM tool routing failed: {e}")
             return {"needs_tool": False}, None
 
+    async def get_tools_info(self, tool_identifiers: List[str]) -> List[Dict[str, Any]]:
+        """Registry records (id, name, description, input_schema, tool_type) for the given names or ids."""
+        return await self._get_tools_info(tool_identifiers)
+
+    async def execute_tool_by_name(
+        self, tool_name: str, parameters: Dict[str, Any], user_id: str, agent_id: Optional[str] = None
+    ) -> Dict[str, Any]:
+        """Run one tool by registry name. Returns {"status", "output", "error"}."""
+        return await self._execute_tool_by_name(tool_name, parameters, user_id, agent_id=agent_id)
+
     async def _get_tools_info(self, tool_identifiers: List[str]) -> List[Dict[str, Any]]:
         """Get tool information for the given identifiers."""
         tools_info = []
