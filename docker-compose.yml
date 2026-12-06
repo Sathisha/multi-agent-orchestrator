@@ -173,6 +173,7 @@ services:
       - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
+      - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}
     ports:
       - "8001:8000"
     volumes:

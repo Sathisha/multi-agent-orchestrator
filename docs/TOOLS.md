@@ -33,7 +33,9 @@ When an agent with tools receives a user request, it:
 
 ### 1. Custom Tools
 
-Custom tools are Python functions you write and register in the system. They execute in a sandboxed environment.
+Custom tools are Python functions you write and register in the system.
+
+> **Disabled by default.** Custom tool code is not sandboxed yet: it runs in a separate Python process inside the backend container, which can reach the database and other internal services. The built-in and sample tools that ship with the project always run. Tools you write or edit only run when the operator sets `CUSTOM_TOOLS_ENABLED=true`, which is only safe on a trusted, single-user deployment. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md) for the sandbox plan.
 
 ### 2. MCP Tools
 
@@ -320,7 +322,7 @@ docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::T
 - **Timeout Limits**: Set appropriate timeouts (default: 30s)
 - **Input Validation**: Validate all inputs in your tool code
 - **Resource Limits**: Be mindful of resource usage
-- **Sandboxing**: Custom tools run in isolated environments
+- **No sandbox yet**: Custom tools run in a child process with a scrubbed environment, a timeout and memory/CPU limits, but not in an isolated sandbox. User-written tools are off unless `CUSTOM_TOOLS_ENABLED=true` (see [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md))
 
 ### 4. Performance
 
