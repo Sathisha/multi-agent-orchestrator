@@ -5,6 +5,11 @@ from typing import Dict, List, Optional, Any, AsyncGenerator
 import anthropic
 from anthropic import AsyncAnthropic
 
+from .tools import (
+    apply_anthropic_tool_params,
+    from_anthropic_content,
+    to_anthropic_messages,
+)
 from .base import (
     BaseLLMProvider, 
     LLMProviderConfig, 
@@ -113,19 +118,9 @@ class AnthropicProvider(BaseLLMProvider):
         try:
             await self.ensure_initialized()
             
-            # Convert messages to Anthropic format
-            # Anthropic requires system message separate from conversation
-            system_message = None
-            anthropic_messages = []
-            
-            for msg in request.messages:
-                if msg.role == "system":
-                    system_message = msg.content
-                else:
-                    anthropic_messages.append({
-                        "role": msg.role,
-                        "content": msg.content
-                    })
+            # Convert messages to Anthropic format (system prompt separate,
+            # tool calls and results as content blocks)
+            system_message, anthropic_messages = to_anthropic_messages(request.messages)
             
             # Prepare request parameters
             params = {
@@ -139,18 +134,17 @@ class AnthropicProvider(BaseLLMProvider):
             # Add system message if present
             if system_message:
                 params["system"] = system_message
+
+            # Add tools if provided
+            apply_anthropic_tool_params(params, request)
             
             # Make request
             response = await self._client.messages.create(**params)
             response_time_ms = int((time.time() - start_time) * 1000)
             
             # Extract response content
-            content = ""
-            if response.content and len(response.content) > 0:
-                # Anthropic returns content as a list of content blocks
-                for block in response.content:
-                    if hasattr(block, "text"):
-                        content += block.text
+            # Anthropic returns a list of content blocks: text and tool_use
+            content, tool_calls = from_anthropic_content(response.content)
             
             # Calculate cost
             cost = self._calculate_cost(request.model, response.usage)
@@ -165,6 +159,7 @@ class AnthropicProvider(BaseLLMProvider):
             
             return LLMResponse(
                 content=content,
+                tool_calls=tool_calls,
                 model=response.model,
                 usage=usage,
                 finish_reason=response.stop_reason or "stop",
@@ -198,17 +193,7 @@ class AnthropicProvider(BaseLLMProvider):
             await self.ensure_initialized()
             
             # Convert messages to Anthropic format
-            system_message = None
-            anthropic_messages = []
-            
-            for msg in request.messages:
-                if msg.role == "system":
-                    system_message = msg.content
-                else:
-                    anthropic_messages.append({
-                        "role": msg.role,
-                        "content": msg.content
-                    })
+            system_message, anthropic_messages = to_anthropic_messages(request.messages)
             
             # Prepare request parameters
             params = {

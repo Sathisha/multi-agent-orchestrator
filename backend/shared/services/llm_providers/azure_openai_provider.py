@@ -5,6 +5,7 @@ from typing import Dict, List, Optional, Any, AsyncGenerator
 import openai
 from openai import AsyncAzureOpenAI
 
+from .tools import apply_openai_tool_params, from_openai_message, to_openai_messages
 from .base import (
     BaseLLMProvider, 
     LLMProviderConfig, 
@@ -114,13 +115,8 @@ class AzureOpenAIProvider(BaseLLMProvider):
         try:
             await self.ensure_initialized()
             
-            # Convert messages to OpenAI format
-            openai_messages = []
-            for msg in request.messages:
-                openai_messages.append({
-                    "role": msg.role,
-                    "content": msg.content
-                })
+            # Convert messages to OpenAI format (incl. tool calls and results)
+            openai_messages = to_openai_messages(request.messages)
             
             # Prepare request parameters
             params = {
@@ -132,8 +128,7 @@ class AzureOpenAIProvider(BaseLLMProvider):
             }
             
             # Add tools if provided
-            if request.tools:
-                params["tools"] = request.tools
+            apply_openai_tool_params(params, request)
             
             # Make request
             response = await self._client.chat.completions.create(**params)
@@ -141,10 +136,13 @@ class AzureOpenAIProvider(BaseLLMProvider):
             
             # Extract response content
             content = ""
+            tool_calls = []
             if response.choices and len(response.choices) > 0:
                 choice = response.choices[0]
                 if choice.message and choice.message.content:
                     content = choice.message.content
+                if choice.message:
+                    tool_calls = from_openai_message(choice.message)
             
             # Create usage object (Azure OpenAI uses same format as OpenAI)
             usage = LLMUsage(
@@ -156,6 +154,7 @@ class AzureOpenAIProvider(BaseLLMProvider):
             
             return LLMResponse(
                 content=content,
+                tool_calls=tool_calls,
                 model=response.model,
                 usage=usage,
                 finish_reason=response.choices[0].finish_reason if response.choices else "unknown",
@@ -191,13 +190,8 @@ class AzureOpenAIProvider(BaseLLMProvider):
         try:
             await self.ensure_initialized()
             
-            # Convert messages to OpenAI format
-            openai_messages = []
-            for msg in request.messages:
-                openai_messages.append({
-                    "role": msg.role,
-                    "content": msg.content
-                })
+            # Convert messages to OpenAI format (incl. tool calls and results)
+            openai_messages = to_openai_messages(request.messages)
             
             # Prepare request parameters
             params = {
@@ -209,8 +203,7 @@ class AzureOpenAIProvider(BaseLLMProvider):
             }
             
             # Add tools if provided
-            if request.tools:
-                params["tools"] = request.tools
+            apply_openai_tool_params(params, request)
             
             # Make streaming request
             stream = await self._client.chat.completions.create(**params)
