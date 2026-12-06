@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.sql import text
 
 from shared.models.base import SystemEntity
+from shared.core.encryption import EncryptedString
 
 
 class LLMProvider(str, Enum):
@@ -23,7 +24,8 @@ class LLMModel(SystemEntity):
 
     name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     provider: Mapped[str] = mapped_column(String(50), nullable=False, index=True)
-    api_key: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    # Encrypted at rest (see shared/core/encryption.py)
+    api_key: Mapped[Optional[str]] = mapped_column(EncryptedString(), nullable=True)
     api_base: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     is_default: Mapped[bool] = mapped_column(Boolean, default=False)

@@ -22,7 +22,7 @@ from .roles import router as roles_router
 from .workflow import router as workflow_router
 
 from fastapi import Depends
-from .dependencies import require_authentication
+from .dependencies import permission_policy, require_authentication
 
 # Public routes: login, register, token refresh and password reset.
 # The auth router's other routes check the user themselves.
@@ -33,31 +33,43 @@ api_router.include_router(auth_router)
 # marked with @accepts_api_key). New routers go here, so they are
 # protected by default.
 protected_router = APIRouter(dependencies=[Depends(require_authentication)])
-protected_router.include_router(users_router, prefix="/auth")
-protected_router.include_router(roles_router)
-protected_router.include_router(workflow_router)
-protected_router.include_router(api_keys_router)
-protected_router.include_router(agent_router)
-protected_router.include_router(agent_executor_router)
-protected_router.include_router(tool_registry_router)
-protected_router.include_router(llm_models_router)
-protected_router.include_router(chains_router)
-protected_router.include_router(chat_router)
-from .agent_templates import router as agent_templates_router
-protected_router.include_router(agent_templates_router)
-protected_router.include_router(audit_router)
-protected_router.include_router(mcp_gateway_router)
-protected_router.include_router(mcp_bridge_discovery_router)
+# Each router also gets a permission policy: (permission for reads,
+# permission for writes); None means any logged-in user. Endpoints that
+# need something else use @requires_permission. Roles and the permissions
+# they hold are seeded in alembic/versions/b7c1d2e3f4a5_seed_default_roles.py.
+ADMIN = "system.configure"
 
+
+def _mount(router, read, write, **kwargs):
+    protected_router.include_router(
+        router, dependencies=[Depends(permission_policy(read, write))], **kwargs
+    )
+
+
+from .agent_templates import router as agent_templates_router
 from .rag import router as rag_router
-protected_router.include_router(rag_router)
 # Monitoring (detailed health and status stay behind login; the
 # unauthenticated liveness check is GET /health on the app itself)
 from .monitoring import router as monitoring_router
-protected_router.include_router(monitoring_router)
-
 from .guardrails import router as guardrails_router
-protected_router.include_router(guardrails_router)
+
+_mount(users_router, "user.manage", "user.manage", prefix="/auth")
+_mount(roles_router, None, "role.manage")
+_mount(workflow_router, "workflow.view", "workflow.manage")
+_mount(api_keys_router, None, None)  # each user manages their own keys
+_mount(agent_router, "agent.view", "agent.manage")
+_mount(agent_executor_router, "agent.view", "agent.execute")
+_mount(tool_registry_router, "agent.view", ADMIN)
+_mount(llm_models_router, "agent.view", ADMIN)
+_mount(chains_router, "workflow.view", "workflow.manage")
+_mount(chat_router, "agent.view", "agent.execute")
+_mount(agent_templates_router, "agent.view", "agent.create")
+_mount(audit_router, ADMIN, ADMIN)
+_mount(mcp_gateway_router, "agent.view", ADMIN)
+_mount(mcp_bridge_discovery_router, "agent.view", ADMIN)
+_mount(rag_router, "agent.view", "agent.manage")
+_mount(monitoring_router, ADMIN, ADMIN)
+_mount(guardrails_router, "agent.view", "agent.execute")
 
 api_router.include_router(protected_router)
 

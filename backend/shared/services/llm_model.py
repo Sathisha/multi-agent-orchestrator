@@ -11,7 +11,7 @@ class LLMModelService:
 
     async def create_llm_model(self, model_data: LLMModelCreate) -> LLMModel:
         """Create a new LLM model."""
-        # TODO: Add encryption for api_key
+        # api_key is encrypted by the column type (EncryptedString)
         new_model = LLMModel(**model_data.dict())
         self.db_session.add(new_model)
         await self.db_session.commit()
@@ -40,7 +40,7 @@ class LLMModelService:
         for key, value in update_data.items():
             setattr(model, key, value)
         
-        # TODO: Add encryption for api_key if it is updated
+        # api_key is encrypted by the column type (EncryptedString)
 
         await self.db_session.commit()
         await self.db_session.refresh(model)

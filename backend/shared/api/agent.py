@@ -6,6 +6,7 @@ import logging
 import re
 
 from fastapi import APIRouter, Depends, HTTPException, status, Request
+from .dependencies import requires_permission
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
 
@@ -173,6 +174,7 @@ class AgentRoleResponse(BaseModel):
 
 # Agent CRUD endpoints
 @router.post("", response_model=AgentResponse, status_code=status.HTTP_201_CREATED)
+@requires_permission("agent.create")
 async def create_agent(
     request: AgentCreateRequest,
     session: AsyncSession = Depends(get_async_db),
@@ -391,6 +393,7 @@ async def deploy_agent(
 
 # Agent execution endpoints
 @router.post("/{agent_id}/execute", response_model=AgentExecutionResponse)
+@requires_permission("agent.execute")
 async def execute_agent(
     agent_id: UUID,
     request: AgentExecutionRequest,
@@ -439,6 +442,7 @@ async def list_executions(
 
 # Agent memory endpoints
 @router.post("/{agent_id}/memories", response_model=AgentMemoryResponse)
+@requires_permission("agent.execute")
 async def create_memory(
     agent_id: UUID,
     request: AgentMemoryRequest,
@@ -505,6 +509,7 @@ logger = logging.getLogger(__name__)
 
 
 @router.post("/refine-prompt", response_model=PromptRefinementResponse)
+@requires_permission("agent.create")
 async def refine_agent_prompt(
     request: PromptRefinementRequest,
     session: AsyncSession = Depends(get_async_db)

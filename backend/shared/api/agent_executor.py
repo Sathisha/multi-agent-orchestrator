@@ -5,6 +5,7 @@ from datetime import datetime
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
+from .dependencies import requires_permission
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
 
@@ -218,6 +219,7 @@ async def list_agent_executions(
 
 
 @router.post("/cleanup")
+@requires_permission("system.configure")
 async def cleanup_stale_executions(
     max_age_hours: int = 24,
     session: AsyncSession = Depends(get_async_db)

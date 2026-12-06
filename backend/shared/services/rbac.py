@@ -78,6 +78,17 @@ class RBACService:
         result = await self.session.execute(query)
         return result.scalar_one_or_none()
     
+    async def get_default_role(self) -> Optional[Role]:
+        """Role given to new users when none is specified (is_default=True)."""
+        query = (
+            select(Role)
+            .where(Role.is_default.is_(True), Role.is_deleted.is_(False))
+            .order_by(Role.permission_level.asc().nulls_last())
+            .limit(1)
+        )
+        result = await self.session.execute(query)
+        return result.scalar_one_or_none()
+
     async def get_role_by_id(self, role_id: UUID) -> Optional[Role]:
         """Get role by ID."""
         query = select(Role).where(
@@ -169,62 +180,53 @@ class RBACService:
         assigned_by: Optional[UUID] = None
     ) -> bool:
         """Assign a role to a user."""
-        # Get the user and role
         user = await self.session.get(User, user_id)
         if not user:
             raise ValueError("User not found")
-        
+
         role = await self.session.get(Role, role_id)
-        if not role:
+        if not role or role.is_deleted:
             raise ValueError("Role not found")
-        
-        # Check if assignment already exists
-        if role in user.roles:
+
+        existing = await self.session.get(UserRole, (user_id, role_id))
+        if existing:
             raise ValueError("User already has this role assigned")
-        
-        # Add the role to the user
-        user.roles.append(role)
+
+        self.session.add(UserRole(user_id=user_id, role_id=role_id, assigned_by=assigned_by))
         await self.session.commit()
-        
+
         logger.info(f"Assigned role {role_id} to user {user_id}")
         return True
-    
+
     async def remove_role_from_user(self, user_id: UUID, role_id: UUID) -> bool:
         """Remove a role from a user."""
-        # Get the user
-        user = await self.session.get(User, user_id, options=[selectinload(User.roles)])
-        if not user:
+        assignment = await self.session.get(UserRole, (user_id, role_id))
+        if not assignment:
             return False
-        
-        # Find and remove the role
-        role_to_remove = None
-        for role in user.roles:
-            if role.id == role_id:
-                role_to_remove = role
-                break
-        
-        if not role_to_remove:
-            return False
-        
-        user.roles.remove(role_to_remove)
+
+        await self.session.delete(assignment)
         await self.session.commit()
-        
+
         logger.info(f"Removed role {role_id} from user {user_id}")
         return True
-    
+
     async def get_user_roles(self, user_id: UUID) -> List[Role]:
-        """Get all active roles for a user."""
-        user = await self.session.get(
-            User, 
-            user_id, 
-            options=[selectinload(User.roles).selectinload(Role.permissions)]
+        """Get all active, unexpired roles for a user, with their permissions."""
+        from sqlalchemy import or_, func
+
+        query = (
+            select(Role)
+            .join(UserRole, UserRole.role_id == Role.id)
+            .options(selectinload(Role.permissions))
+            .where(
+                UserRole.user_id == user_id,
+                Role.is_deleted.is_(False),
+                or_(UserRole.expires_at.is_(None), UserRole.expires_at > func.now()),
+            )
         )
-        
-        if not user:
-            return []
-        
-        return [role for role in user.roles if not role.is_deleted]
-    
+        result = await self.session.execute(query)
+        return list(result.scalars().unique().all())
+
     async def get_user_permissions(self, user_id: UUID) -> Set[str]:
         """Get all permissions for a user through their roles."""
         roles = await self.get_user_roles(user_id)
@@ -232,7 +234,8 @@ class RBACService:
         
         for role in roles:
             for permission in role.permissions:
-                permissions.add(permission.name)
+                if not permission.is_deleted:
+                    permissions.add(permission.name)
         
         return permissions
     

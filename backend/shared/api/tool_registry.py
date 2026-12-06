@@ -6,6 +6,7 @@ from typing import List, Optional, Dict, Any
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
+from .dependencies import requires_permission
 from fastapi.security import HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -138,6 +139,7 @@ async def validate_tool(
 
 
 @router.post("/{tool_id}/execute", response_model=ToolExecutionResponse)
+@requires_permission("agent.execute")
 async def execute_tool(
     tool_id: UUID,
     execution_request: ToolExecutionRequest,

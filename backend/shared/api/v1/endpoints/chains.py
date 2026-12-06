@@ -22,7 +22,7 @@ from shared.schemas.chain import (
     ChainNodeResponse, ChainEdgeResponse, ChainNodeSchema
 )
 from shared.api.auth import get_current_user_or_api_key, get_current_user
-from shared.api.dependencies import accepts_api_key
+from shared.api.dependencies import accepts_api_key, requires_permission
 from shared.services.chain_orchestrator import (
     ChainOrchestratorService,
     ChainValidationError,
@@ -51,6 +51,7 @@ def get_chain_orchestrator_service() -> ChainOrchestratorService:
 # ============================================================================
 
 @router.post("", response_model=ChainResponse, status_code=status.HTTP_201_CREATED)
+@requires_permission("workflow.create")
 async def create_chain(
     request: ChainCreateRequest,
     session: AsyncSession = Depends(get_async_db)
@@ -479,6 +480,7 @@ async def delete_chain(
 # ============================================================================
 
 @router.post("/{chain_id}/validate", response_model=ChainValidationResult)
+@requires_permission("workflow.view")
 async def validate_chain(
     chain_id: UUID,
     session: AsyncSession = Depends(get_async_db),
@@ -507,6 +509,7 @@ async def validate_chain(
 
 @router.post("/{chain_id}/execute", response_model=ChainExecutionResponse, status_code=status.HTTP_202_ACCEPTED)
 @accepts_api_key
+@requires_permission("workflow.execute")
 async def execute_chain(
     chain_id: UUID,
     request: ChainExecuteRequest,
@@ -708,6 +711,7 @@ async def get_execution_status(
 
 
 @router.post("/executions/{execution_id}/cancel", status_code=status.HTTP_204_NO_CONTENT)
+@requires_permission("workflow.execute")
 async def cancel_execution(
     execution_id: UUID,
     session: AsyncSession = Depends(get_async_db),
