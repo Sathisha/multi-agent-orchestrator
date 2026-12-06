@@ -262,11 +262,7 @@ class AgentExecutorService(BaseService):
         try:
             # Create memory service if needed
             if self.memory_service is None:
-                try:
-                    from ..services.memory_manager import create_memory_manager_service
-                    self.memory_service = await create_memory_manager_service(self.session, "default")
-                except ImportError:
-                    logger.warning("Could not import memory manager service")
+                self.memory_service = await self._create_memory_service(self.session)
                     
             # Execute logic inline
             return await self._execute_agent_logic(context)
@@ -377,7 +373,7 @@ class AgentExecutorService(BaseService):
                 # this avoids "another operation in progress" errors by not sharing sessions
                 executor = AgentExecutorService(session)
                 logger.debug(f"[EXEC-BG] Creating memory service for execution {context.execution_id}")
-                executor.memory_service = await create_memory_manager_service(session, "default")
+                executor.memory_service = await self._create_memory_service(session)
                 logger.debug(f"[EXEC-BG] Memory service created, executing logic for {context.execution_id}")
                 await executor._execute_agent_logic(context)
                 logger.info(f"[EXEC-BG] Background execution completed for {context.execution_id}")
@@ -759,6 +755,16 @@ class AgentExecutorService(BaseService):
             logger.debug(f"[EXEC-LOGIC] Cleaning up execution {context.execution_id}")
             self._cleanup_execution(context.execution_id)
             logger.debug(f"[EXEC-LOGIC] Cleanup completed for execution {context.execution_id}")
+
+    @staticmethod
+    async def _create_memory_service(session: AsyncSession):
+        """Memory is optional: if its backend (e.g. the embedding service) is unreachable,
+        the run continues without memory instead of failing."""
+        try:
+            return await create_memory_manager_service(session, "default")
+        except Exception as e:
+            logger.error(f"Memory service unavailable, running without memory: {e}")
+            return None
 
     # --- Guardrail helpers -------------------------------------------------
 

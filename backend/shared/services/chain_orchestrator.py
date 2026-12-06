@@ -177,7 +177,7 @@ class ChainOrchestratorService(BaseService):
                 connected_nodes.add(edge.target_node_id)
             
             disconnected = set(node_map.keys()) - connected_nodes
-            if len(disconnected) > 1:  # More than just a start node
+            if disconnected and len(node_map) > 1:  # a single-node chain needs no edges
                 warnings.append(f"Chain has {len(disconnected)} disconnected nodes: {list(disconnected)}")
             
             # Check for start and end nodes
@@ -995,7 +995,7 @@ class ChainOrchestratorService(BaseService):
             }
             
         # 2. Apply Input Mapping if defined (overrides/augments base input)
-        input_map = node.config.get('input_map')
+        input_map = (node.config or {}).get('input_map')
         if input_map:
             mapped_input = {}
             for key, value in input_map.items():
@@ -1072,7 +1072,7 @@ class ChainOrchestratorService(BaseService):
         logger.info(f"Executing agent {agent.name} (node {node.node_id})")
         
         # Prepare agent logic with support for Structured Output
-        output_schema = node.config.get('output_schema')
+        output_schema = (node.config or {}).get('output_schema')
         
         # Always create a new executor with the CURRENT session to support parallelism
         # self.agent_executor might hold a shared/stale session
@@ -1194,7 +1194,7 @@ class ChainOrchestratorService(BaseService):
         context: Dict[str, Any]
     ) -> Dict[str, Any]:
         """Execute an aggregator node (combines multiple inputs)."""
-        aggregation_type = node.config.get('aggregation_type', 'merge')
+        aggregation_type = (node.config or {}).get('aggregation_type', 'merge')
         
         # Get inputs
         inputs = input_data.get('inputs', [])

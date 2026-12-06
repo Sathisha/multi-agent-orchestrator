@@ -71,7 +71,6 @@ class TestChainOrchestrator:
             description="Test Agent",
             type=AgentType.CHATBOT,
             status=AgentStatus.ACTIVE,
-            template_id="chatbot-basic"
         )
         async_session.add(real_agent)
         await async_session.flush()

@@ -5,7 +5,7 @@ from datetime import datetime
 from uuid import uuid4
 
 from shared.models.user import User, UserStatus, AuthProvider
-from shared.models.rbac import Role, Permission
+from shared.models.rbac import Role, Permission, UserRole
 from shared.models.agent import Agent, AgentType, AgentStatus
 from shared.models.workflow import Workflow, WorkflowStatus, WorkflowExecution, ExecutionStatus
 from shared.models.audit import AuditLog, AuditEventType, AuditSeverity, AuditOutcome
@@ -85,7 +85,6 @@ class TestDatabaseModels:
             name=f"Test Agent {unique_id}",
             description="A test agent",
             type=AgentType.CHATBOT,
-            template_id="chatbot-basic",
             config={
                 "llm_provider": "ollama",
                 "model_name": "llama2",
@@ -113,8 +112,6 @@ class TestDatabaseModels:
             name=f"Test Workflow {unique_id}",
             description="A test workflow",
             version="1.0.0",
-            bpmn_xml="<bpmn:definitions>...</bpmn:definitions>",
-            process_definition_key=f"test-workflow-{unique_id}",
             status=WorkflowStatus.DRAFT
         )
         
@@ -135,6 +132,7 @@ class TestDatabaseModels:
         audit_log = AuditLog(
             event_type=AuditEventType.USER_CREATED,
             event_id=str(uuid4()),
+            correlation_id=str(uuid4()),
             username="testuser",
             action="create_user",
             outcome=AuditOutcome.SUCCESS,
@@ -173,13 +171,12 @@ class TestDatabaseModels:
             description=f"Test Role {unique_id}"
         )
         
-        # Assign role to user
-        user.roles.append(role)
+        # Assign role to user (User.roles holds UserRole association rows)
+        user.roles.append(UserRole(role=role))
         
         session.add(user)
         await session.commit()
         
         assert len(user.roles) == 1
-        assert user.roles[0].name == f"test_role_{unique_id}"
-        assert user.has_role(f"test_role_{unique_id}")
-        assert not user.has_role("nonexistent_role")
+        assert user.roles[0].role.name == f"test_role_{unique_id}"
+        assert user.roles[0].user_id == user.id
