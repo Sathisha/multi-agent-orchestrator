@@ -247,8 +247,6 @@ async def mock_db_init(async_engine):
          patch("shared.services.monitoring.monitoring_service.stop", new_callable=AsyncMock), \
          patch("shared.services.agent_executor.lifecycle_manager.start_monitoring", new_callable=AsyncMock), \
          patch("shared.services.agent_executor.lifecycle_manager.stop_monitoring", new_callable=AsyncMock), \
-         patch("shared.services.agent_state_manager.global_state_manager.start_global_monitoring", new_callable=AsyncMock), \
-         patch("shared.services.agent_state_manager.global_state_manager.stop_global_monitoring", new_callable=AsyncMock), \
          patch("shared.database.connection.AsyncSessionLocal", side_effect=session_factory), \
          patch("shared.services.agent_executor.AsyncSessionLocal", side_effect=session_factory), \
          patch("shared.services.audit.AuditService.log_event", new_callable=AsyncMock):
