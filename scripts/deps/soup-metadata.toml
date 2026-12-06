@@ -105,7 +105,7 @@ typescript = { purpose = "Type checking", risk = "low", reviewed = "2026-12-06" 
 ts-node = { purpose = "Runs the bridge from TypeScript source (the image's start command)", risk = "medium", reviewed = "2026-12-06" }
 
 [images]
-"python" = { purpose = "Backend runtime base image", risk = "high", reviewed = "2026-12-06" }
+"python" = { purpose = "Backend runtime and tool sandbox base image", risk = "high", reviewed = "2026-12-06" }
 "node" = { purpose = "Frontend build and MCP bridge runtime", risk = "high", reviewed = "2026-12-06" }
 "nginx" = { purpose = "Serves the frontend", risk = "high", reviewed = "2026-12-06" }
 "postgres" = { purpose = "Primary database", risk = "high", reviewed = "2026-12-06" }
@@ -116,3 +116,4 @@ ts-node = { purpose = "Runs the bridge from TypeScript source (the image's start
 "prom/prometheus" = { purpose = "Metrics", risk = "low", reviewed = "2026-12-06" }
 "apache/superset" = { purpose = "Dashboards", risk = "medium", reviewed = "2026-12-06", notes = "Ships with admin/admin by default" }
 "fluent/fluentd" = { purpose = "Log shipping", risk = "low", reviewed = "2026-12-06" }
+"docker" = { purpose = "Docker CLI base for the tool runner, which starts sandbox containers", risk = "high", reviewed = "2026-12-06", notes = "Runner gets the engine socket; keep it on the internal tool-runner network only" }

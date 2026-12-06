@@ -1,0 +1,44 @@
+# Tool runner: unit tests, then escape tests against real sandbox containers.
+name: Tool runner tests
+
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tool-runner-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Unit and sandbox escape tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tool-runner
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - name: Unit tests
+        run: uv run --no-project --python 3.11 --with pytest python -m pytest tests -q -p no:cacheprovider
+
+      - name: Build sandbox image
+        run: docker build -f Dockerfile.sandbox -t multi-agent-orchestrator-tool-sandbox:local .
+
+      - name: Escape tests
+        env:
+          TOOL_SANDBOX_LIVE_TESTS: "1"
+        run: |
+          docker network create tool-egress
+          uv run --no-project --python 3.11 --with pytest python -m pytest tests/test_sandbox_live.py -q -p no:cacheprovider
+
+      - name: Build runner image
+        run: docker build -t multi-agent-orchestrator-tool-runner:local .

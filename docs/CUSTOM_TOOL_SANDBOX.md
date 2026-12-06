@@ -1,120 +1,114 @@
-# Custom tool sandbox: status and plan
+# Custom tool sandbox
 
-## Where things stand
+Custom tools are Python source stored in the `tools` table. This page covers
+who may run them, where they run, and what is still to do.
 
-Custom tools are Python source stored in the `tools` table and run by
-`ToolRegistryService._execute_custom_tool`. Before this change the backend ran
-that code with `python -c` inside its own container, with the full process
-environment (database URL, LLM API keys, secret key), no timeout, and the same
-network access as the API (Postgres, Redis, Ollama, Keycloak).
+## Policy
 
-What the code does now (`backend/shared/services/custom_tool_sandbox.py`):
+| Code | Runs when |
+|---|---|
+| Built-in tools (`builtin_tools.py`) and sample tools (`seed_data.py`) | Always. Matched by SHA-256 of the exact shipped source, so an edited copy is user code. |
+| Anything else (written or edited by a user) | Only with `CUSTOM_TOOLS_ENABLED=true`. Default `false`. |
 
-| Code | Runs when | Why |
+Policy lives in `backend/shared/services/custom_tool_sandbox.py`.
+
+## Where tool code runs
+
+`TOOL_SANDBOX_BACKEND` picks the backend:
+
+| Backend | Used by | Isolation |
 |---|---|---|
-| Built-in tools (`builtin_tools.py`) and sample tools (`seed_data.py`) | Always | Shipped with the repo and reviewed. Matched by SHA-256 of the exact source, so an edited copy is treated as user code. |
-| Anything else (written or edited by a user) | Only with `CUSTOM_TOOLS_ENABLED=true` | Not sandboxed yet. Default is `false`. |
+| `runner` | Docker Compose (dev and prod) | One throwaway container per call, started by the `tool-runner` service. A real boundary. |
+| `local` | Default outside Compose, unit tests | Child process of the backend with a scrubbed environment, timeout and rlimits. **Not** a boundary: same user, same network. |
 
-Every run, trusted or not, also gets best-effort hardening:
+If `TOOL_SANDBOX_BACKEND=runner` but `TOOL_RUNNER_TOKEN` is not set, built-in
+tools fall back to `local` (as before the runner existed) and user-written tools
+are refused. Nothing silently runs user code outside the sandbox.
 
-* a separate interpreter started with `-I` in a throwaway temp directory;
-* an environment reduced to `PATH`, locale, proxy and CA-bundle variables, so
-  database URLs and API keys are not inherited;
-* inputs passed as JSON on stdin (not pasted into source), the result read from
-  a private channel the tool cannot forge by printing;
-* a wall-clock timeout (tool setting or override, capped at 300 s) that kills
-  the process group, plus CPU, memory (512 MB), file-size and core-dump limits.
-
-**This is not a security boundary.** The child runs as the same OS user on the
-same network. Malicious code can still read `/proc/<pid>/environ` of the API
-process, read files the backend can read (including any `.env`), and connect to
-Postgres or Redis. That is why user code stays off by default.
-
-## Target design
-
-Run tool code in a separate, disposable sandbox that holds no secrets and has
-no route to internal services.
+### The runner
 
 ```
-backend ──(HTTP, internal network, shared token)──► tool-runner ──► one sandbox per call
-                                                                    (gVisor container or microVM)
+backend ──HTTP + bearer token──► tool-runner ──docker run──► sandbox container (one per call)
+         (tool-runner-net,        (no DB or LLM               (tool-sandbox image)
+          internal only)           secrets)
 ```
 
-### 1. A `ToolSandbox` interface in the backend
+* **`tool-runner/`** is a small, standard-library-only Python service. It
+  checks the bearer token (`TOOL_RUNNER_TOKEN`, at least 32 characters; without
+  it every call gets 503), validates the request, limits concurrency and starts
+  a container through the Docker CLI.
+* **Each sandbox container** runs with:
+  * `--network none`, or the isolated `tool-egress` network for tools that need
+    the internet (see below);
+  * `--read-only` root, a 16 MB `noexec` tmpfs at `/tmp`, nothing mounted;
+  * `--cap-drop ALL`, `no-new-privileges`, the default seccomp profile, UID 65534;
+  * 256 MB memory with no swap, half a CPU, 64 processes, 256 open files;
+  * a wall-clock limit inside (`SIGALRM`) and outside (`docker kill`), capped at
+    120 s; output capped at 1 MB;
+  * `--runtime runsc` (gVisor) when `TOOL_SANDBOX_RUNTIME=runsc`.
+* **The sandbox image** (`tool-runner/Dockerfile.sandbox`) is
+  `python:3.11-slim` plus `httpx`, `requests`, `beautifulsoup4` and `pytz`,
+  installed with `--require-hashes` from `sandbox-requirements.txt`. That is
+  every package the shipped tools import. Tools cannot `pip install`.
+* **The harness** reads the call as JSON on stdin and writes one JSON result to
+  stdout. Tool `print` output goes to stderr, so a tool cannot forge a result.
 
-```python
-class ToolSandbox(Protocol):
-    async def run(self, code: str, entry_point: str, inputs: dict,
-                  context: dict, limits: Limits, egress: list[str]) -> Any: ...
-```
+### Network access
 
-Implementations, picked by `TOOL_SANDBOX_BACKEND`:
+* Built-in and sample tools get network access (web search, Wikipedia, weather).
+* User tools get none unless their `network_access` field is `true`
+  (`POST/PUT /tools`, stored in `tool_metadata`).
+* With network access, the container joins `tool-egress`, a bridge network
+  that no other service is on. Names such as `postgres`, `redis` or `ollama` do
+  not resolve, and Docker isolates bridge networks from each other.
+* Ports published on the host (for example Postgres on 5432) can still be
+  reached through the host's address. The egress proxy below closes that gap.
 
-* `local` – today's hardened subprocess. Development only, user code still
-  gated by `CUSTOM_TOOLS_ENABLED`.
-* `runner` – calls the `tool-runner` service below. The production default.
-* `remote` (optional) – a hosted sandbox API (E2B, Modal, Daytona and similar)
-  for deployments that cannot run their own isolation.
+### gVisor
 
-### 2. A separate `tool-runner` service
+On a Linux host, install gVisor
+([docs](https://gvisor.dev/docs/user_guide/install/)), register `runsc` with
+Docker, and set `TOOL_SANDBOX_RUNTIME=runsc`. Tools then run against gVisor's
+user-space kernel instead of the host kernel. Docker Desktop on Windows and
+macOS has no `runsc`; leave the variable empty there and the hardened `runc`
+settings above apply.
 
-A small service with its own image and **no** database, Redis or LLM
-credentials. The backend never gets the Docker socket; only the runner talks to
-the container runtime. For each call the runner starts a fresh container:
+### The Docker socket
 
-* runtime `runsc` (gVisor) where the host supports it, plain `runc` with the
-  flags below as the fallback (for example Docker Desktop on Windows);
-* `--network none` by default, `--read-only` root with a small `tmpfs` for
-  `/tmp`, `--cap-drop ALL`, `--security-opt no-new-privileges`, default
-  seccomp profile, non-root UID;
-* `--memory`, `--cpus`, `--pids-limit` and a hard wall-clock kill;
-* a pinned image with an allow-listed set of packages (`httpx`, `requests`,
-  standard library). No `pip install` at run time.
+The runner needs the engine socket, which is equivalent to root on the host.
+That is why it is only on `tool-runner-net` (internal, backend-only), needs the
+token, has no other secrets and only ever runs the configured image with fixed
+flags. For more defence, run Docker rootless or put a socket proxy that only
+allows `containers/create|start|attach|kill` in front of it.
 
-A pool of pre-warmed containers can come later if start-up latency matters.
-Firecracker microVMs give a stronger boundary but need KVM on the host, so they
-fit a Linux server deployment rather than a laptop; the interface allows either.
+## Testing
 
-### 3. Network egress per tool
+* `backend/tests/unit/test_custom_tool_sandbox.py`: policy, local runner,
+  runner client and fallback rules.
+* `tool-runner/tests/test_runner.py`: command flags, request validation, auth.
+* `tool-runner/tests/test_sandbox_live.py`: escape tests against real
+  containers. They cover these cases: no secrets in the environment, UID
+  65534, no network, internal names don't resolve, read-only root, fork-bomb
+  contained, memory limit, timeout and output cap. CI runs them in the
+  *Tool runner tests* workflow.
 
-Tools such as weather or Wikipedia need the internet but never the internal
-network. Give each tool an `allowed_hosts` list. When it is non-empty, attach
-the sandbox to an egress-only network whose only route out is a filtering proxy
-that allows those hosts and blocks private, link-local and metadata address
-ranges. This also fixes the SSRF path for the built-in `http_fetch` tool.
+## Turning user tools on
 
-### 4. Secrets per tool, never from the environment
+1. Set `TOOL_RUNNER_TOKEN` in `.env` (`openssl rand -hex 32`) and keep
+   `TOOL_SANDBOX_BACKEND=runner`.
+2. On Linux, install gVisor and set `TOOL_SANDBOX_RUNTIME=runsc`.
+3. Set `CUSTOM_TOOLS_ENABLED=true` and restart the backend.
 
-If a tool needs an API key, store it encrypted against that tool and pass it in
-`context["secrets"]` for that call only. Nothing is inherited from the runner's
-environment.
+## Still to do
 
-### 5. Guardrails and audit
-
-* Treat tool output as untrusted input to the model (ties in with the
-  guardrails work).
-* Log every run: tool id and code hash, caller, duration, exit reason, bytes
-  out, blocked egress attempts.
-* Only owners or admins can create or edit custom tools; a code change resets
-  the tool to `draft` until it is validated again.
-
-## Re-enabling user tools
-
-Turn `CUSTOM_TOOLS_ENABLED` into "allowed when the sandbox backend is not
-`local`" once all of these hold:
-
-1. The `runner` backend is deployed and is the default in Compose files.
-2. Tests show a tool cannot read backend environment variables, reach
-   Postgres/Redis/Ollama/Keycloak or cloud metadata, write outside `/tmp`,
-   fork-bomb, or outlive its timeout.
-3. Egress allow-lists and per-tool secrets are in place.
-4. Create/edit endpoints require authentication and ownership (tracked in the
-   endpoint auth work).
-
-## Suggested order
-
-1. (done) Default-off flag, trusted-code allow-list, hardened local runner.
-2. `ToolSandbox` interface plus `runner` service with Docker hardening flags.
-3. gVisor runtime where available, escape tests in CI.
-4. Egress proxy and per-tool `allowed_hosts`.
-5. Per-tool secrets, audit log, then flip the default.
+1. **Egress proxy.** Per-tool `allowed_hosts`, enforced by a filtering proxy
+   that blocks private, link-local and metadata ranges. This also fixes the
+   SSRF path in the built-in `http_fetch` tool.
+2. **Per-tool secrets.** Store API keys encrypted against the tool and pass
+   them in `context["secrets"]` for that call only.
+3. **Audit log.** Record tool id, code hash, caller, duration, exit reason
+   and blocked egress for each run.
+4. **UI.** Add a "Network access" switch to the tool editor. The API already
+   accepts `network_access`.
+5. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
+   cost per call matters.

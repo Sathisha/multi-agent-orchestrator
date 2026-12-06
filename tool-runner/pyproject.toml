@@ -1,0 +1,9 @@
+[project]
+name = "tool-runner"
+version = "0.1.0"
+description = "Runs custom tool code in disposable, hardened containers"
+requires-python = ">=3.11"
+dependencies = []  # standard library only
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

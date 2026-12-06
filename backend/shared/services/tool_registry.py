@@ -26,8 +26,9 @@ from .custom_tool_sandbox import (
     CustomToolRunError,
     CustomToolsDisabledError,
     ensure_execution_allowed,
+    execute_tool_code,
     resolve_timeout,
-    run_tool_code,
+    tool_needs_network,
 )
 # from ..services.rbac import RBACService # RBAC Disabled for single-tenant simplified
 from ..logging.config import get_logger
@@ -390,7 +391,8 @@ class ToolRegistryService(BaseService):
             raise ToolExecutionError("Tool has no code")
 
         # User-supplied code is refused unless the operator opted in; code that
-        # ships with the repo (built-in and sample tools) always runs.
+        # ships with the repo (built-in and sample tools) always runs. Where it
+        # runs (tool-runner sandbox or local process) is TOOL_SANDBOX_BACKEND.
         try:
             ensure_execution_allowed(tool.code, tool.name)
         except CustomToolsDisabledError as e:
@@ -399,12 +401,15 @@ class ToolRegistryService(BaseService):
 
         timeout = resolve_timeout(timeout_override, getattr(tool, "timeout_seconds", None))
         try:
-            return await run_tool_code(
+            return await execute_tool_code(
                 tool.code,
                 inputs,
                 context,
                 timeout=timeout,
                 entry_point=getattr(tool, "entry_point", None) or "execute",
+                network=tool_needs_network(
+                    tool.code, getattr(tool, "tool_config_metadata", None)
+                ),
             )
         except CustomToolRunError as e:
             raise ToolExecutionError(str(e)) from e
