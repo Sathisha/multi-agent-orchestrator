@@ -161,6 +161,12 @@ allows `containers/create|start|attach|kill` in front of it.
   contained, memory limit, timeout and output cap. CI runs them in the
   *Tool runner tests* workflow.
 
+## In the UI
+
+A tool's page (Tools, then the tool) has a **Network and secrets** card. In
+edit mode it has the network switch, the allowed hosts (one per line) and the
+secrets: add a name and value, or remove one. Values are never shown again.
+
 ## Turning user tools on
 
 1. Set `TOOL_RUNNER_TOKEN` in `.env` (`openssl rand -hex 32`) and keep
@@ -172,8 +178,5 @@ allows `containers/create|start|attach|kill` in front of it.
 
 1. **Audit log.** Record tool id, code hash, caller, duration, exit reason
    and blocked egress for each run (the proxy already logs blocked egress).
-2. **UI.** Add a "Network access" switch, an allowed hosts field and a
-   secrets editor to the tool editor. The API already accepts
-   `network_access`, `allowed_hosts` and `secrets`.
-3. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
+2. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
    cost per call matters.
