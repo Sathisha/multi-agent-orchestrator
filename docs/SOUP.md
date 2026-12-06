@@ -1062,6 +1062,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | ollama/ollama | latest | Local model serving | medium | 2026-12-06 | Tag `latest` is not reproducible; pin a version or digest; used in docker-compose.yml, infrastructure/docker/ollama/Dockerfile |
 | postgres | 15-alpine | Primary database | high | 2026-12-06 | used in docker-compose.yml |
 | prom/prometheus | v2.47.0 | Metrics | low | 2026-12-06 | used in docker-compose.yml |
-| python | 3.11-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in backend/Dockerfile, backend/Dockerfile.agent-executor, tool-runner/Dockerfile.sandbox |
+| python | 3.11-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in tool-runner/Dockerfile.sandbox |
+| python | 3.13-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in backend/Dockerfile, backend/Dockerfile.agent-executor |
 | quay.io/keycloak/keycloak | 22.0 | Identity provider | high | 2026-12-06 | used in docker-compose.yml |
 | redis | 7-alpine | Cache and sessions | medium | 2026-12-06 | used in docker-compose.yml |
