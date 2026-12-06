@@ -24,6 +24,7 @@ from ..models.tool import MCPServerRequest, MCPServerResponse, merge_masked_secr
 from ..models.audit import AuditLog, AuditEventType
 from ..logging.config import get_logger
 from ..services.mcp_client_service import MCPClientService
+from ..core.outbound import safe_client_session, validate_outbound_url
 
 logger = get_logger(__name__)
 
@@ -68,6 +69,9 @@ class MCPGatewayService:
             )
             if existing_server.scalar_one_or_none():
                 raise ValueError(f"MCP server with name '{server_request.name}' already exists")
+
+            # Refuse URLs that point at private or internal addresses (SSRF).
+            await validate_outbound_url(server_request.base_url)
             
             # Create MCP server instance
             mcp_server = MCPServer(
@@ -248,6 +252,8 @@ class MCPGatewayService:
             
             # Update server fields
             update_data = server_request.model_dump(exclude_unset=True)
+            if update_data.get("base_url"):
+                await validate_outbound_url(update_data["base_url"])
             for secret_field in ("auth_config", "env_vars"):
                 if secret_field in update_data:
                     update_data[secret_field] = merge_masked_secrets(
@@ -633,7 +639,7 @@ class MCPGatewayService:
             # Create HTTP session if not exists
             if server.id not in self._session_pool:
                 timeout = aiohttp.ClientTimeout(total=server.timeout_seconds)
-                self._session_pool[server.id] = aiohttp.ClientSession(timeout=timeout)
+                self._session_pool[server.id] = safe_client_session(timeout=timeout)
             
             session = self._session_pool[server.id]
             
@@ -673,6 +679,7 @@ class MCPGatewayService:
                 headers.update(self._prepare_auth_headers(server))
             
             # Connect to WebSocket
+            await validate_outbound_url(server.url)
             websocket = await websockets.connect(
                 server.url,
                 extra_headers=headers,

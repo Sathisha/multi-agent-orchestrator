@@ -85,6 +85,9 @@ services:
       - SECURITY_SECRET_KEY=${SECURITY_SECRET_KEY:-your-secret-key-change-in-production}
       - SECURITY_ENCRYPTION_KEY=${SECURITY_ENCRYPTION_KEY:-}
       - SECURITY_ALLOW_SELF_REGISTRATION=${SECURITY_ALLOW_SELF_REGISTRATION:-false}
+      # Knowledge-base websites and MCP server URLs may not reach private addresses.
+      # Comma-separated hosts or CIDRs that are trusted anyway (the bundled MCP bridge is allowed).
+      - OUTBOUND_ALLOWED_PRIVATE_HOSTS=${OUTBOUND_ALLOWED_PRIVATE_HOSTS:-mcp-bridge,ai-agent-framework-mcp-bridge}
     ports:
       - "8001:8000"
     volumes:
