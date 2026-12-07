@@ -73,9 +73,29 @@ Guardrails run on every agent run and fail closed. Details in [GUARDRAILS.md](GU
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENT_RUNTIME_NATIVE_TOOLS` | `false` | Use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic) instead of a prompt that picks the tool. Other providers keep the prompt-based path. |
+| `AGENT_RUNTIME_NATIVE_TOOLS` | `false` | Use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama) instead of a prompt that picks the tool. Other providers keep the prompt-based path. |
 | `AGENT_RUNTIME_MAX_STEPS` | `5` | Model calls per run before tools are switched off (1 to 20) |
 | `AGENT_RUNTIME_MAX_TOOL_CALLS` | `10` | Tool executions per run (1 to 50) |
+
+## MCP servers
+
+Details in [MCP_SERVERS.md](MCP_SERVERS.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MCP_STDIO_ENABLED` | `false` | Allow MCP servers that run as local commands on the backend host |
+| `MCP_TIMEOUT_SECONDS` | `30` | Connect and per-request timeout for MCP servers |
+
+## Tracing
+
+Details in [TRACING.md](TRACING.md).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TRACING_ENABLED` | `false` | Export OpenTelemetry traces for chain runs, agent runs, model calls and tool calls |
+| `TRACING_EXPORTER` | `otlp` | `otlp` (gRPC) or `console` (stdout, for debugging) |
+| `TRACING_SAMPLE_RATIO` | `1.0` | Share of new traces to keep (0 to 1) |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4317` | Collector address (standard OpenTelemetry variable; `OTEL_EXPORTER_OTLP_HEADERS` works too) |
 
 ## Custom tools and the sandbox
 
