@@ -1,6 +1,7 @@
 import re
 from enum import Enum
 from typing import Optional, List, Dict, Any
+from datetime import datetime
 from uuid import UUID
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -170,6 +171,7 @@ class ToolRequest(BaseModel):
     version: Optional[str] = "1.0.0"
     tool_type: ToolType = ToolType.CUSTOM
     code: Optional[str] = None
+    entry_point: Optional[str] = "execute"
     input_schema: Optional[Dict[str, Any]] = {}
     output_schema: Optional[Dict[str, Any]] = {}
     category: Optional[str] = None
@@ -202,6 +204,37 @@ class ToolRequest(BaseModel):
             )
         return self
 
+class ToolUpdateRequest(BaseModel):
+    """Partial update: only the fields sent are changed."""
+    name: Optional[str] = None
+    description: Optional[str] = None
+    version: Optional[str] = None
+    tool_type: Optional[ToolType] = None
+    status: Optional[ToolStatus] = None
+    code: Optional[str] = None
+    entry_point: Optional[str] = None
+    input_schema: Optional[Dict[str, Any]] = None
+    output_schema: Optional[Dict[str, Any]] = None
+    category: Optional[str] = None
+    tags: Optional[List[str]] = None
+    capabilities: Optional[List[str]] = None
+    timeout_seconds: Optional[int] = None
+    network_access: Optional[bool] = None
+    allowed_hosts: Optional[List[str]] = None
+    # Write-only, as in ToolRequest.
+    secrets: Optional[Dict[str, Optional[str]]] = Field(default=None, repr=False)
+
+    @field_validator("secrets")
+    @classmethod
+    def _check_secrets(cls, value):
+        return validate_secret_changes(value)
+
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _normalize_hosts(cls, value):
+        return None if value is None else normalize_allowed_hosts(value)
+
+
 class ToolResponse(BaseModel):
     id: UUID
     name: str
@@ -209,22 +242,28 @@ class ToolResponse(BaseModel):
     version: str
     tool_type: ToolType
     status: ToolStatus
+    code: Optional[str] = None
+    entry_point: Optional[str] = None
+    timeout_seconds: Optional[int] = None
     input_schema: Dict[str, Any]
     output_schema: Dict[str, Any]
     category: Optional[str]
     tags: List[str]
     capabilities: List[str]
     usage_count: int
-    last_used_at: Optional[Any] # datetime
+    last_used_at: Optional[datetime]
     average_execution_time: Optional[int]
-    last_validated_at: Optional[Any] # datetime
+    last_validated_at: Optional[datetime]
     validation_errors: List[str]
     network_access: bool = False
     allowed_hosts: List[str] = []
     # Names only; values are never returned.
     secret_names: List[str] = []
-    created_at: Any
-    updated_at: Any
+    # Set for tools discovered on an MCP server.
+    mcp_server_id: Optional[UUID] = None
+    mcp_tool_name: Optional[str] = None
+    created_at: datetime
+    updated_at: datetime
 
     class Config:
         from_attributes = True
@@ -235,7 +274,8 @@ class ToolDiscoveryResponse(BaseModel):
     capabilities: List[str]
 
 class ToolExecutionRequest(BaseModel):
-    tool_id: UUID
+    # Optional and ignored by POST /tools/{tool_id}/execute, which uses the path's id.
+    tool_id: Optional[UUID] = None
     inputs: Dict[str, Any]
     context: Optional[Dict[str, Any]] = None
     timeout_override: Optional[int] = None
@@ -345,11 +385,11 @@ class MCPServerResponse(BaseModel):
             for key, val in (value or {}).items()
         }
     
-    last_connected_at: Optional[Any]
+    last_connected_at: Optional[datetime]
     error_count: int
     tool_count: Optional[int] = 0
-    created_at: Any
-    updated_at: Any
+    created_at: Optional[datetime] = None
+    updated_at: Optional[datetime] = None
 
     class Config:
         from_attributes = True

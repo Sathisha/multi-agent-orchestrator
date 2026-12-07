@@ -87,6 +87,7 @@ eslint = { purpose = "Linter", risk = "low", reviewed = "2026-12-06" }
 eslint-plugin-react = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
 eslint-plugin-react-hooks = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
 jsdom = { purpose = "DOM for tests", risk = "low", reviewed = "2026-12-06" }
+openapi-typescript = { purpose = "Generates TypeScript API types from the backend OpenAPI spec", risk = "low", reviewed = "2026-12-07" }
 vite = { purpose = "Dev server and bundler", risk = "low", reviewed = "2026-12-06" }
 vite-tsconfig-paths = { purpose = "Path aliases", risk = "low", reviewed = "2026-12-06" }
 vitest = { purpose = "Test runner", risk = "low", reviewed = "2026-12-06" }
