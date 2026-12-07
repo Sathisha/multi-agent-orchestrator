@@ -1,5 +1,5 @@
 # Frontend Dockerfile
-FROM node:22-alpine as builder
+FROM node:25-alpine as builder
 
 WORKDIR /app
 
