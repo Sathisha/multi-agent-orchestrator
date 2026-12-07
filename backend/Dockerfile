@@ -37,8 +37,11 @@ FROM dependencies as application
 # Copy application code
 COPY . .
 
-# Create non-root user for production (but use root for development)
-RUN useradd --create-home --shell /bin/bash app \
+# Non-root user the application runs as. The entrypoint starts as root only to
+# fix ownership of the data volumes (older installs created them as root), then
+# drops to this user with setpriv before running migrations or the server.
+RUN useradd --uid 1000 --create-home --shell /bin/bash app \
+    && mkdir -p /app/data/chroma /app/logs \
     && chown -R app:app /app
 
 # Expose port

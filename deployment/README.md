@@ -88,7 +88,7 @@ Back up `.env` too.
 
 ## Troubleshooting
 
-- **Services won't start:** `docker compose -f docker-compose.prod.yml logs`. Check that ports 3000, 5432, 6379, 8000, 8001, 8002, 8088, 8090, 9090 and 11434 are free.
+- **Services won't start:** `docker compose -f docker-compose.prod.yml logs`. Check that ports 3000 and 8001 are free (and 8000, 8002, 8088 with `--profile extras`).
 - **Every agent run is `blocked`:** the guardrail classifier isn't reachable. Pull `llama-guard3:1b` (above) and check the backend log.
 - **Out of memory:** lower `OLLAMA_MAX_LOADED_MODELS` in the compose file, or use a cloud provider.
 - **Images fail to pull:** for private forks, `docker login ghcr.io` with a token that has `read:packages`, and set `GITHUB_REPOSITORY_OWNER`.
