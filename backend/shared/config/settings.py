@@ -217,6 +217,7 @@ class MCPSettings(BaseSettings):
 
     stdio_enabled: bool = Field(default=False, description="Allow MCP servers that run as local commands (stdio)")
     timeout_seconds: float = Field(default=30.0, gt=0, le=600, description="Connect and per-request timeout for MCP servers")
+    server_enabled: bool = Field(default=False, description="Serve agents and chains as MCP tools at /mcp (API key required)")
 
     model_config = SettingsConfigDict(env_prefix="MCP_")
 

@@ -2,7 +2,7 @@
 
 import logging
 import uvicorn
-from contextlib import asynccontextmanager
+from contextlib import AsyncExitStack, asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from prometheus_client import make_asgi_app
@@ -54,8 +54,12 @@ async def lifespan(app: FastAPI):
     
     await lifecycle_manager.start_monitoring()
     logger.info("Agent lifecycle monitoring started")
-    
-    yield
+
+    async with AsyncExitStack() as stack:
+        if mcp_server is not None:
+            await stack.enter_async_context(mcp_server.session_manager.run())
+            logger.info("MCP server enabled at /mcp")
+        yield
     
     # Shutdown
     logger.info("Shutting down AI Agent Framework API")
@@ -108,6 +112,15 @@ app.add_middleware(AuditMiddleware)
 
 # Include API routers
 app.include_router(api_router, prefix="/api/v1")
+
+# MCP server: agents and chains as MCP tools (off unless MCP_SERVER_ENABLED=true).
+# Not an OpenAPI route; it authenticates with API keys itself.
+mcp_server = None
+if settings.mcp.server_enabled:
+    from shared.services.mcp_server import create_app as create_mcp_app
+
+    mcp_asgi_app, mcp_server = create_mcp_app(settings.version)
+    app.mount("/mcp", mcp_asgi_app)
 
 
 # Add Prometheus metrics endpoint (use monitoring service metrics)

@@ -40,10 +40,42 @@ a Streamable HTTP wrapper.
 | --- | --- | --- |
 | `MCP_STDIO_ENABLED` | `false` | Allow `stdio` servers. |
 | `MCP_TIMEOUT_SECONDS` | `30` | Connect and per-request timeout. |
+| `MCP_SERVER_ENABLED` | `false` | Serve agents and workflows as MCP tools at `/mcp`. |
+
+## This platform as an MCP server
+
+With `MCP_SERVER_ENABLED=true` the backend also serves its own agents and workflows as MCP
+tools at `/mcp` (Streamable HTTP, stateless; protocol 2026-07-28, older clients still work).
+Claude, IDEs and other MCP clients can then call them.
+
+- **Auth:** one of this platform's API keys (Settings > API keys), sent as
+  `Authorization: Bearer <key>` or `X-API-Key: <key>`. Requests without a valid key get 401.
+- **What a caller sees:** active agents if the key's owner has `agent.execute`, active
+  workflows if they have `workflow.execute`. A key with its own permission list is limited
+  further to that list.
+- **Tools:** `agent_<name>` takes `message` and an optional `session_id`. `chain_<name>` takes
+  the workflow's input schema, or `message` if it has none. Names that clash get a short id
+  suffix.
+- **Runs** go through the normal execution path, so guardrails, tool limits, audit logging and
+  tracing apply. A blocked or failed run comes back as a tool error.
+
+Example client config (Claude Desktop, Claude Code and most clients use this shape):
+
+```json
+{
+  "mcpServers": {
+    "orchestrator": {
+      "type": "http",
+      "url": "https://your-host/mcp/",
+      "headers": {"Authorization": "Bearer <api key>"}
+    }
+  }
+}
+```
 
 ## Not done yet
 
 - OAuth for remote servers (the SDK supports it; the settings screens don't yet).
 - The frontend screens still use the old layout; they will be rebuilt around standard MCP
   server configs.
-- Exposing this project's agents and chains as an MCP server (planned for v0.3).
+- OAuth for the MCP server (API keys only for now).
