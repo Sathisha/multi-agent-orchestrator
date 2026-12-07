@@ -30,7 +30,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__auth__UserResponse"
+                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -96,19 +96,18 @@
           "authentication"
         ],
         "summary": "Refresh Token",
-        "description": "Refresh access token using refresh token.\n\nReturns new access and refresh tokens.",
+        "description": "Refresh access token using refresh token.\n\nTakes {\"refresh_token\": \"...\"} as JSON (not a query parameter, so the token\nstays out of URLs and access logs). Returns new access and refresh tokens.",
         "operationId": "refresh_token_api_v1_auth_refresh_post",
-        "parameters": [
-          {
-            "name": "refresh_token",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "title": "Refresh Token"
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RefreshTokenRequest"
+              }
             }
-          }
-        ],
+          },
+          "required": true
+        },
         "responses": {
           "200": {
             "description": "Successful Response",
@@ -147,7 +146,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__auth__UserResponse"
+                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -182,7 +181,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__auth__UserResponse"
+                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -390,7 +389,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/shared__schemas__auth__UserResponse"
+                    "$ref": "#/components/schemas/UserResponse"
                   },
                   "title": "Response List Users Api V1 Auth Users Get"
                 }
@@ -458,10 +457,10 @@
     "/api/v1/auth/users/{user_id}": {
       "get": {
         "tags": [
-          "User Management"
+          "authentication"
         ],
         "summary": "Get User",
-        "description": "Get user details (super admin only).",
+        "description": "Get user by ID (admin only).",
         "operationId": "get_user_api_v1_auth_users__user_id__get",
         "security": [
           {
@@ -486,7 +485,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__user__UserResponse"
+                  "$ref": "#/components/schemas/UserResponse"
                 }
               }
             }
@@ -505,11 +504,11 @@
       },
       "put": {
         "tags": [
-          "User Management"
+          "authentication"
         ],
-        "summary": "Update User",
-        "description": "Update user (super admin only).",
-        "operationId": "update_user_api_v1_auth_users__user_id__put",
+        "summary": "Update User Admin",
+        "description": "Update user details (admin only).\n\nAllows admins to update user information and role assignments.",
+        "operationId": "update_user_admin_api_v1_auth_users__user_id__put",
         "security": [
           {
             "HTTPBearer": []
@@ -532,7 +531,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/UserUpdateRequest"
+                "$ref": "#/components/schemas/UserUpdateAdmin"
               }
             }
           }
@@ -543,7 +542,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__user__UserResponse"
+                  "$ref": "#/components/schemas/UserDetailResponse"
                 }
               }
             }
@@ -562,10 +561,10 @@
       },
       "delete": {
         "tags": [
-          "User Management"
+          "authentication"
         ],
         "summary": "Delete User",
-        "description": "Delete user (super admin only).",
+        "description": "Delete/deactivate a user (admin only).\n\nSets the user's is_active flag to False instead of hard delete.",
         "operationId": "delete_user_api_v1_auth_users__user_id__delete",
         "security": [
           {
@@ -585,8 +584,13 @@
           }
         ],
         "responses": {
-          "204": {
-            "description": "Successful Response"
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
           },
           "422": {
             "description": "Validation Error",
@@ -616,7 +620,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/shared__schemas__auth__RoleResponse"
+                    "$ref": "#/components/schemas/RoleResponse"
                   },
                   "type": "array",
                   "title": "Response List Roles Api V1 Auth Roles Get"
@@ -654,7 +658,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__auth__RoleResponse"
+                  "$ref": "#/components/schemas/RoleResponse"
                 }
               }
             }
@@ -680,10 +684,10 @@
     "/api/v1/auth/users/{user_id}/roles": {
       "get": {
         "tags": [
-          "User Management"
+          "authentication"
         ],
         "summary": "Get User Roles",
-        "description": "Get roles assigned to a user.",
+        "description": "Get roles assigned to a user (admin only).",
         "operationId": "get_user_roles_api_v1_auth_users__user_id__roles_get",
         "security": [
           {
@@ -710,7 +714,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
-                    "$ref": "#/components/schemas/shared__schemas__user__RoleResponse"
+                    "$ref": "#/components/schemas/RoleResponse"
                   },
                   "title": "Response Get User Roles Api V1 Auth Users  User Id  Roles Get"
                 }
@@ -733,11 +737,11 @@
     "/api/v1/auth/users/{user_id}/roles/{role_id}": {
       "post": {
         "tags": [
-          "User Management"
+          "authentication"
         ],
-        "summary": "Assign User Role",
-        "description": "Assign a role to a user.",
-        "operationId": "assign_user_role_api_v1_auth_users__user_id__roles__role_id__post",
+        "summary": "Assign Role To User",
+        "description": "Assign a role to a user (admin only).",
+        "operationId": "assign_role_to_user_api_v1_auth_users__user_id__roles__role_id__post",
         "security": [
           {
             "HTTPBearer": []
@@ -788,11 +792,11 @@
       },
       "delete": {
         "tags": [
-          "User Management"
+          "authentication"
         ],
-        "summary": "Revoke User Role",
-        "description": "Revoke a role from a user.",
-        "operationId": "revoke_user_role_api_v1_auth_users__user_id__roles__role_id__delete",
+        "summary": "Remove Role From User",
+        "description": "Remove a role from a user (admin only).",
+        "operationId": "remove_role_from_user_api_v1_auth_users__user_id__roles__role_id__delete",
         "security": [
           {
             "HTTPBearer": []
@@ -883,7 +887,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__auth__RoleResponse"
+                  "$ref": "#/components/schemas/RoleResponse"
                 }
               }
             }
@@ -975,7 +979,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__role__RoleResponse"
+                  "$ref": "#/components/schemas/RoleDetailResponse"
                 }
               }
             }
@@ -1008,7 +1012,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/shared__schemas__auth__PermissionResponse"
+                    "$ref": "#/components/schemas/PermissionResponse"
                   },
                   "type": "array",
                   "title": "Response List Permissions Api V1 Auth Permissions Get"
@@ -1022,114 +1026,6 @@
             "HTTPBearer": []
           }
         ]
-      }
-    },
-    "/api/v1/auth/users/": {
-      "get": {
-        "tags": [
-          "User Management"
-        ],
-        "summary": "List Users",
-        "description": "List all users (super admin only).",
-        "operationId": "list_users_api_v1_auth_users__get",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "parameters": [
-          {
-            "name": "skip",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 0,
-              "title": "Skip"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "required": false,
-            "schema": {
-              "type": "integer",
-              "default": 100,
-              "title": "Limit"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/shared__schemas__user__UserResponse"
-                  },
-                  "title": "Response List Users Api V1 Auth Users  Get"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
-      },
-      "post": {
-        "tags": [
-          "User Management"
-        ],
-        "summary": "Create User",
-        "description": "Create a new user (super admin only).",
-        "operationId": "create_user_api_v1_auth_users__post",
-        "security": [
-          {
-            "HTTPBearer": []
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/UserCreateRequest"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Successful Response",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/shared__schemas__user__UserResponse"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Validation Error",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            }
-          }
-        }
       }
     },
     "/api/v1/auth/roles/": {
@@ -1147,7 +1043,7 @@
               "application/json": {
                 "schema": {
                   "items": {
-                    "$ref": "#/components/schemas/shared__schemas__role__RoleResponse"
+                    "$ref": "#/components/schemas/RoleDetailResponse"
                   },
                   "type": "array",
                   "title": "Response List Roles Api V1 Auth Roles  Get"
@@ -3471,6 +3367,25 @@
             }
           },
           {
+            "name": "mcp_server_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only tools discovered on this MCP server",
+              "title": "Mcp Server Id"
+            },
+            "description": "Only tools discovered on this MCP server"
+          },
+          {
             "name": "limit",
             "in": "query",
             "required": false,
@@ -3572,7 +3487,7 @@
           "Tool Registry"
         ],
         "summary": "Update Tool",
-        "description": "Update an existing tool.",
+        "description": "Update an existing tool. Only the fields sent are changed.",
         "operationId": "update_tool_api_v1_tools__tool_id__put",
         "security": [
           {
@@ -3596,7 +3511,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ToolRequest"
+                "$ref": "#/components/schemas/ToolUpdateRequest"
               }
             }
           }
@@ -12810,7 +12725,10 @@
           },
           "last_connected_at": {
             "anyOf": [
-              {},
+              {
+                "type": "string",
+                "format": "date-time"
+              },
               {
                 "type": "null"
               }
@@ -12834,9 +12752,27 @@
             "default": 0
           },
           "created_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Created At"
           },
           "updated_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Updated At"
           }
         },
@@ -12851,9 +12787,7 @@
           "protocol",
           "capabilities",
           "last_connected_at",
-          "error_count",
-          "created_at",
-          "updated_at"
+          "error_count"
         ],
         "title": "MCPServerResponse"
       },
@@ -12951,6 +12885,53 @@
         ],
         "title": "PasswordReset",
         "description": "Schema for password reset request."
+      },
+      "PermissionResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "resource": {
+            "type": "string",
+            "title": "Resource"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "resource",
+          "action",
+          "created_at"
+        ],
+        "title": "PermissionResponse",
+        "description": "Schema for permission API responses."
       },
       "PromptRefinementRequest": {
         "properties": {
@@ -13147,6 +13128,21 @@
         ],
         "title": "RAGStatus"
       },
+      "RefreshTokenRequest": {
+        "properties": {
+          "refresh_token": {
+            "type": "string",
+            "title": "Refresh Token",
+            "description": "Refresh token from login"
+          }
+        },
+        "type": "object",
+        "required": [
+          "refresh_token"
+        ],
+        "title": "RefreshTokenRequest",
+        "description": "Body of POST /auth/refresh."
+      },
       "RoleCreate": {
         "properties": {
           "name": {
@@ -13186,6 +13182,176 @@
         ],
         "title": "RoleCreate",
         "description": "Schema for creating a new role."
+      },
+      "RoleDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "display_name": {
+            "type": "string",
+            "title": "Display Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "permission_level": {
+            "type": "integer",
+            "title": "Permission Level"
+          },
+          "is_system_role": {
+            "type": "boolean",
+            "title": "Is System Role"
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/RolePermissionResponse"
+            },
+            "type": "array",
+            "title": "Permissions",
+            "default": []
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "display_name",
+          "permission_level",
+          "is_system_role"
+        ],
+        "title": "RoleDetailResponse"
+      },
+      "RolePermissionResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "resource": {
+            "type": "string",
+            "title": "Resource"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "resource",
+          "action"
+        ],
+        "title": "RolePermissionResponse"
+      },
+      "RoleResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "display_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Display Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "permission_level": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Permission Level"
+          },
+          "is_system_role": {
+            "type": "boolean",
+            "title": "Is System Role",
+            "default": false
+          },
+          "permissions": {
+            "items": {
+              "$ref": "#/components/schemas/PermissionResponse"
+            },
+            "type": "array",
+            "title": "Permissions"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "RoleResponse",
+        "description": "Schema for role API responses."
       },
       "RoleUpdate": {
         "properties": {
@@ -13419,8 +13585,15 @@
       "ToolExecutionRequest": {
         "properties": {
           "tool_id": {
-            "type": "string",
-            "format": "uuid",
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Tool Id"
           },
           "inputs": {
@@ -13454,7 +13627,6 @@
         },
         "type": "object",
         "required": [
-          "tool_id",
           "inputs"
         ],
         "title": "ToolExecutionRequest"
@@ -13581,6 +13753,18 @@
               }
             ],
             "title": "Code"
+          },
+          "entry_point": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Point",
+            "default": "execute"
           },
           "input_schema": {
             "anyOf": [
@@ -13733,6 +13917,39 @@
           "status": {
             "$ref": "#/components/schemas/ToolStatus"
           },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "entry_point": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Point"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
           "input_schema": {
             "additionalProperties": true,
             "type": "object",
@@ -13774,7 +13991,10 @@
           },
           "last_used_at": {
             "anyOf": [
-              {},
+              {
+                "type": "string",
+                "format": "date-time"
+              },
               {
                 "type": "null"
               }
@@ -13794,7 +14014,10 @@
           },
           "last_validated_at": {
             "anyOf": [
-              {},
+              {
+                "type": "string",
+                "format": "date-time"
+              },
               {
                 "type": "null"
               }
@@ -13829,10 +14052,37 @@
             "title": "Secret Names",
             "default": []
           },
+          "mcp_server_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Server Id"
+          },
+          "mcp_tool_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mcp Tool Name"
+          },
           "created_at": {
+            "type": "string",
+            "format": "date-time",
             "title": "Created At"
           },
           "updated_at": {
+            "type": "string",
+            "format": "date-time",
             "title": "Updated At"
           }
         },
@@ -13877,6 +14127,208 @@
           "mcp_server"
         ],
         "title": "ToolType"
+      },
+      "ToolUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "tool_type": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolType"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ToolStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "entry_point": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Entry Point"
+          },
+          "input_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Schema"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema"
+          },
+          "category": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Category"
+          },
+          "tags": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tags"
+          },
+          "capabilities": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Capabilities"
+          },
+          "timeout_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout Seconds"
+          },
+          "network_access": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Network Access"
+          },
+          "allowed_hosts": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Allowed Hosts"
+          },
+          "secrets": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "anyOf": [
+                    {
+                      "type": "string"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Secrets"
+          }
+        },
+        "type": "object",
+        "title": "ToolUpdateRequest",
+        "description": "Partial update: only the fields sent are changed."
       },
       "UserCreate": {
         "properties": {
@@ -13937,62 +14389,6 @@
         ],
         "title": "UserCreate",
         "description": "Schema for admin user creation."
-      },
-      "UserCreateRequest": {
-        "properties": {
-          "email": {
-            "type": "string",
-            "format": "email",
-            "title": "Email"
-          },
-          "password": {
-            "type": "string",
-            "minLength": 8,
-            "title": "Password"
-          },
-          "full_name": {
-            "type": "string",
-            "title": "Full Name"
-          },
-          "username": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Username"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status",
-            "default": "active"
-          },
-          "role_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role Ids"
-          }
-        },
-        "type": "object",
-        "required": [
-          "email",
-          "password",
-          "full_name"
-        ],
-        "title": "UserCreateRequest"
       },
       "UserDetailResponse": {
         "properties": {
@@ -14060,7 +14456,7 @@
           },
           "roles": {
             "items": {
-              "$ref": "#/components/schemas/shared__schemas__auth__RoleResponse"
+              "$ref": "#/components/schemas/RoleResponse"
             },
             "type": "array",
             "title": "Roles",
@@ -14134,6 +14530,87 @@
         ],
         "title": "UserRegister",
         "description": "Schema for user registration."
+      },
+      "UserResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "email": {
+            "type": "string",
+            "title": "Email"
+          },
+          "full_name": {
+            "type": "string",
+            "title": "Full Name"
+          },
+          "avatar_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Avatar Url"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Status"
+          },
+          "is_active": {
+            "type": "boolean",
+            "title": "Is Active"
+          },
+          "is_system_admin": {
+            "type": "boolean",
+            "title": "Is System Admin"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Created At"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Updated At"
+          },
+          "last_login_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Login At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "full_name",
+          "is_active",
+          "is_system_admin",
+          "created_at",
+          "updated_at"
+        ],
+        "title": "UserResponse",
+        "description": "Schema for user API responses."
       },
       "UserUpdate": {
         "properties": {
@@ -14241,72 +14718,6 @@
         "type": "object",
         "title": "UserUpdateAdmin",
         "description": "Schema for admin user updates."
-      },
-      "UserUpdateRequest": {
-        "properties": {
-          "email": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "email"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Email"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "status": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Status"
-          },
-          "is_active": {
-            "anyOf": [
-              {
-                "type": "boolean"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Is Active"
-          },
-          "role_ids": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "string",
-                  "format": "uuid"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Role Ids"
-          }
-        },
-        "type": "object",
-        "title": "UserUpdateRequest"
       },
       "ValidateContentRequest": {
         "properties": {
@@ -14532,371 +14943,6 @@
           "huggingface"
         ],
         "title": "LLMProvider"
-      },
-      "shared__schemas__auth__PermissionResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "description",
-          "created_at"
-        ],
-        "title": "PermissionResponse",
-        "description": "Schema for permission API responses."
-      },
-      "shared__schemas__auth__RoleResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "type": "string",
-            "title": "Description"
-          },
-          "permissions": {
-            "items": {
-              "$ref": "#/components/schemas/shared__schemas__auth__PermissionResponse"
-            },
-            "type": "array",
-            "title": "Permissions"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "description",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "RoleResponse",
-        "description": "Schema for role API responses."
-      },
-      "shared__schemas__auth__UserResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "email": {
-            "type": "string",
-            "title": "Email"
-          },
-          "full_name": {
-            "type": "string",
-            "title": "Full Name"
-          },
-          "avatar_url": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Avatar Url"
-          },
-          "is_active": {
-            "type": "boolean",
-            "title": "Is Active"
-          },
-          "is_system_admin": {
-            "type": "boolean",
-            "title": "Is System Admin"
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "last_login_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Login At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "email",
-          "full_name",
-          "is_active",
-          "is_system_admin",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "UserResponse",
-        "description": "Schema for user API responses."
-      },
-      "shared__schemas__role__PermissionResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "resource": {
-            "type": "string",
-            "title": "Resource"
-          },
-          "action": {
-            "type": "string",
-            "title": "Action"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "resource",
-          "action"
-        ],
-        "title": "PermissionResponse"
-      },
-      "shared__schemas__role__RoleResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          },
-          "permission_level": {
-            "type": "integer",
-            "title": "Permission Level"
-          },
-          "is_system_role": {
-            "type": "boolean",
-            "title": "Is System Role"
-          },
-          "permissions": {
-            "items": {
-              "$ref": "#/components/schemas/shared__schemas__role__PermissionResponse"
-            },
-            "type": "array",
-            "title": "Permissions",
-            "default": []
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "display_name",
-          "permission_level",
-          "is_system_role"
-        ],
-        "title": "RoleResponse"
-      },
-      "shared__schemas__user__RoleResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "name": {
-            "type": "string",
-            "title": "Name"
-          },
-          "display_name": {
-            "type": "string",
-            "title": "Display Name"
-          },
-          "permission_level": {
-            "type": "integer",
-            "title": "Permission Level"
-          },
-          "is_system_role": {
-            "type": "boolean",
-            "title": "Is System Role"
-          },
-          "description": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Description"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "name",
-          "display_name",
-          "permission_level",
-          "is_system_role"
-        ],
-        "title": "RoleResponse"
-      },
-      "shared__schemas__user__UserResponse": {
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid",
-            "title": "Id"
-          },
-          "email": {
-            "type": "string",
-            "title": "Email"
-          },
-          "username": {
-            "type": "string",
-            "title": "Username"
-          },
-          "full_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Full Name"
-          },
-          "is_superuser": {
-            "type": "boolean",
-            "title": "Is Superuser"
-          },
-          "is_active": {
-            "type": "boolean",
-            "title": "Is Active"
-          },
-          "status": {
-            "type": "string",
-            "title": "Status"
-          },
-          "roles": {
-            "items": {
-              "$ref": "#/components/schemas/shared__schemas__user__RoleResponse"
-            },
-            "type": "array",
-            "title": "Roles",
-            "default": []
-          },
-          "created_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Created At"
-          },
-          "updated_at": {
-            "type": "string",
-            "format": "date-time",
-            "title": "Updated At"
-          },
-          "last_login_at": {
-            "anyOf": [
-              {
-                "type": "string",
-                "format": "date-time"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Last Login At"
-          }
-        },
-        "type": "object",
-        "required": [
-          "id",
-          "email",
-          "username",
-          "is_superuser",
-          "is_active",
-          "status",
-          "created_at",
-          "updated_at"
-        ],
-        "title": "UserResponse"
       }
     },
     "securitySchemes": {

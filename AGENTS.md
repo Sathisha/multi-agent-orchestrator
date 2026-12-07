@@ -20,6 +20,7 @@ There is no Camunda, BPMN engine, Kong routing or multi-tenancy any more, whatev
 - **Tool code runs in the sandbox.** Don't execute user code in the backend process. See [docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md).
 - **Schema and seed data change only through Alembic migrations.** New migrations chain after the current head (`cd backend && uv run alembic heads`).
 - **Secrets:** LLM API keys are Fernet-encrypted at rest and never returned by the API. Keep it that way for anything new.
+- **API contract.** The frontend's types come from the backend's OpenAPI spec. Give every route a `response_model` and typed request bodies, call the API from the frontend through `api` in `frontend/src/api/typed.ts` (not raw axios), and run `make api-client` after changing a route or schema; commit `docs/api/openapi.json` and `frontend/src/api/generated/schema.ts`. CI fails if they are stale.
 - **Dependencies** change together with their lock file: `backend/pyproject.toml` + `make lock`, or `npm install` + `package-lock.json`. Add new direct dependencies to `scripts/deps/soup-metadata.toml` and run `make soup`.
 
 ## Build and test
@@ -30,6 +31,9 @@ cd backend && uv sync --frozen && uv run --frozen pytest tests/unit -q && uv run
 
 # Frontend
 cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build
+
+# API contract (after changing routes or schemas)
+make api-client
 
 # Tool runner
 cd tool-runner && uv run --no-project --with pytest python -m pytest tests -q

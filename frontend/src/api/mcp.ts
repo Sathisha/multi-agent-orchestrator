@@ -1,6 +1,8 @@
+import { api, type Schemas } from './typed';
+import { executeTool as executeRegistryTool } from './tools';
 
-import client from './client';
-
+// Types come from the backend's OpenAPI spec (see ./typed.ts). Secrets in env_vars and
+// auth_config come back masked.
 export type MCPProtocol = 'stdio' | 'websocket' | 'http' | 'sse' | 'streamable-http';
 
 export interface MCPResource {
@@ -22,117 +24,82 @@ export interface MCPPrompt {
     arguments?: MCPArgument[];
 }
 
-export interface MCPServer {
-    id: string;
-    name: string;
-    description?: string;
-    base_url: string;
-    protocol: MCPProtocol;
-    status: 'connected' | 'connecting' | 'disconnected' | 'error';
-    health_status?: string;
-    last_connected_at?: string;
-    created_at: string;
-    tools?: Tool[];
+/** A server as the API returns it, with resources and prompts given their MCP shapes. */
+export type MCPServer = Omit<Schemas['MCPServerResponse'], 'resources' | 'prompts'> & {
     resources?: MCPResource[];
     prompts?: MCPPrompt[];
-    env_vars?: Record<string, string>;
-    auth_config?: Record<string, any>;
-    server_info?: Record<string, any>;
-    capabilities?: string[];
-}
+};
 
+/** A tool discovered on an MCP server (stored in the tool registry). */
 export interface Tool {
+    id: string;
     name: string;
     description: string;
     input_schema: Record<string, any>;
 }
 
-export interface CreateMCPServerRequest {
-    name: string;
-    description?: string;
-    base_url: string;
-    protocol: MCPProtocol;
-    auth_config?: Record<string, any>; // { type: 'api_key', api_key: '...' } etc
-    env_vars?: Record<string, string>;
-}
+export type CreateMCPServerRequest = Schemas['MCPServerRequest'];
+export type UpdateMCPServerRequest = Partial<Schemas['MCPServerRequest']>;
 
-export interface UpdateMCPServerRequest {
-    name?: string;
-    description?: string;
-    base_url?: string;
-    protocol?: MCPProtocol;
-    auth_config?: Record<string, any>;
-    env_vars?: Record<string, string>;
-}
+const asServer = (server: Schemas['MCPServerResponse']): MCPServer => server as MCPServer;
 
 export const mcpApi = {
-    // List all servers
-    listServers: async (): Promise<MCPServer[]> => {
-        const response = await client.get('/mcp-servers/');
-        return response.data;
-    },
+    listServers: async (): Promise<MCPServer[]> =>
+        (await api.get('/api/v1/mcp-servers/')).map(asServer),
 
-    // Get single server details
-    getServer: async (id: string): Promise<MCPServer> => {
-        const response = await client.get(`/mcp-servers/${id}`);
-        return response.data;
-    },
+    getServer: async (id: string): Promise<MCPServer> =>
+        asServer(await api.get('/api/v1/mcp-servers/{server_id}', { path: { server_id: id } })),
 
-    // Create a new server config
-    createServer: async (data: CreateMCPServerRequest): Promise<MCPServer> => {
-        const response = await client.post('/mcp-servers/', data);
-        return response.data;
-    },
+    createServer: async (data: CreateMCPServerRequest): Promise<MCPServer> =>
+        asServer(await api.post('/api/v1/mcp-servers/', { body: data })),
 
-    // Update server
-    updateServer: async (id: string, data: UpdateMCPServerRequest): Promise<MCPServer> => {
-        const response = await client.put(`/mcp-servers/${id}`, data);
-        return response.data;
-    },
+    // The backend takes the full server config on update.
+    updateServer: async (id: string, data: CreateMCPServerRequest): Promise<MCPServer> =>
+        asServer(await api.put('/api/v1/mcp-servers/{server_id}', { path: { server_id: id }, body: data })),
 
-    // Delete a server
     deleteServer: async (id: string): Promise<void> => {
-        await client.delete(`/mcp-servers/${id}`);
+        await api.delete('/api/v1/mcp-servers/{server_id}', { path: { server_id: id } });
     },
 
-    // Trigger connection / introspection
-    connectServer: async (id: string): Promise<any> => {
-        // We use the connect endpoint which now triggers introspection
-        const response = await client.post(`/mcp-servers/${id}/connect`);
-        return response.data;
+    // Connect and introspect (discovers tools, resources and prompts).
+    connectServer: (id: string): Promise<unknown> =>
+        api.post('/api/v1/mcp-servers/{server_id}/connect', { path: { server_id: id } }),
+
+    introspectServer: async (id: string): Promise<MCPServer> =>
+        asServer(await api.post('/api/v1/mcp-servers/{server_id}/introspect', { path: { server_id: id } })),
+
+    /** The server's tools as stored in the tool registry (no call to the server). */
+    listTools: async (serverId: string): Promise<Tool[]> => {
+        const tools = await api.get('/api/v1/tools', { query: { mcp_server_id: serverId, status: 'active' } });
+        return tools.map(t => ({
+            id: t.id,
+            name: t.mcp_tool_name || t.name,
+            description: t.description || '',
+            input_schema: t.input_schema,
+        }));
     },
 
-    // Explicit Introspection
-    introspectServer: async (id: string): Promise<MCPServer> => {
-        const response = await client.post(`/mcp-servers/${id}/introspect`);
-        return response.data;
+    /** Re-discover the server's tools, then list them. Needs system.configure. */
+    refreshTools: async (serverId: string): Promise<{ tools: Tool[] }> => {
+        await api.post('/api/v1/mcp-servers/{server_id}/introspect', { path: { server_id: serverId } });
+        return { tools: await mcpApi.listTools(serverId) };
     },
 
-    // Refresh/Discover tools (wrapper around list tools from server if needed, or re-introspect)
-    refreshTools: async (id: string): Promise<{ tools: Tool[] }> => {
-        const response = await client.post(`/mcp-servers/${id}/discover`, null, { params: { force_refresh: true } });
-        return response.data;
+    /** Run one of the server's tools through the tool registry, like an agent would. */
+    executeTool: async (serverId: string, toolName: string, args: Record<string, any>): Promise<unknown> => {
+        const tool = (await mcpApi.listTools(serverId)).find(t => t.name === toolName);
+        if (!tool) {
+            throw new Error(`Tool "${toolName}" is not registered for this server; refresh the server first`);
+        }
+        return executeRegistryTool(tool.id, args);
     },
 
-    // Execute a tool
-    executeTool: async (serverId: string, toolName: string, args: any): Promise<any> => {
-        const response = await client.post(`/mcp-servers/${serverId}/tools/${toolName}/execute`, {
-            inputs: args
-        });
-        return response.data;
-    },
+    readResource: (serverId: string, uri: string): Promise<any> =>
+        api.post('/api/v1/mcp-servers/{server_id}/resources/read', { path: { server_id: serverId }, query: { uri } }),
 
-    // Read Resource
-    readResource: async (serverId: string, uri: string): Promise<any> => {
-        const response = await client.post(`/mcp-servers/${serverId}/resources/read`, null, {
-            params: { uri }
-        });
-        return response.data;
-    },
-
-    // Get Prompt
-    getPrompt: async (serverId: string, promptName: string, args: Record<string, string> = {}): Promise<any> => {
-        const response = await client.post(`/mcp-servers/${serverId}/prompts/${promptName}/get`, args);
-        return response.data;
-    }
+    getPrompt: (serverId: string, promptName: string, args: Record<string, string> = {}): Promise<any> =>
+        api.post('/api/v1/mcp-servers/{server_id}/prompts/{prompt_name}/get', {
+            path: { server_id: serverId, prompt_name: promptName },
+            body: args,
+        }),
 };

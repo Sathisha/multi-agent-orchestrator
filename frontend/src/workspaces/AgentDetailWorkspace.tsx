@@ -21,10 +21,12 @@ import {
     updateAgent,
     executeAgent,
     getExecutionStatus,
+    getAgentStatistics,
+    AgentStatus,
     UpdateAgentRequest
 } from '../api/agents'
 import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
-import apiClient from '../api/client'
+import { refinePrompt } from '../api/agents'
 import { getTools, Tool } from '../api/tools'
 import { getRoles } from '../api/users'
 import { getAgentRoles, assignAgentRole, revokeAgentRole, AgentRoleAssignRequest } from '../api/agents'
@@ -60,7 +62,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const chatEndRef = useRef<HTMLDivElement>(null)
 
     const [activeTab, setActiveTab] = useState(0)
-    const [status, setStatus] = useState('draft')
+    const [status, setStatus] = useState<AgentStatus>('draft')
     const [name, setName] = useState('')
     const [description, setDescription] = useState('')
     const [systemPrompt, setSystemPrompt] = useState('')
@@ -105,6 +107,11 @@ const AgentDetailWorkspace: React.FC = () => {
     })
     const { data: allTools } = useQuery<Tool[]>({ queryKey: ['tools'], queryFn: getTools })
     const { data: roles } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: stats } = useQuery({
+        queryKey: ['agentStatistics', agentId],
+        queryFn: () => getAgentStatistics(agentId!),
+        enabled: !!agentId,
+    })
     const { data: agentRoles } = useQuery({
         queryKey: ['agentRoles', agentId],
         queryFn: () => getAgentRoles(agentId!),
@@ -130,7 +137,7 @@ const AgentDetailWorkspace: React.FC = () => {
         setName(data.name)
         setDescription(data.description || '')
         setSystemPrompt(data.system_prompt || '')
-        setStatus(data.status || 'draft')
+        setStatus((data.status || 'draft') as AgentStatus)
         // Use model from config or fallback
         setModel(data.config?.model || data.config?.model_name || 'gpt-4')
         setTemperature(data.config?.temperature || 0.7)
@@ -252,7 +259,7 @@ const AgentDetailWorkspace: React.FC = () => {
             if (configModel) llmModelId = configModel.id;
 
 
-            const { data: result } = await apiClient.post('/agents/refine-prompt', {
+            const result = await refinePrompt({
                 original_prompt: systemPrompt,
                 agent_type: agent?.type || 'conversational',
                 llm_model_id: llmModelId
@@ -617,7 +624,7 @@ const AgentDetailWorkspace: React.FC = () => {
                                     <Select
                                         fullWidth
                                         value={status}
-                                        onChange={(e) => { setStatus(e.target.value); setHasUnsavedChanges(true) }}
+                                        onChange={(e) => { setStatus(e.target.value as AgentStatus); setHasUnsavedChanges(true) }}
                                         sx={{
                                             bgcolor: 'rgba(255, 255, 255, 0.02)',
                                             '&:hover': { bgcolor: 'rgba(255, 255, 255, 0.05)' },
@@ -676,19 +683,21 @@ const AgentDetailWorkspace: React.FC = () => {
                                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 3 }}>
                                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                             <Typography variant="body2" sx={{ color: '#969696' }}>Total Executions</Typography>
-                                            <Typography variant="h5" sx={{ fontWeight: 700 }}>{agent.execution_count}</Typography>
+                                            <Typography variant="h5" sx={{ fontWeight: 700 }}>{stats?.total_executions ?? '-'}</Typography>
                                         </Box>
                                         <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.05)' }} />
-                                        {/* TODO: Implement avg response time */}
                                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                             <Typography variant="body2" sx={{ color: '#969696' }}>Avg. Response Time</Typography>
-                                            <Typography variant="h5" sx={{ fontWeight: 700, color: '#4caf50' }}>1.2s</Typography>
+                                            <Typography variant="h5" sx={{ fontWeight: 700, color: '#4caf50' }}>
+                                                {stats && stats.total_executions > 0 ? `${(stats.avg_execution_time_ms / 1000).toFixed(1)}s` : '-'}
+                                            </Typography>
                                         </Box>
                                         <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.05)' }} />
-                                        {/* TODO: Implement success rate */}
                                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                             <Typography variant="body2" sx={{ color: '#969696' }}>Success Rate</Typography>
-                                            <Typography variant="h5" sx={{ fontWeight: 700, color: '#007acc' }}>98%</Typography>
+                                            <Typography variant="h5" sx={{ fontWeight: 700, color: '#007acc' }}>
+                                                {stats && stats.total_executions > 0 ? `${Math.round(stats.success_rate * 100)}%` : '-'}
+                                            </Typography>
                                         </Box>
                                     </Box>
                                     <Button

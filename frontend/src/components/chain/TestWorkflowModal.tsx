@@ -393,10 +393,10 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                         <Typography component="pre" sx={{ whiteSpace: 'pre-wrap', m: 0 }}>
                             {log.message}
                         </Typography>
-                        {log.metadata && Object.keys(log.metadata).length > 0 && (
+                        {log.log_metadata && Object.keys(log.log_metadata).length > 0 && (
                             <Box sx={{ mt: 0.5, bgcolor: '#f5f5f5', p: 0.5, borderRadius: 1 }}>
                                 <Typography variant="caption" component="pre" sx={{ fontSize: '0.75rem' }}>
-                                    {JSON.stringify(log.metadata, null, 2)}
+                                    {JSON.stringify(log.log_metadata, null, 2)}
                                 </Typography>
                             </Box>
                         )}

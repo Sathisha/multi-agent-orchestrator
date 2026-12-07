@@ -34,7 +34,7 @@ Each router has a read permission (for GET) and a write permission (for other me
 | Agent templates | `agent.view` | `agent.create` |
 | Workflows (chains) | `workflow.view` | `workflow.manage`; execute needs `workflow.execute` |
 | Tools, LLM models, MCP servers | `agent.view` | `system.configure` |
-| Users | `user.manage` | `user.manage` |
+| Users (`/auth/users`) | system admin (`is_system_admin`) | system admin |
 | Roles | any user | `role.manage` |
 | Audit logs, monitoring | `system.configure` | `system.configure` |
 | Own API keys | any user | any user |

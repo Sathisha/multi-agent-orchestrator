@@ -236,7 +236,7 @@ const ModelDialog: React.FC<ModelDialogProps> = ({ open, onClose, onSubmit, mode
         } else {
             setFormData({
                 name: '',
-                provider: 'OpenAI',
+                provider: 'openai',
                 api_key: '',
                 api_base: '',
                 description: '',

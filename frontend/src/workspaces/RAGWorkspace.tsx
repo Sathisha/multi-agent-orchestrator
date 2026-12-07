@@ -19,7 +19,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getRAGSources, addWebsiteSource, uploadPDFSource, deleteRAGSource, queryRAG,
-    RAGSource, updateSourceVisibility, getSourceRoles, assignRoleToSource, removeRoleFromSource
+    RAGSource, updateSourceVisibility, getSourceRoles, assignRoleToSource, removeRoleFromSource, SourceRoleResponse
 } from '../api/rag'
 import { getRoles, Role } from '../api/roles'
 import PermissionGuard from '../components/PermissionGuard'
@@ -64,7 +64,7 @@ const RAGWorkspace: React.FC = () => {
     const [manageAccessOpen, setManageAccessOpen] = useState(false)
     const [selectedSourceForAccess, setSelectedSourceForAccess] = useState<RAGSource | null>(null)
     const [selectedRole, setSelectedRole] = useState('')
-    const [selectedAccessType, setSelectedAccessType] = useState('view')
+    const [selectedAccessType, setSelectedAccessType] = useState<SourceRoleResponse['access_type']>('view')
 
     const [testQuery, setTestQuery] = useState('')
     const [queryResults, setQueryResults] = useState<any[]>([])
@@ -126,7 +126,7 @@ const RAGWorkspace: React.FC = () => {
     })
 
     const assignRoleMutation = useMutation({
-        mutationFn: ({ roleId, accessType }: { roleId: string, accessType: string }) =>
+        mutationFn: ({ roleId, accessType }: { roleId: string, accessType: SourceRoleResponse['access_type'] }) =>
             assignRoleToSource(selectedSourceForAccess!.id, roleId, accessType),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['source-roles', selectedSourceForAccess?.id] })
@@ -441,7 +441,7 @@ const RAGWorkspace: React.FC = () => {
                             <Select
                                 value={selectedAccessType}
                                 label="Permission"
-                                onChange={(e) => setSelectedAccessType(e.target.value)}
+                                onChange={(e) => setSelectedAccessType(e.target.value as SourceRoleResponse['access_type'])}
                             >
                                 <MenuItem value="view">View</MenuItem>
                                 <MenuItem value="query">Query</MenuItem>

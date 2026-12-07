@@ -100,7 +100,7 @@ const MCPServerDetailWorkspace: React.FC = () => {
                 const t = await mcpApi.refreshTools(serverId);
                 setTools(t.tools);
             } else {
-                setTools(s.tools || []);
+                setTools(await mcpApi.listTools(serverId));
             }
         } catch (err: any) {
             setError(err.message || 'Failed to load server details');

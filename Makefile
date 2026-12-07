@@ -13,7 +13,7 @@ COMPOSE ?= docker compose
 # PowerShell, no `if exist`, no single-quoted arguments.
 
 .PHONY: help build deploy stop clean pull update test test-quick test-unit test-tools test-e2e lint \
-	logs shell setup-tools docker-publish diagrams api-docs api-docs-serve lock audit sbom soup
+	logs shell setup-tools docker-publish diagrams api-docs api-client api-docs-serve lock audit sbom soup
 
 # ============================================================================
 # HELP
@@ -38,7 +38,8 @@ help:
 	@echo ""
 	@echo "📚 Documentation:"
 	@echo "  diagrams         - Generate PlantUML diagrams"
-	@echo "  api-docs         - Write docs/api/openapi.json from the backend code"
+	@echo "  api-docs         - Export OpenAPI specification (docs/api/openapi.json)"
+	@echo "  api-client       - Export the spec and regenerate the frontend's typed API client"
 	@echo "  api-docs-serve   - Serve API docs locally"
 	@echo ""
 	@echo "🔧 Utilities:"
@@ -158,11 +159,14 @@ diagrams:
 # API DOCUMENTATION
 # ============================================================================
 
-# Export OpenAPI specification (imports backend/main.py; no running server needed).
-# CI does the same on every push to master (.github/workflows/api-docs.yml).
+# Export OpenAPI specification (no running stack needed: it imports the app)
 api-docs:
-	@echo "📚 Exporting OpenAPI specification..."
-	cd backend && uv run --frozen python ../scripts/docs/export_openapi.py ../docs/api/openapi.json
+	cd backend && uv run --frozen python ../scripts/api/export_openapi.py
+
+# Regenerate frontend/src/api/generated/schema.ts from the spec. CI fails when
+# either file is stale, so run this after changing any route or schema.
+api-client: api-docs
+	cd frontend && npm run gen:api
 
 # Serve API docs locally
 api-docs-serve:

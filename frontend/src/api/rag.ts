@@ -1,33 +1,16 @@
 
 import apiClient from './client'
+import { api, type Schemas } from './typed'
 
-export interface RAGSource {
-    id: string
-    name: string
-    source_type: 'website' | 'pdf' | 'text' // as defined in backend enum
-    content_source: string
-    status: 'pending' | 'processing' | 'completed' | 'failed'
-    owner_id: string
-    is_public: boolean
-    processing_metadata?: Record<string, any>
-    created_at: string
-    updated_at: string
-}
+// Types come from the backend's OpenAPI spec (see ./typed.ts).
+export type RAGSource = Schemas['RAGSourceResponse']
+export type CreateWebsiteSourceRequest = Schemas['RAGSourceCreateRequest']
 
-export interface CreateWebsiteSourceRequest {
-    name: string
-    url: string
-}
+export const getRAGSources = (): Promise<RAGSource[]> =>
+    api.get('/api/v1/rag/sources')
 
-export const getRAGSources = async (): Promise<RAGSource[]> => {
-    const response = await apiClient.get<RAGSource[]>('/rag/sources')
-    return response.data
-}
-
-export const addWebsiteSource = async (data: CreateWebsiteSourceRequest): Promise<RAGSource> => {
-    const response = await apiClient.post<RAGSource>('/rag/sources/website', data)
-    return response.data
-}
+export const addWebsiteSource = (data: CreateWebsiteSourceRequest): Promise<RAGSource> =>
+    api.post('/api/v1/rag/sources/website', { body: data })
 
 export const uploadPDFSource = async (file: File, name?: string): Promise<RAGSource> => {
     const formData = new FormData()
@@ -44,7 +27,7 @@ export const uploadPDFSource = async (file: File, name?: string): Promise<RAGSou
 }
 
 export const deleteRAGSource = async (id: string): Promise<void> => {
-    await apiClient.delete(`/rag/sources/${id}`)
+    await api.delete('/api/v1/rag/sources/{source_id}', { path: { source_id: id } })
 }
 
 export interface QueryResponse {
@@ -53,23 +36,20 @@ export interface QueryResponse {
     metadata: Record<string, any>
 }
 
-export const queryRAG = async (query: string, limit: number = 5): Promise<QueryResponse[]> => {
-    const response = await apiClient.post<QueryResponse[]>('/rag/query', { query, limit })
-    return response.data
-}
+// The backend declares no response schema for queries yet.
+export const queryRAG = (query: string, limit: number = 5): Promise<QueryResponse[]> =>
+    api.post('/api/v1/rag/query', { body: { query, limit } }) as Promise<QueryResponse[]>
 
 // Agent-Source Assignment APIs
-export const getAgentSources = async (agentId: string): Promise<RAGSource[]> => {
-    const response = await apiClient.get<RAGSource[]>(`/rag/agents/${agentId}/sources`)
-    return response.data
-}
+export const getAgentSources = (agentId: string): Promise<RAGSource[]> =>
+    api.get('/api/v1/rag/agents/{agent_id}/sources', { path: { agent_id: agentId } })
 
 export const assignSourceToAgent = async (agentId: string, sourceId: string): Promise<void> => {
-    await apiClient.post(`/rag/agents/${agentId}/sources/${sourceId}`)
+    await api.post('/api/v1/rag/agents/{agent_id}/sources/{source_id}', { path: { agent_id: agentId, source_id: sourceId } })
 }
 
 export const removeSourceFromAgent = async (agentId: string, sourceId: string): Promise<void> => {
-    await apiClient.delete(`/rag/agents/${agentId}/sources/${sourceId}`)
+    await api.delete('/api/v1/rag/agents/{agent_id}/sources/{source_id}', { path: { agent_id: agentId, source_id: sourceId } })
 }
 
 // RBAC APIs
@@ -79,24 +59,22 @@ export interface SourceRoleResponse {
     access_type: 'view' | 'query' | 'modify'
 }
 
-export const updateSourceVisibility = async (sourceId: string, isPublic: boolean): Promise<RAGSource> => {
-    const response = await apiClient.patch<RAGSource>(`/rag/sources/${sourceId}/visibility`, null, {
-        params: { is_public: isPublic }
-    })
-    return response.data
-}
+export const updateSourceVisibility = (sourceId: string, isPublic: boolean): Promise<RAGSource> =>
+    api.patch('/api/v1/rag/sources/{source_id}/visibility', {
+        path: { source_id: sourceId },
+        query: { is_public: isPublic },
+    }) as Promise<RAGSource>
 
-export const getSourceRoles = async (sourceId: string): Promise<SourceRoleResponse[]> => {
-    const response = await apiClient.get<SourceRoleResponse[]>(`/rag/sources/${sourceId}/roles`)
-    return response.data
-}
+export const getSourceRoles = (sourceId: string): Promise<SourceRoleResponse[]> =>
+    api.get('/api/v1/rag/sources/{source_id}/roles', { path: { source_id: sourceId } }) as Promise<SourceRoleResponse[]>
 
-export const assignRoleToSource = async (sourceId: string, roleId: string, accessType: string): Promise<void> => {
-    await apiClient.post(`/rag/sources/${sourceId}/roles/${roleId}`, null, {
-        params: { access_type: accessType }
+export const assignRoleToSource = async (sourceId: string, roleId: string, accessType: SourceRoleResponse['access_type']): Promise<void> => {
+    await api.post('/api/v1/rag/sources/{source_id}/roles/{role_id}', {
+        path: { source_id: sourceId, role_id: roleId },
+        query: { access_type: accessType },
     })
 }
 
 export const removeRoleFromSource = async (sourceId: string, roleId: string): Promise<void> => {
-    await apiClient.delete(`/rag/sources/${sourceId}/roles/${roleId}`)
+    await api.delete('/api/v1/rag/sources/{source_id}/roles/{role_id}', { path: { source_id: sourceId, role_id: roleId } })
 }

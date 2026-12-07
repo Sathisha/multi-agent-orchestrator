@@ -1,4 +1,6 @@
-# Frontend lint, type check, unit tests and production build on the locked deps (package-lock.json).
+# Frontend checks (ESLint, tsc, vitest, build), and the typed API client contract:
+# docs/api/openapi.json (exported from the backend) and frontend/src/api/generated/schema.ts
+# (generated from it) must both match the code. Fix a failure with `make api-client`.
 name: Frontend
 
 on:
@@ -15,8 +17,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  check:
-    name: Lint, type check, test, build
+  api-client:
+    name: API client up to date
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+
+      - name: Install backend dependencies
+        working-directory: backend
+        run: uv sync --frozen --python 3.11
+
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci --no-audit --no-fund
+
+      - name: Export the OpenAPI spec and regenerate the client
+        run: |
+          (cd backend && uv run --frozen python ../scripts/api/export_openapi.py)
+          (cd frontend && npm run gen:api)
+
+      - name: Committed spec and client match the code
+        run: |
+          if ! git diff --exit-code -- docs/api/openapi.json frontend/src/api/generated/; then
+            echo "::error::The API contract changed. Run 'make api-client' and commit docs/api/openapi.json and frontend/src/api/generated/schema.ts."
+            exit 1
+          fi
+
+  checks:
+    name: Lint, type check, tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -28,11 +63,9 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
 
       - run: npm ci --no-audit --no-fund
       - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test
-      - run: npm run build
+      - run: npx vite build
