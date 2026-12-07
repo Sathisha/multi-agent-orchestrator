@@ -35,7 +35,7 @@ Ollama downloads the following models on first startup:
 - **Size**: ~1.6GB
 - **Source**: https://ollama.com/library/llama-guard3
 - **License URL**: https://www.llama.com/llama3_2/license/
-- **Notes**: Pulled by the development `docker-compose.yml`. The published Ollama image does not pull it yet; pull it once after deploying.
+- **Notes**: Pulled on Ollama start by both the development `docker-compose.yml` and the published Ollama image, unless another guardrail classifier is configured.
 
 ## Important Notes on Model Licensing
 

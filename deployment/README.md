@@ -36,10 +36,9 @@ Prerequisites: Docker 20.10+ with Compose v2, 16 GB RAM recommended, NVIDIA GPU 
 
    ```bash
    docker compose -f docker-compose.prod.yml up -d
-   docker compose -f docker-compose.prod.yml exec ollama ollama pull llama-guard3:1b
    ```
 
-   The second command pulls the guardrail model, which the published Ollama image doesn't pull yet. Agent runs are blocked until it is there.
+   On first start Ollama pulls the guardrail model (`llama-guard3:1b`) before the other models. Agent runs are blocked until it is there, usually a few minutes; `docker compose -f docker-compose.prod.yml exec ollama ollama list` shows progress.
 
 3. **Sign in** at http://localhost:3000 as `admin@example.com` / `admin` (created by the sample data seed, `FORCE_SEEDING=true`) and change the password at once. Or create your own admin first and set `FORCE_SEEDING=false`:
 
@@ -58,6 +57,7 @@ Kong, Superset and Fluentd also start but the application doesn't use them. Stop
 ## Configuration notes
 
 - **OpenAI embeddings instead of Ollama:** set `MEMORY_EMBEDDING_PROVIDER=openai`, `MEMORY_EMBEDDING_MODEL=text-embedding-3-small` and `OPENAI_API_KEY`. Do this before storing data; switching later makes existing memories unsearchable.
+- **Guardrails:** mandatory and fail closed. The default `GUARDRAILS_CLASSIFIER=llama_guard` uses the bundled Ollama; to use OpenAI moderation instead, set `GUARDRAILS_CLASSIFIER=openai_moderation` and `OPENAI_API_KEY` (or `GUARDRAILS_OPENAI_API_KEY`). `GUARDRAILS_PII_MODE` is `redact` (default), `block` or `allow`. See [docs/GUARDRAILS.md](../docs/GUARDRAILS.md).
 - **No GPU:** remove the `deploy.resources.reservations.devices` blocks from the backend and Ollama services.
 - **User-written tools:** off by default. Set `TOOL_RUNNER_TOKEN` and `CUSTOM_TOOLS_ENABLED=true` (and on Linux, gVisor with `TOOL_SANDBOX_RUNTIME=runsc`). See [docs/CUSTOM_TOOL_SANDBOX.md](../docs/CUSTOM_TOOL_SANDBOX.md).
 

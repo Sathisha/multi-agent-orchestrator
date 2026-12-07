@@ -10,10 +10,9 @@ How to run Multi-Agent Orchestrator on a server with Docker Compose. Upgrading a
 cd deployment
 cp .env.example .env        # then fill it in, see below
 docker compose -f docker-compose.prod.yml up -d
-docker compose -f docker-compose.prod.yml exec ollama ollama pull llama-guard3:1b
 ```
 
-The last step is needed because the published Ollama image pulls `nomic-embed-text` and `llama3.2` but not the guardrail model yet; without it every agent run is blocked.
+On first start the Ollama service pulls the guardrail model (`llama-guard3:1b`) before `nomic-embed-text` and `llama3.2`. Agent runs are blocked until it is there, usually a few minutes; `docker compose -f docker-compose.prod.yml exec ollama ollama list` shows progress.
 
 ## Option 2: build from source
 
