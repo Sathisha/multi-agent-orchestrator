@@ -6,27 +6,27 @@ What `docker-compose.yml` (development, builds from source) and `deployment/dock
 
 | Service | Image | Port (host) | Purpose |
 |---|---|---|---|
-| `backend` | built from `backend/Dockerfile` (`python:3.13-slim`) | 8001 → 8000 | FastAPI API, agent and chain execution, guardrails, RAG, memory. Runs Alembic migrations on start. |
-| `frontend` | built from `frontend/Dockerfile` (Node 22 build, nginx serve) | 3000 → 80 | Web UI. nginx proxies `/api/` to `backend:8000`. |
-| `postgres` | `postgres:15-alpine` | 5432 | Application data |
-| `redis` | `redis:7-alpine` | 6379 | Cache and short-lived state. No password. |
-| `ollama` | `ollama/ollama:latest` (dev) or the `-ollama` image (prod) | 11434 | Local models: `llama3.2`, embeddings (`nomic-embed-text`) and the guardrail classifier (`llama-guard3:1b`, dev compose only for now) |
+| `backend` | built from `backend/Dockerfile` (`python:3.13-slim`) | 8001 → 8000 (loopback; `BACKEND_BIND_ADDRESS`) | FastAPI API, agent and chain execution, guardrails, RAG, memory. Runs Alembic migrations on start. Runs as user `app`: the entrypoint fixes volume ownership as root, then drops privileges. |
+| `frontend` | built from `frontend/Dockerfile` (Node 22 build, nginx serve) | 3000 → 80 (`PUBLIC_BIND_ADDRESS`: loopback in dev, all interfaces in prod) | Web UI. nginx proxies `/api/` to `backend:8000`. |
+| `postgres` | `postgres:15-alpine` | 5432 (dev, loopback only) | Application data |
+| `redis` | `redis:7-alpine` | 6379 (dev, loopback only) | Cache and short-lived state. No password. |
+| `ollama` | `ollama/ollama:0.40.21` (dev) or the `-ollama` image (prod, built from the same tag) | 11434 (dev, loopback only) | Local models: `llama3.2`, embeddings (`nomic-embed-text`) and the guardrail classifier (`llama-guard3:1b`, dev compose only for now) |
 | `tool-runner` | built from `tool-runner/Dockerfile` | none | Starts one locked-down container per custom tool call. Holds the Docker socket, so it sits on the internal `tool-runner-net` only. |
 | `tool-sandbox-image` | built from `tool-runner/Dockerfile.sandbox` | none | Builds or pulls the image tool calls run in, then exits |
 | `tool-egress-proxy` | same image as `tool-runner` | none | The only way out for tools with network access; enforces each call's host allow-list and blocks private addresses |
-| `mcp-bridge` | built from `infrastructure/docker/mcp-bridge` | 8090 → 8000 | Exposes stdio MCP servers over HTTP for the backend |
-| `prometheus` | `prom/prometheus:v2.47.0` | 9090 | Scrapes the backend's `/metrics` |
+| `mcp-bridge` | built from `infrastructure/docker/mcp-bridge` | 8090 → 8000 (dev, loopback only) | Exposes stdio MCP servers over HTTP for the backend |
+| `prometheus` | `prom/prometheus:v2.47.0` | 9090 (dev, loopback only) | Scrapes the backend's `/metrics` |
 
 ## Started but not used
 
-These are left over from the first design and nothing in the application depends on them. They will move to an optional Compose profile; until then, stop them or firewall their ports.
+These are left over from the first design and nothing in the application depends on them. Kong, Keycloak and Superset only start with `docker compose --profile extras up`. Ports marked *dev* are published on `INTERNAL_BIND_ADDRESS` (default `127.0.0.1`) by the dev compose and not at all by the prod compose.
 
 | Service | Image | Port | Note |
 |---|---|---|---|
-| `keycloak` (dev compose only) | `quay.io/keycloak/keycloak:22.0` | 8080 | Login is the backend's own JWT |
-| `kong` | `kong:3.4` | 8000, 8002 | The frontend talks to the backend directly |
-| `superset` | `apache/superset:3.0.0` | 8088 | Created with `admin` / `admin` |
-| `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 | Collects container logs into `./logs` (dev compose); nothing reads them |
+| `keycloak` (dev compose only) | `quay.io/keycloak/keycloak:22.0` | 8080 (loopback) | Login is the backend's own JWT |
+| `kong` | `kong:3.4` | 8000 (loopback), 8002 admin (always loopback) | The frontend talks to the backend directly |
+| `superset` | `apache/superset:3.0.0` | 8088 (loopback) | Admin password from `SUPERSET_ADMIN_PASSWORD` (required); no default |
+| `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 (loopback; the Docker logging driver sends to it) | Collects container logs into `./logs` (dev compose); nothing reads them |
 
 ## Volumes
 
