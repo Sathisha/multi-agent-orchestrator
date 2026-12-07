@@ -275,7 +275,7 @@ class ToolRegistryService(BaseService):
                 if tool.tool_type == ToolType.CUSTOM:
                     outputs = await self._execute_custom_tool(tool, inputs, context, timeout_override)
                 elif tool.tool_type == ToolType.MCP_SERVER:
-                    outputs = await self._execute_mcp_tool(tool, inputs, context, timeout_override)
+                    outputs = await self._execute_mcp_tool(session, tool, inputs)
                 else:
                     raise ToolExecutionError(f"Unsupported tool type: {tool.tool_type}")
                 
@@ -303,6 +303,11 @@ class ToolRegistryService(BaseService):
                 
             except Exception as e:
                 execution_time = int((time.time() - start_time) * 1000)
+                if tool.tool_type == ToolType.MCP_SERVER:
+                    try:
+                        await session.commit()  # keep the server's error counters
+                    except Exception:
+                        await session.rollback()
                 return {
                     "tool_id": str(tool_id),
                     "execution_id": execution_id,
@@ -418,8 +423,11 @@ class ToolRegistryService(BaseService):
         except CustomToolRunError as e:
             raise ToolExecutionError(str(e)) from e
 
-    async def _execute_mcp_tool(self, tool, inputs, context, timeout):
-        return {"status": "not_implemented"}
+    async def _execute_mcp_tool(self, session: AsyncSession, tool: Tool, inputs: Dict[str, Any]) -> Dict[str, Any]:
+        """Call the tool on its MCP server. Server errors (isError) raise."""
+        from .mcp_gateway import call_mcp_tool
+
+        return await call_mcp_tool(session, tool, inputs)
 
 class ValidationResult:
     def __init__(self, is_valid: bool, errors: List[str]):

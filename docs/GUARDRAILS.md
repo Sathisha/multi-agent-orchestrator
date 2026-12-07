@@ -29,7 +29,7 @@ The frontend shows these in the agent test chat, the chain canvas and execution 
 
 1. **`RuleBasedPrefilter`**. These are fast, high-precision rules: known prompt-injection and jailbreak phrasings, the agent's blocked topics, and PII (email, payment card with a Luhn check, US SSN, phone). PII is redacted by default.
 2. **A classifier**, chosen with `GUARDRAILS_CLASSIFIER`:
-   - `llama_guard` (default): Meta Llama Guard 3 served by the bundled Ollama (`llama-guard3:1b`). The development `docker-compose.yml` pulls it when Ollama starts. The published Ollama image used by `deployment/docker-compose.prod.yml` does not pull it yet, so run `docker compose exec ollama ollama pull llama-guard3:1b` once after deploying, or every run is blocked. It classifies the input and output against the 14 MLCommons hazard categories (S1–S14).
+   - `llama_guard` (default): Meta Llama Guard 3 served by the bundled Ollama (`llama-guard3:1b`). Both `docker-compose.yml` and the published Ollama image used by `deployment/docker-compose.prod.yml` pull it when Ollama starts (set `GUARDRAILS_LLAMA_GUARD_MODEL` to change it). Runs are blocked until the pull finishes. It classifies the input and output against the 14 MLCommons hazard categories (S1–S14).
    - `openai_moderation`: the OpenAI moderation endpoint (`omni-moderation-latest`). It needs `GUARDRAILS_OPENAI_API_KEY` or `OPENAI_API_KEY`.
    - `none`: rules only. It is refused unless `GUARDRAILS_ALLOW_RULES_ONLY=true`, and is meant only for local development and tests.
 

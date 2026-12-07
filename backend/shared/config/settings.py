@@ -196,9 +196,9 @@ class GuardrailsSettings(BaseSettings):
 class AgentRuntimeSettings(BaseSettings):
     """Agent runtime settings.
 
-    native_tools switches direct agent runs to the provider's own tool calling
-    (OpenAI, Azure OpenAI, Anthropic). Other providers, and runs with the
-    switch off, keep the prompt-based tool selection.
+    native_tools switches agent runs to the provider's own tool calling
+    (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Ollama). With the switch
+    off, runs keep the prompt-based tool selection.
     """
 
     native_tools: bool = Field(default=False, description="Use native tool calling where the provider supports it")
@@ -206,6 +206,19 @@ class AgentRuntimeSettings(BaseSettings):
     max_tool_calls: int = Field(default=10, ge=1, le=50, description="Tool executions per run")
 
     model_config = SettingsConfigDict(env_prefix="AGENT_RUNTIME_")
+
+
+class MCPSettings(BaseSettings):
+    """MCP client settings.
+
+    stdio servers run as child processes of the backend, so they are off
+    unless an operator turns them on.
+    """
+
+    stdio_enabled: bool = Field(default=False, description="Allow MCP servers that run as local commands (stdio)")
+    timeout_seconds: float = Field(default=30.0, gt=0, le=600, description="Connect and per-request timeout for MCP servers")
+
+    model_config = SettingsConfigDict(env_prefix="MCP_")
 
 
 class Settings(BaseSettings):
@@ -229,6 +242,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
+    mcp: MCPSettings = Field(default_factory=MCPSettings)
 
     # Zeebe settings
     zeebe_gateway_host: str = Field(default="zeebe", description="Zeebe gateway host")

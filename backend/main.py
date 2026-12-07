@@ -47,10 +47,8 @@ async def lifespan(app: FastAPI):
     
     # Start agent lifecycle monitoring
     from shared.services.agent_executor import lifecycle_manager
-    from shared.services.agent_state_manager import global_state_manager
     
     await lifecycle_manager.start_monitoring()
-    await global_state_manager.start_global_monitoring()
     logger.info("Agent lifecycle monitoring started")
     
     yield
@@ -64,7 +62,6 @@ async def lifespan(app: FastAPI):
     
     # Stop agent lifecycle monitoring
     await lifecycle_manager.stop_monitoring()
-    await global_state_manager.stop_global_monitoring()
     logger.info("Agent lifecycle monitoring stopped")
 
 

@@ -56,22 +56,12 @@ async def test_integration():
     print("\n3. Testing service initialization...")
     try:
         from shared.services.agent_executor import AgentExecutorService, lifecycle_manager
-        from shared.services.agent_state_manager import AgentStateManager, global_state_manager
-        from shared.services.agent_error_handler import AgentErrorHandler, global_error_handler
         
         print("✓ All services imported successfully")
         
         # Test lifecycle manager
         status = await lifecycle_manager.get_system_status()
         print(f"✓ Lifecycle manager status: {status['total_active_executions']} active executions")
-        
-        # Test global state manager
-        global_stats = await global_state_manager.get_global_statistics()
-        print(f"✓ Global state manager: {global_stats['total_agents']} agents")
-        
-        # Test global error handler
-        error_stats = await global_error_handler.get_global_error_statistics(hours=1)
-        print(f"✓ Global error handler: {error_stats['total_errors']} errors in last hour")
         
     except Exception as e:
         print(f"✗ Service initialization error: {str(e)}")

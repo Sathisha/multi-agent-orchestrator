@@ -47,8 +47,7 @@ cd deployment
 docker compose -f docker-compose.prod.yml pull
 docker compose -f docker-compose.prod.yml down
 docker network rm tool-egress
-docker compose -f docker-compose.prod.yml up -d
-docker compose -f docker-compose.prod.yml exec ollama ollama pull llama-guard3:1b   # the published Ollama image doesn't pull it yet
+docker compose -f docker-compose.prod.yml up -d   # Ollama pulls llama-guard3:1b on start; runs are blocked until it is there
 ```
 
 ### What changes for users and API clients

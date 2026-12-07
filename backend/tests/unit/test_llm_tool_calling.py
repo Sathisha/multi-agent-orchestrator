@@ -6,6 +6,8 @@ response, with no network access.
 """
 
 import json
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import httpx
 import pytest
@@ -279,3 +281,156 @@ async def test_anthropic_sends_tool_results_back():
     assert "tool_choice" not in recorder.body
     assert response.content == "Paris 12C, Pune 31C."
     assert response.tool_calls == []
+
+
+# ---------------------------------------------------------------- Ollama and Gemini
+
+from google import genai  # noqa: E402
+from google.genai import types as genai_types  # noqa: E402
+
+from shared.services.llm_providers.google_provider import GoogleConfig, GoogleProvider  # noqa: E402
+from shared.services.llm_providers.ollama_provider import OllamaConfig, OllamaProvider  # noqa: E402
+
+
+class _OllamaRecorder:
+    """Records every /api/chat body; can reject the first request that carries tools."""
+
+    def __init__(self, response_json, reject_tools=False):
+        self.response_json = response_json
+        self.reject_tools = reject_tools
+        self.bodies = []
+
+    def __call__(self, request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        self.bodies.append(body)
+        if self.reject_tools and "tools" in body:
+            return httpx.Response(400, json={"error": "registry.ollama.ai/library/gemma:2b does not support tools"})
+        return httpx.Response(200, json=self.response_json)
+
+
+def _ollama_provider(recorder):
+    provider = OllamaProvider(OllamaConfig(), {"base_url": "http://ollama.test"})
+    provider._client = httpx.AsyncClient(base_url="http://ollama.test", transport=httpx.MockTransport(recorder))
+    provider._ollama_mgmt = SimpleNamespace(model_exists=AsyncMock(return_value=True))
+    provider._is_initialized = True
+    return provider
+
+
+OLLAMA_TOOL_RESPONSE = {
+    "model": "llama3.2",
+    "message": {
+        "role": "assistant",
+        "content": "",
+        "tool_calls": [{"function": {"name": "get_weather", "arguments": {"city": "Paris"}}}],
+    },
+    "done": True,
+    "done_reason": "stop",
+}
+
+
+@pytest.mark.asyncio
+async def test_ollama_sends_tools_and_parses_tool_calls():
+    recorder = _OllamaRecorder(OLLAMA_TOOL_RESPONSE)
+    provider = _ollama_provider(recorder)
+
+    response = await provider.generate_response(
+        LLMRequest(messages=[LLMMessage(role="user", content="Weather in Paris?")], model="llama3.2", tools=[WEATHER])
+    )
+
+    assert recorder.bodies[0]["tools"][0]["function"]["name"] == "get_weather"
+    assert response.tool_calls == [ToolCall(id="call_0_get_weather", name="get_weather", arguments={"city": "Paris"})]
+
+
+@pytest.mark.asyncio
+async def test_ollama_sends_tool_results_back_by_name():
+    recorder = _OllamaRecorder({**OLLAMA_TOOL_RESPONSE, "message": {"role": "assistant", "content": "Done."}})
+    provider = _ollama_provider(recorder)
+
+    response = await provider.generate_response(
+        LLMRequest(messages=_conversation_with_tool_result(), model="llama3.2", tools=[WEATHER], tool_choice="none")
+    )
+
+    messages = recorder.bodies[0]["messages"]
+    assert messages[2]["tool_calls"][1] == {"function": {"name": "get_weather", "arguments": {"city": "Pune"}}}
+    assert messages[3] == {"role": "tool", "content": "12C, cloudy", "tool_name": "get_weather"}
+    assert "tools" not in recorder.bodies[0]  # tool_choice="none": Ollama has no switch, so tools are left out
+    assert response.content == "Done." and response.tool_calls == []
+
+
+@pytest.mark.asyncio
+async def test_ollama_model_without_tool_support_answers_without_tools():
+    recorder = _OllamaRecorder({**OLLAMA_TOOL_RESPONSE, "message": {"role": "assistant", "content": "No tools here."}},
+                               reject_tools=True)
+    provider = _ollama_provider(recorder)
+
+    response = await provider.generate_response(
+        LLMRequest(messages=[LLMMessage(role="user", content="hi")], model="gemma:2b", tools=[WEATHER])
+    )
+
+    assert ["tools" in b for b in recorder.bodies] == [True, False]
+    assert response.content == "No tools here."
+
+
+def _gemini_provider(response_json, bodies):
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json=response_json)
+
+    provider = GoogleProvider(GoogleConfig(), {"api_key": "test-key"})
+    provider._client = genai.Client(
+        api_key="test-key",
+        http_options=genai_types.HttpOptions(httpx_client=httpx.Client(transport=httpx.MockTransport(handler))),
+    )
+    return provider
+
+
+@pytest.mark.asyncio
+async def test_gemini_sends_function_declarations_and_parses_calls():
+    bodies = []
+    provider = _gemini_provider({
+        "candidates": [{
+            "content": {"role": "model", "parts": [{"functionCall": {"id": "fc1", "name": "get_weather", "args": {"city": "Paris"}}}]},
+            "finishReason": "STOP",
+        }],
+        "usageMetadata": {"promptTokenCount": 10, "candidatesTokenCount": 3, "totalTokenCount": 13},
+    }, bodies)
+
+    response = await provider.generate_response(
+        LLMRequest(
+            messages=[LLMMessage(role="system", content="Be brief."), LLMMessage(role="user", content="Weather in Paris?")],
+            model="gemini-2.0-flash", tools=[WEATHER], tool_choice="required",
+        )
+    )
+
+    body = bodies[0]
+    declaration = body["tools"][0]["functionDeclarations"][0]
+    assert declaration["name"] == "get_weather"
+    # The SDK sends the proto field name; the API accepts it as well as camelCase.
+    schema = declaration.get("parametersJsonSchema", declaration.get("parameters_json_schema"))
+    assert schema == WEATHER.input_schema
+    assert body["toolConfig"] == {"functionCallingConfig": {"mode": "ANY"}}
+    assert body["systemInstruction"]["parts"][0]["text"] == "Be brief."
+    assert response.content == ""
+    assert response.tool_calls == [ToolCall(id="fc1", name="get_weather", arguments={"city": "Paris"})]
+    assert response.usage.total_tokens == 13
+
+
+@pytest.mark.asyncio
+async def test_gemini_sends_function_responses_back():
+    bodies = []
+    provider = _gemini_provider({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "Paris 12C, Pune 31C."}]}, "finishReason": "STOP"}],
+    }, bodies)
+
+    response = await provider.generate_response(
+        LLMRequest(messages=_conversation_with_tool_result(), model="gemini-2.0-flash", tools=[WEATHER])
+    )
+
+    contents = bodies[0]["contents"]
+    assert [c["role"] for c in contents] == ["user", "model", "tool"]
+    assert contents[1]["parts"][0]["functionCall"] == {"id": "call_1", "name": "get_weather", "args": {"city": "Paris"}}
+    assert contents[2]["parts"][1]["functionResponse"] == {
+        "id": "call_2", "name": "get_weather", "response": {"output": "31C, sunny"}
+    }
+    assert "toolConfig" not in bodies[0]
+    assert response.content == "Paris 12C, Pune 31C." and response.tool_calls == []

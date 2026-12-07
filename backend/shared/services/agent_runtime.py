@@ -24,7 +24,7 @@ from .llm_providers.tools import ToolCall, ToolDefinition
 logger = logging.getLogger(__name__)
 
 # Providers whose adapters implement native tool calling.
-NATIVE_TOOL_PROVIDERS = frozenset({"openai", "azure-openai", "anthropic"})
+NATIVE_TOOL_PROVIDERS = frozenset({"openai", "azure-openai", "anthropic", "google", "ollama"})
 
 WITHHELD_RESULT = "Tool result withheld by guardrails."
 

@@ -70,6 +70,13 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
+      # Guardrails are mandatory and fail closed: runs are blocked if the classifier is
+      # unreachable. llama_guard uses the ollama service below, which pulls the model;
+      # openai_moderation needs GUARDRAILS_OPENAI_API_KEY or OPENAI_API_KEY.
+      - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
+      - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
+      - GUARDRAILS_OPENAI_API_KEY=${GUARDRAILS_OPENAI_API_KEY:-}
+      - GUARDRAILS_PII_MODE=${GUARDRAILS_PII_MODE:-redact}
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       # First admin account. With no password set, a random one is generated and printed once in the backend log.
       - SEED_ADMIN_EMAIL=${SEED_ADMIN_EMAIL:-admin@example.com}
@@ -186,6 +193,9 @@ services:
       - OLLAMA_KEEP_ALIVE=24h
       - OLLAMA_NUM_PARALLEL=4
       - OLLAMA_MAX_LOADED_MODELS=4
+      # Tells the entrypoint which guardrail model to pull (keep in step with the backend)
+      - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
+      - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
     volumes:
       - ollama_data:/root/.ollama
     networks:

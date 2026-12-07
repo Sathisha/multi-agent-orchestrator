@@ -155,29 +155,57 @@ class MemoryManager:
             self.logger.error(f"Failed to initialize memory management system: {e}")
             raise
     
-    def _get_collection_name(self, tenant_id: str, agent_id: str) -> str:
-        """Generate collection name for tenant and agent."""
-        return f"tenant_{tenant_id}_agent_{agent_id}"
-    
-    async def _get_or_create_collection(self, tenant_id: str, agent_id: str):
-        """Get or create a Chroma collection for the agent."""
-        collection_name = self._get_collection_name(tenant_id, agent_id)
-        
+    def _get_collection_name(self, agent_id: str) -> str:
+        """Chroma collection name for an agent's memories."""
+        return f"agent_{agent_id}"
+
+    def _legacy_collection_names(self, agent_id: str) -> List[str]:
+        """Collections named by the removed multi-tenant scheme (tenant_<t>_agent_<a>)."""
+        suffix = f"_agent_{agent_id}"
+        try:
+            existing = self._chroma_client.list_collections()
+        except Exception as e:
+            self.logger.warning(f"Could not list Chroma collections: {e}")
+            return []
+        names = [c if isinstance(c, str) else getattr(c, "name", "") for c in existing]
+        legacy = [n for n in names if n.startswith("tenant_") and n.endswith(suffix)]
+        # The executor always used tenant "default"; prefer it.
+        return sorted(legacy, key=lambda n: (n != f"tenant_default{suffix}", n))
+
+    async def _get_or_create_collection(self, agent_id: str):
+        """Get or create the agent's Chroma collection.
+
+        Memories stored under the old tenant_<t>_agent_<a> name are kept: the
+        first time an agent's collection is opened, a legacy collection is
+        renamed to agent_<a> (if there are several, the first is renamed and
+        the others are left in place and logged).
+        """
+        collection_name = self._get_collection_name(agent_id)
+
         if collection_name not in self._collections:
             try:
-                # Try to get existing collection
                 collection = self._chroma_client.get_collection(collection_name)
             except Exception:
-                # Create new collection if it doesn't exist
-                collection = self._chroma_client.create_collection(
-                    name=collection_name,
-                    metadata={"tenant_id": tenant_id, "agent_id": agent_id}
-                )
-            
+                collection = None
+                legacy = self._legacy_collection_names(agent_id)
+                if legacy:
+                    collection = self._chroma_client.get_collection(legacy[0])
+                    collection.modify(name=collection_name)
+                    self.logger.info(f"Renamed memory collection {legacy[0]} -> {collection_name}")
+                    if len(legacy) > 1:
+                        self.logger.warning(
+                            f"Agent {agent_id} has more legacy memory collections, left as is: {legacy[1:]}"
+                        )
+                if collection is None:
+                    collection = self._chroma_client.create_collection(
+                        name=collection_name,
+                        metadata={"agent_id": agent_id}
+                    )
+
             self._collections[collection_name] = collection
-        
+
         return self._collections[collection_name]
-    
+
     async def _generate_embedding(self, text: str) -> List[float]:
         """Generate embedding for text using configured provider."""
         if not self._embedding_provider:
@@ -236,7 +264,6 @@ class MemoryManager:
     async def store_memory(
         self,
         session: AsyncSession,
-        tenant_id: str,
         agent_id: str,
         content: str,
         memory_type: MemoryType = MemoryType.CONVERSATION,
@@ -268,7 +295,6 @@ class MemoryManager:
         
         memory = AgentMemory(
             id=memory_id,
-            # tenant_id removed
             agent_id=agent_id,
             session_id=session_id,
             memory_type=memory_type.value,
@@ -289,7 +315,7 @@ class MemoryManager:
         await session.commit()
         
         # Store in vector database
-        collection = await self._get_or_create_collection(tenant_id, agent_id)
+        collection = await self._get_or_create_collection(agent_id)
         
         collection.add(
             embeddings=[embedding],
@@ -313,7 +339,6 @@ class MemoryManager:
     async def semantic_search(
         self,
         session: AsyncSession,
-        tenant_id: str,
         agent_id: str,
         query: str,
         limit: int = 10,
@@ -335,7 +360,7 @@ class MemoryManager:
         query_embedding = await self._generate_embedding(query)
         
         # Search in vector database
-        collection = await self._get_or_create_collection(tenant_id, agent_id)
+        collection = await self._get_or_create_collection(agent_id)
         
         # Build where clause for filtering
         where_clause = {}
@@ -360,7 +385,6 @@ class MemoryManager:
             
             stmt = select(AgentMemory).where(
                 and_(
-                    # AgentMemory.tenant_id == tenant_id, # Removed
                     AgentMemory.id.in_(memory_ids),
                     # or_(
                     #     AgentMemory.expires_at.is_(None),
@@ -412,7 +436,6 @@ class MemoryManager:
     async def get_conversation_history(
         self,
         session: AsyncSession,
-        tenant_id: str,
         agent_id: str,
         session_id: str,
         limit: Optional[int] = None
@@ -424,7 +447,6 @@ class MemoryManager:
         
         stmt = select(AgentMemory).where(
             and_(
-                # AgentMemory.tenant_id == tenant_id,
                 AgentMemory.agent_id == agent_id,
                 AgentMemory.session_id == session_id,
                 AgentMemory.memory_type == MemoryType.CONVERSATION.value,
@@ -459,7 +481,6 @@ class MemoryManager:
     async def get_user_preferences(
         self,
         session: AsyncSession,
-        tenant_id: str,
         agent_id: str,
         user_id: Optional[str] = None
     ) -> List[MemorySearchResult]:
@@ -468,7 +489,6 @@ class MemoryManager:
         """
         stmt = select(AgentMemory).where(
             and_(
-                # AgentMemory.tenant_id == tenant_id,
                 AgentMemory.agent_id == agent_id,
                 AgentMemory.memory_type.in_([
                     MemoryType.PREFERENCE.value,
@@ -507,7 +527,6 @@ class MemoryManager:
     async def access_memory(
         self,
         session: AsyncSession,
-        tenant_id: str,
         memory_id: str
     ) -> Optional[AgentMemory]:
         """
@@ -515,7 +534,6 @@ class MemoryManager:
         """
         stmt = select(AgentMemory).where(
             and_(
-                # AgentMemory.tenant_id == tenant_id,
                 AgentMemory.id == memory_id
             )
         )
@@ -533,7 +551,6 @@ class MemoryManager:
     async def manage_memory_capacity(
         self,
         session: AsyncSession,
-        tenant_id: str,
         agent_id: str
     ) -> int:
         """
@@ -544,7 +561,6 @@ class MemoryManager:
         # Count current memories
         count_stmt = select(func.count(AgentMemory.id)).where(
             and_(
-                # AgentMemory.tenant_id == tenant_id,
                 AgentMemory.agent_id == agent_id,
                 # or_(
                 #     AgentMemory.expires_at.is_(None),
@@ -565,7 +581,6 @@ class MemoryManager:
         # Get least important memories
         stmt = select(AgentMemory).where(
             and_(
-                # AgentMemory.tenant_id == tenant_id,
                 AgentMemory.agent_id == agent_id,
                 # or_(
                 #     AgentMemory.expires_at.is_(None),
@@ -582,7 +597,7 @@ class MemoryManager:
         memories_to_delete = list(result.scalars().all())
         
         # Remove from vector database
-        collection = await self._get_or_create_collection(tenant_id, agent_id)
+        collection = await self._get_or_create_collection(agent_id)
         memory_ids_to_delete = [m.id for m in memories_to_delete]
         
         try:
@@ -601,11 +616,10 @@ class MemoryManager:
     
     async def cleanup_expired_memories(
         self,
-        session: AsyncSession,
-        tenant_id: str
+        session: AsyncSession
     ) -> int:
         """
-        Clean up expired memories for a tenant.
+        Clean up expired memories.
         
         Returns the number of memories cleaned up.
         """
@@ -630,7 +644,7 @@ class MemoryManager:
         # Remove from vector databases
         for agent_id, memory_ids in memories_by_agent.items():
             try:
-                collection = await self._get_or_create_collection(tenant_id, agent_id)
+                collection = await self._get_or_create_collection(agent_id)
                 collection.delete(ids=memory_ids)
             except Exception as e:
                 self.logger.warning(f"Failed to delete expired memories from vector database: {e}")
@@ -641,19 +655,18 @@ class MemoryManager:
         
         await session.commit()
         
-        self.logger.info(f"Cleaned up {len(expired_memories)} expired memories for tenant {tenant_id}")
+        self.logger.info(f"Cleaned up {len(expired_memories)} expired memories")
         return len(expired_memories)
     
     async def get_memory_statistics(
         self,
         session: AsyncSession,
-        tenant_id: str,
         agent_id: Optional[str] = None
     ) -> Dict[str, Any]:
         """
         Get memory usage statistics.
         """
-        base_query = select(AgentMemory) # .where(AgentMemory.tenant_id == tenant_id)
+        base_query = select(AgentMemory)
         
         if agent_id:
             base_query = base_query.where(AgentMemory.agent_id == agent_id)
@@ -667,7 +680,7 @@ class MemoryManager:
         type_stmt = select(
             AgentMemory.memory_type,
             func.count(AgentMemory.id)
-        ) # .where(AgentMemory.tenant_id == tenant_id)
+        )
         
         if agent_id:
             type_stmt = type_stmt.where(AgentMemory.agent_id == agent_id)
@@ -693,12 +706,11 @@ class MemoryManager:
 
 class MemoryManagerService(BaseService):
     """
-    Service wrapper for MemoryManager with tenant support.
+    Service wrapper for MemoryManager bound to a database session.
     """
     
-    def __init__(self, session: AsyncSession, tenant_id: str, memory_manager: MemoryManager):
+    def __init__(self, session: AsyncSession, memory_manager: MemoryManager):
         super().__init__(session, AgentMemory)
-        self.tenant_id = tenant_id
         self.memory_manager = memory_manager
     
     async def store_memory(
@@ -715,7 +727,6 @@ class MemoryManagerService(BaseService):
         """Store a memory for an agent."""
         return await self.memory_manager.store_memory(
             session=self.session,
-            tenant_id=self.tenant_id,
             agent_id=agent_id,
             content=content,
             memory_type=memory_type,
@@ -738,7 +749,6 @@ class MemoryManagerService(BaseService):
         """Perform semantic search on agent memories."""
         return await self.memory_manager.semantic_search(
             session=self.session,
-            tenant_id=self.tenant_id,
             agent_id=agent_id,
             query=query,
             limit=limit,
@@ -756,7 +766,6 @@ class MemoryManagerService(BaseService):
         """Get conversation history for a session."""
         return await self.memory_manager.get_conversation_history(
             session=self.session,
-            tenant_id=self.tenant_id,
             agent_id=agent_id,
             session_id=session_id,
             limit=limit
@@ -770,7 +779,6 @@ class MemoryManagerService(BaseService):
         """Get user preferences and important facts."""
         return await self.memory_manager.get_user_preferences(
             session=self.session,
-            tenant_id=self.tenant_id,
             agent_id=agent_id,
             user_id=user_id
         )
@@ -779,22 +787,19 @@ class MemoryManagerService(BaseService):
         """Manage memory capacity for an agent."""
         return await self.memory_manager.manage_memory_capacity(
             session=self.session,
-            tenant_id=self.tenant_id,
             agent_id=agent_id
         )
     
     async def cleanup_expired_memories(self) -> int:
-        """Clean up expired memories for the tenant."""
+        """Clean up expired memories."""
         return await self.memory_manager.cleanup_expired_memories(
-            session=self.session,
-            tenant_id=self.tenant_id
+            session=self.session
         )
     
     async def get_statistics(self, agent_id: Optional[str] = None) -> Dict[str, Any]:
         """Get memory usage statistics."""
         return await self.memory_manager.get_memory_statistics(
             session=self.session,
-            tenant_id=self.tenant_id,
             agent_id=agent_id
         )
 
@@ -826,10 +831,7 @@ async def get_memory_manager() -> MemoryManager:
     return _memory_manager
 
 
-async def create_memory_manager_service(
-    session: AsyncSession,
-    tenant_id: str
-) -> MemoryManagerService:
-    """Create a memory manager service for a tenant."""
+async def create_memory_manager_service(session: AsyncSession) -> MemoryManagerService:
+    """Create a memory manager service bound to a session."""
     memory_manager = await get_memory_manager()
-    return MemoryManagerService(session, tenant_id, memory_manager)
+    return MemoryManagerService(session, memory_manager)
