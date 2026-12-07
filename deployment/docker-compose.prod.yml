@@ -74,17 +74,31 @@ services:
       - OPENAI_API_KEY=${OPENAI_API_KEY}
       - OLLAMA_BASE_URL=${OLLAMA_BASE_URL:-http://ollama:11434}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
+      # Guardrails are mandatory and fail closed: runs are blocked if the classifier is
+      # unreachable. llama_guard uses the ollama service below, which pulls the model;
+      # openai_moderation needs GUARDRAILS_OPENAI_API_KEY or OPENAI_API_KEY.
+      - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
+      - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
+      - GUARDRAILS_OPENAI_API_KEY=${GUARDRAILS_OPENAI_API_KEY:-}
+      - GUARDRAILS_PII_MODE=${GUARDRAILS_PII_MODE:-redact}
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
+      # First admin account. With no password set, a random one is generated and printed once in the backend log.
+      - SEED_ADMIN_EMAIL=${SEED_ADMIN_EMAIL:-admin@example.com}
+      - SEED_ADMIN_PASSWORD=${SEED_ADMIN_PASSWORD:-}
       - CUSTOM_TOOLS_ENABLED=${CUSTOM_TOOLS_ENABLED:-false}
       # Custom tool code runs in the tool-runner sandbox. Set TOOL_RUNNER_TOKEN in .env
       # (for example `openssl rand -hex 32`); without it only built-in tools run, locally.
       - TOOL_SANDBOX_BACKEND=${TOOL_SANDBOX_BACKEND:-runner}
       - TOOL_RUNNER_URL=http://tool-runner:8080
       - TOOL_RUNNER_TOKEN=${TOOL_RUNNER_TOKEN:-}
-      # Auth and secrets. Set SECURITY_SECRET_KEY and SECURITY_ENCRYPTION_KEY in .env for any real deployment.
-      - SECURITY_SECRET_KEY=${SECURITY_SECRET_KEY:-your-secret-key-change-in-production}
+      # Auth and secrets. SECURITY_SECRET_KEY is required (`openssl rand -hex 32`); the backend
+      # refuses placeholder or short keys outside ENVIRONMENT=development. Set SECURITY_ENCRYPTION_KEY too.
+      - SECURITY_SECRET_KEY=${SECURITY_SECRET_KEY:?Set SECURITY_SECRET_KEY in .env, for example with openssl rand -hex 32}
       - SECURITY_ENCRYPTION_KEY=${SECURITY_ENCRYPTION_KEY:-}
       - SECURITY_ALLOW_SELF_REGISTRATION=${SECURITY_ALLOW_SELF_REGISTRATION:-false}
+      # Knowledge-base websites and MCP server URLs may not reach private addresses.
+      # Comma-separated hosts or CIDRs that are trusted anyway (the bundled MCP bridge is allowed).
+      - OUTBOUND_ALLOWED_PRIVATE_HOSTS=${OUTBOUND_ALLOWED_PRIVATE_HOSTS:-mcp-bridge,ai-agent-framework-mcp-bridge}
     ports:
       - "8001:8000"
     volumes:
@@ -191,6 +205,9 @@ services:
       - OLLAMA_KEEP_ALIVE=24h
       - OLLAMA_NUM_PARALLEL=4
       - OLLAMA_MAX_LOADED_MODELS=4
+      # Tells the entrypoint which guardrail model to pull (keep in step with the backend)
+      - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
+      - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
     volumes:
       - ollama_data:/root/.ollama
     networks:

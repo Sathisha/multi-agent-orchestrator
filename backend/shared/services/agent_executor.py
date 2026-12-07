@@ -34,29 +34,25 @@ from ..config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
-try:
-    from ..services.llm_service import LLMService
-except ImportError:
-    class LLMService:
-        async def generate_response(self, request):
-            return {"content": "Mock response", "usage": {"total_tokens": 10}}
+# No fallback: if the LLM service can't be imported the backend must fail to
+# start, not answer every run with a canned stub reply.
+from ..services.llm_service import LLMService
 
 try:
     from ..services.memory_manager import MemoryManagerService, create_memory_manager_service
 except ImportError as e:
     logger.error(f"Failed to import memory manager: {e}")
     class MemoryManagerService:
-        def __init__(self, session, tenant_id=None, memory_manager=None): 
+        def __init__(self, session, memory_manager=None):
             self.session = session
-            self.tenant_id = tenant_id
             self.memory_manager = memory_manager
         async def semantic_search(self, *args, **kwargs): return []
         async def store_memory(self, *args, **kwargs): pass
         async def get_conversation_history(self, *args, **kwargs): return []
         async def get_user_preferences(self, *args, **kwargs): return []
     
-    async def create_memory_manager_service(session, tenant_id):
-        return MemoryManagerService(session, tenant_id)
+    async def create_memory_manager_service(session):
+        return MemoryManagerService(session)
 
 from .base import BaseService
 
@@ -103,7 +99,6 @@ class AgentExecutionContext(BaseModel):
     """Context for agent execution."""
     execution_id: str
     agent_id: str
-    # tenant_id: str # Removed
     session_id: Optional[str] = None
     input_data: Dict[str, Any]
     config: Dict[str, Any]
@@ -185,8 +180,7 @@ class AgentExecutorService(BaseService):
     """Service for executing agents with lifecycle management."""
     
     def __init__(self, session: AsyncSession):
-        # We pass None as tenant_id to BaseService as we handle removals
-        super().__init__(session=session, model_class=AgentExecution) # BaseService might have optional tenant_id
+        super().__init__(session=session, model_class=AgentExecution)
         # Access shared state from singleton
         self.lifecycle = lifecycle_manager
         self.llm_service = LLMService()
@@ -795,7 +789,7 @@ class AgentExecutorService(BaseService):
         """Memory is optional: if its backend (e.g. the embedding service) is unreachable,
         the run continues without memory instead of failing."""
         try:
-            return await create_memory_manager_service(session, "default")
+            return await create_memory_manager_service(session)
         except Exception as e:
             logger.error(f"Memory service unavailable, running without memory: {e}")
             return None

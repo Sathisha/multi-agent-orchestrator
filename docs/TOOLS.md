@@ -23,11 +23,7 @@ Tools extend agent capabilities by allowing them to perform actions beyond text 
 - Execute custom Python code
 - And more...
 
-When an agent with tools receives a user request, it:
-1. Analyzes the request to determine if a tool is needed
-2. Selects the appropriate tool
-3. Executes the tool with extracted parameters
-4. Incorporates the tool results into the final response
+When an agent with tools receives a user request, it decides whether a tool is needed, runs it, and uses the result in its answer. How it decides depends on the model (see [How Tool Execution Works](#how-tool-execution-works)).
 
 ## Types of Tools
 
@@ -39,9 +35,7 @@ Custom tools are Python functions you write and register in the system.
 
 ### 2. MCP Tools
 
-MCP (Model Context Protocol) tools are provided by external servers following the MCP specification. The framework includes servers for:
-- **Filesystem operations** (`@modelcontextprotocol/server-filesystem`)
-- **HTTP requests** (`@modelcontextprotocol/server-fetch`)
+MCP (Model Context Protocol) tools are provided by external servers. You can register MCP servers and discover their tools, resources and prompts, but **agents can't call MCP tools yet**. Moving to a standard MCP client on the current spec is on the [roadmap](../ROADMAP.md).
 
 ## Creating Custom Tools
 
@@ -150,29 +144,9 @@ tool = await tool_service.create_tool(
 
 ## Using MCP Tools
 
-MCP tools are automatically discovered when the `mcp-servers` container is running.
+Register servers on the **MCP Servers** page (Super Admin) or with `POST /api/v1/mcp-servers/`. Stdio servers listed in `infrastructure/docker/mcp-bridge/servers.json` (by default the filesystem server, rooted at `./data`) are exposed over HTTP by the `mcp-bridge` container.
 
-### Available MCP Servers
-
-The framework includes these MCP servers by default:
-
-#### 1. Filesystem Server
-```json
-{
-  "name": "filesystem",
-  "description": "Access to filesystem operations",
-  "capabilities": ["read_file", "write_file", "list_directory"]
-}
-```
-
-#### 2. Fetch Server
-```json
-{
-  "name": "fetch",
-  "description": "HTTP request capabilities",
-  "capabilities": ["GET", "POST", "PUT", "DELETE"]
-}
-```
+Discovery works; calling MCP tools from an agent run does not yet.
 
 ### Discovering MCP Tools
 
@@ -218,26 +192,20 @@ curl -X PUT http://localhost:8001/api/v1/agents/{agent_id} \
 
 ## How Tool Execution Works
 
-When an agent with tools receives a request:
+There are two paths. Both run after the input guardrail, and both screen tool results as untrusted data before the model sees them ([GUARDRAILS.md](GUARDRAILS.md)).
 
-1. **Analysis Phase**
-   - The `ToolExecutorService` analyzes the user input
-   - Determines if a tool is needed
-   - Selects the appropriate tool
+**Native tool calling** (OpenAI, Azure OpenAI and Anthropic, when `AGENT_RUNTIME_NATIVE_TOOLS=true`):
 
-2. **Execution Phase**
-   - Extracts parameters from the user input
-   - Calls the tool via `ToolRegistryService`
-   - Captures the tool result
+1. The agent's tools are sent to the model as tool definitions built from their input schemas.
+2. The model asks for tool calls; each one runs through `ToolRegistryService` (in the sandbox for custom tools) and the screened result goes back to the model.
+3. This repeats until the model answers, up to `AGENT_RUNTIME_MAX_STEPS` model calls and `AGENT_RUNTIME_MAX_TOOL_CALLS` tool runs.
 
-3. **Integration Phase**
-   - Formats tool results for context
-   - Adds tool results to the system prompt
-   - Calls the LLM with enriched context
+**Prompt-based tool picking** (every other case, and the default):
 
-4. **Response Phase**
-   - LLM generates final response incorporating tool results
-   - Returns complete response to user
+1. **Analysis**: `ToolExecutorService` asks the model which tool, if any, fits the user input, with a keyword fallback.
+2. **Execution**: it extracts the parameters and runs the tool.
+3. **Integration**: the screened results are added to the system prompt.
+4. **Response**: the model is called once more and answers with the results in context.
 
 ### Example Flow
 
@@ -295,10 +263,10 @@ Run the tool test suite:
 make test-tools
 
 # Run specific test file
-docker-compose exec backend pytest tests/integration/test_tool_execution.py -v
+docker compose exec backend pytest tests/integration/test_tool_execution.py -v
 
 # Run specific test
-docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::TestAgentWithTools::test_agent_uses_calculator_for_addition -v
+docker compose exec backend pytest tests/integration/test_agent_with_tools.py::TestAgentWithTools::test_agent_uses_calculator_for_addition -v
 ```
 
 ## Best Practices
@@ -355,6 +323,7 @@ docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::T
 - Tool description doesn't match user input
 - Tool not in agent's `available_tools` list
 - Routing logic not detecting need for tool
+- It is a user-written tool and `CUSTOM_TOOLS_ENABLED` is `false`, or `TOOL_RUNNER_TOKEN` is not set
 
 **Solution**:
 - Improve tool description with keywords
@@ -369,6 +338,7 @@ docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::T
 - Invalid parameters
 - Tool timeout
 - Runtime errors in tool code
+- The tool imports a package the sandbox doesn't have, or reaches a host that isn't in its `allowed_hosts` (the egress proxy logs every refusal: `docker compose logs tool-egress-proxy`)
 
 **Solution**:
 - Test tool directly with known inputs
@@ -381,85 +351,62 @@ docker-compose exec backend pytest tests/integration/test_agent_with_tools.py::T
 **Symptom**: MCP tools not discovered
 
 **Causes**:
-- `mcp-servers` container not running
+- `mcp-bridge` container not running
 - MCP server configuration issues
 - Network connectivity problems
 
 **Solution**:
 ```bash
-# Check MCP container status
-docker-compose ps mcp-servers
-
-# View MCP container logs
-docker-compose logs mcp-servers
-
-# Restart MCP services
-docker-compose restart mcp-servers
+docker compose ps mcp-bridge
+docker compose logs mcp-bridge
+docker compose restart mcp-bridge
 ```
 
 ## Examples
 
-### Example 1: Weather Tool
+### Example 1: Weather Tool (network access)
+
+A tool that calls an outside API needs `"network_access": true` and the API's host in `"allowed_hosts"`, for example `["api.open-meteo.com"]`. The sandbox blocks every other host and all private addresses.
 
 ```python
-import requests
+import httpx
 
-def execute(city: str) -> dict:
-    '''Get current weather for a city.'''
+def execute(latitude: float, longitude: float) -> dict:
+    '''Current weather for a location (Open-Meteo, no API key needed).'''
     try:
-        # Using a weather API (example)
-        api_key = "YOUR_API_KEY"
-        url = f"https://api.weather.com/v1/weather?city={city}&key={api_key}"
-        response = requests.get(url, timeout=5)
-        
-        if response.status_code == 200:
-            data = response.json()
-            return {
-                "city": city,
-                "temperature": data["temp"],
-                "conditions": data["conditions"],
-                "humidity": data["humidity"]
-            }
-        else:
-            return {"error": f"Weather API error: {response.status_code}"}
-    
+        response = httpx.get(
+            "https://api.open-meteo.com/v1/forecast",
+            params={"latitude": latitude, "longitude": longitude, "current_weather": "true"},
+            timeout=5,
+        )
+        response.raise_for_status()
+        return response.json()["current_weather"]
     except Exception as e:
         return {"error": str(e)}
 ```
 
-### Example 2: Database Query Tool
+Don't put API keys in tool code: anyone who can read the tool can read the key. Per-tool secrets, passed to the tool at call time, are built but not yet on `master`.
+
+### Example 2: Text Statistics (no network)
 
 ```python
-import psycopg2
+import re
+from collections import Counter
 
-def execute(query: str) -> dict:
-    '''Execute a read-only database query.'''
-    if not query.strip().upper().startswith('SELECT'):
-        return {"error": "Only SELECT queries allowed"}
-    
-    try:
-        conn = psycopg2.connect("postgresql://user:pass@host/db")
-        cursor = conn.cursor()
-        cursor.execute(query)
-        
-        results = cursor.fetchall()
-        columns = [desc[0] for desc in cursor.description]
-        
-        cursor.close()
-        conn.close()
-        
-        return {
-            "columns": columns,
-            "rows": results,
-            "count": len(results)
-        }
-    
-    except Exception as e:
-        return {"error": str(e)}
+def execute(text: str, top: int = 5) -> dict:
+    '''Word count and most common words.'''
+    words = re.findall(r"[a-zA-Z']+", text.lower())
+    return {
+        "words": len(words),
+        "sentences": len(re.findall(r"[.!?]+", text)) or 1,
+        "top_words": Counter(words).most_common(top),
+    }
 ```
+
+Tools can't reach the application's database, Redis or any other internal service, by design. Expose data to agents through the knowledge base or an API instead.
 
 ## Further Reading
 
-- [MCP Specification](https://github.com/anthropics/anthropic-sdk-python/tree/main/mcp)
-- [Tool Registry API Documentation](http://localhost:8001/docs#/Tool%20Registry)
-- [Agent API Documentation](http://localhost:8001/docs#/Agents)
+- [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md): how tool code is isolated
+- [Model Context Protocol](https://modelcontextprotocol.io/)
+- API reference on a running stack: http://localhost:8001/docs

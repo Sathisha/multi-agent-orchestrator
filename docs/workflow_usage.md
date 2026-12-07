@@ -90,11 +90,11 @@ Workflows can be executed programmatically using REST API with API Key authentic
 2. Click **"Use as API"** button
 3. Copy the API endpoint URL:
    ```
-   POST http://localhost:8000/api/v1/chains/{chain_id}/execute
+   POST http://localhost:8001/api/v1/chains/{chain_id}/execute
    ```
 
 #### 2. Generate API Key
-1. In the "Use as API" modal, click **"Generate New API Key"**
+1. In the "Use as API" modal, on the **API Key** tab, enter a name and click **"Generate Key"**
 2. Provide a name (e.g., "Production Integration")
 3. **IMPORTANT**: Copy the API key immediately - it's shown only once!
 4. Store the key securely (environment variables, secrets manager, etc.)
@@ -103,7 +103,7 @@ Workflows can be executed programmatically using REST API with API Key authentic
 Use the `X-API-Key` header to authenticate your requests:
 
 ```bash
-curl -X POST "http://localhost:8000/api/v1/chains/{chain_id}/execute" \
+curl -X POST "http://localhost:8001/api/v1/chains/{chain_id}/execute" \
   -H "X-API-Key: your-api-key-here" \
   -H "Content-Type: application/json" \
   -d '{
@@ -128,14 +128,16 @@ curl -X POST "http://localhost:8000/api/v1/chains/{chain_id}/execute" \
 
 Status code: `202 Accepted` (execution started asynchronously)
 
+> **API keys can only start workflows.** `POST /chains/{id}/execute` is the one endpoint that accepts `X-API-Key`. To read status and results, use a user access token (`Authorization: Bearer <token>` from `POST /api/v1/auth/login`, or the **JWT Token** tab of the "Use as API" dialog). The examples below poll with a token for that reason.
+
 ---
 
 ## API Key Management
 
 ### Creating API Keys
 1. Open workflow → Click **"Use as API"**
-2. Click **"Generate New API Key"**
-3. Enter a descriptive name
+2. On the **API Key** tab, enter a descriptive name
+3. Click **"Generate Key"**
 4. Copy and securely store the key
 
 ### Viewing Existing Keys
@@ -164,7 +166,7 @@ In the "Use as API" modal, you'll see a list of active keys with:
 
 ### cURL
 ```bash
-curl -X POST "http://localhost:8000/api/v1/chains/abc-123/execute" \
+curl -X POST "http://localhost:8001/api/v1/chains/abc-123/execute" \
   -H "X-API-Key: sk_live_1234567890abcdef" \
   -H "Content-Type: application/json" \
   -d '{
@@ -179,7 +181,7 @@ import requests
 
 API_KEY = "sk_live_1234567890abcdef"
 CHAIN_ID = "abc-123"
-BASE_URL = "http://localhost:8000"
+BASE_URL = "http://localhost:8001"
 
 def execute_workflow(input_data):
     url = f"{BASE_URL}/api/v1/chains/{CHAIN_ID}/execute"
@@ -201,10 +203,11 @@ result = execute_workflow({"query": "Analyze this data"})
 print(f"Execution ID: {result['id']}")
 print(f"Status: {result['status']}")
 
-# Poll for completion
+# Poll for completion (needs a user access token, not the API key)
+ACCESS_TOKEN = "..."  # from POST /api/v1/auth/login
 execution_id = result['id']
 status_url = f"{BASE_URL}/api/v1/chains/executions/{execution_id}/status"
-status_response = requests.get(status_url, headers=headers)
+status_response = requests.get(status_url, headers={"Authorization": f"Bearer {ACCESS_TOKEN}"})
 print(status_response.json())
 ```
 
@@ -214,7 +217,7 @@ const axios = require('axios');
 
 const API_KEY = 'sk_live_1234567890abcdef';
 const CHAIN_ID = 'abc-123';
-const BASE_URL = 'http://localhost:8000';
+const BASE_URL = 'http://localhost:8001';
 
 async function executeWorkflow(inputData) {
   try {
@@ -250,10 +253,10 @@ executeWorkflow({ message: 'Hello from Node.js' });
 import time
 import requests
 
-def poll_execution_status(execution_id, api_key, max_wait=300, interval=5):
+def poll_execution_status(execution_id, access_token, max_wait=300, interval=5):
     """Poll execution status until completion or timeout."""
-    url = f"http://localhost:8000/api/v1/chains/executions/{execution_id}/status"
-    headers = {"X-API-Key": api_key}
+    url = f"http://localhost:8001/api/v1/chains/executions/{execution_id}/status"
+    headers = {"Authorization": f"Bearer {access_token}"}
     
     start_time = time.time()
     while time.time() - start_time < max_wait:
@@ -263,7 +266,7 @@ def poll_execution_status(execution_id, api_key, max_wait=300, interval=5):
         status = data['status']
         print(f"Status: {status} ({data['progress_percentage']:.1f}%)")
         
-        if status in ['completed', 'failed', 'cancelled']:
+        if status in ['completed', 'failed', 'cancelled', 'blocked']:
             return data
         
         time.sleep(interval)
@@ -272,7 +275,7 @@ def poll_execution_status(execution_id, api_key, max_wait=300, interval=5):
 
 # Usage
 execution = execute_workflow({"query": "test"})
-final_status = poll_execution_status(execution['id'], API_KEY)
+final_status = poll_execution_status(execution['id'], ACCESS_TOKEN)
 print(f"Final status: {final_status['status']}")
 ```
 
@@ -287,9 +290,17 @@ print(f"Final status: {final_status['status']}")
 - Check if the key has been revoked
 - Ensure the `X-API-Key` header is set correctly
 
-**403 Forbidden: Missing authentication credentials**
-- Add the `X-API-Key` header to your request
-- Check for typos in the header name (case-sensitive)
+**401 Not authenticated**
+- Add the `X-API-Key` header (execute only) or `Authorization: Bearer <token>` (everything else)
+- API keys are refused on every endpoint except `POST /chains/{id}/execute`
+
+**403 Permission denied**
+- The key's owner, or the signed-in user, lacks the permission (for example `workflow.execute`). See [ACCESS_CONTROL.md](ACCESS_CONTROL.md)
+
+### Blocked runs
+
+**Status `blocked`**
+- A guardrail stopped an agent node. `error_message` names the node and `node_results[<node_id>].guardrails` holds the decision. See [GUARDRAILS.md](GUARDRAILS.md)
 
 ### Execution Errors
 
@@ -328,10 +339,10 @@ print(f"Final status: {final_status['status']}")
 
 ## Additional Resources
 
-- **API Documentation**: Visit `http://localhost:8000/docs` for interactive API documentation
-- **Agent Configuration**: See `docs/agent_usage.md` for configuring agents
-- **LLM Models**: See `docs/llm_models.md` for supported model providers
-- **Self-Hosting**: See `docs/deployment.md` for production deployment guides
+- **API Documentation**: Visit `http://localhost:8001/docs` for interactive API documentation
+- **Agents and models**: See the [User Guide](USER_GUIDE.md)
+- **API overview**: See [API.md](../API.md)
+- **Self-Hosting**: See [DEPLOYMENT.md](../DEPLOYMENT.md)
 
 ---
 

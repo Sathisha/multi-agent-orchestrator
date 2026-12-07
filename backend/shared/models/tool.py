@@ -155,13 +155,12 @@ class Tool(BaseEntity):
             "allowed_hosts": list(value or []),
         }
     
-    # Relations
-    # For now assuming MCP server relation is optional or stubbed if MCP model missing
-    # mcp_server_id: Mapped[Optional[UUID]] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("mcp_servers.id"), nullable=True)
-    # mcp_server = relationship("MCPServer", back_populates="tools", lazy="selectin") 
-
-    # Since I don't have MCPServer model yet, I will comment out mcp_server usage in service if needed.
-    
+    # MCP tools: the server they come from and their name on that server.
+    # Deleting the server deletes its tools.
+    mcp_server_id: Mapped[Optional[UUID]] = mapped_column(
+        PG_UUID(as_uuid=True), ForeignKey("mcp_servers.id", ondelete="CASCADE"), nullable=True, index=True
+    )
+    mcp_tool_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
 
 
 # Pydantic Models for Request/Response
@@ -269,7 +268,9 @@ class MCPServer(BaseEntity):
     # Configuration
     auth_config: Mapped[Dict[str, Any]] = mapped_column(JSONB, default=text("'{}'::jsonb"))
     env_vars: Mapped[Dict[str, str]] = mapped_column(JSONB, default=text("'{}'::jsonb"))
-    protocol: Mapped[str] = mapped_column(String(50), default="websocket") # http, sse, websocket, stdio
+    # streamable-http (default), sse, stdio, or websocket (mcp-bridge only).
+    # See shared/services/mcp_client.py.
+    protocol: Mapped[str] = mapped_column(String(50), default="streamable-http")
     
     # Discovery
     capabilities: Mapped[List[str]] = mapped_column(JSONB, default=text("'[]'::jsonb"))
@@ -313,7 +314,7 @@ class MCPServerRequest(BaseModel):
     version: Optional[str] = "1.0.0"
     auth_config: Optional[Dict[str, Any]] = {}
     env_vars: Optional[Dict[str, str]] = {}
-    protocol: Optional[str] = "websocket"
+    protocol: Optional[str] = "streamable-http"
 
 class MCPServerResponse(BaseModel):
     id: UUID

@@ -22,6 +22,11 @@ logger = get_logger(__name__)
 # Get settings
 settings = get_settings()
 
+# Refuse to start outside development with a placeholder or weak JWT secret.
+# Raising at import also fails the entrypoint's pre-flight `import main`.
+from shared.core.startup_checks import check_security_settings
+check_security_settings(settings)
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
@@ -42,10 +47,8 @@ async def lifespan(app: FastAPI):
     
     # Start agent lifecycle monitoring
     from shared.services.agent_executor import lifecycle_manager
-    from shared.services.agent_state_manager import global_state_manager
     
     await lifecycle_manager.start_monitoring()
-    await global_state_manager.start_global_monitoring()
     logger.info("Agent lifecycle monitoring started")
     
     yield
@@ -59,7 +62,6 @@ async def lifespan(app: FastAPI):
     
     # Stop agent lifecycle monitoring
     await lifecycle_manager.stop_monitoring()
-    await global_state_manager.stop_global_monitoring()
     logger.info("Agent lifecycle monitoring stopped")
 
 

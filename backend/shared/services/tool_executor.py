@@ -19,7 +19,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..models.tool import Tool, ToolType, ToolStatus
 from ..models.agent import AgentConfig
 from ..services.tool_registry import ToolRegistryService
-from ..services.mcp_gateway import MCPGatewayService
 from ..services.rag_service import RAGService
 from ..services.memory_manager import get_memory_manager
 from ..logging.config import get_logger
@@ -33,7 +32,6 @@ class ToolExecutorService:
     def __init__(self, session: AsyncSession, llm_service=None):
         self.session = session
         self.tool_registry = ToolRegistryService(session)
-        self.mcp_gateway = MCPGatewayService()
         self.llm_service = llm_service
     
     async def analyze_and_execute_tools(

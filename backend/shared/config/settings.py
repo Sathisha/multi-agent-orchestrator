@@ -3,7 +3,7 @@
 import os
 from typing import Optional
 
-from pydantic import Field
+from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -37,12 +37,15 @@ class RedisSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="REDIS_")
 
 
+DEFAULT_SECRET_KEY_PLACEHOLDER = "your-secret-key-change-in-production"
+
+
 class SecuritySettings(BaseSettings):
     """Security and authentication settings."""
     
     secret_key: str = Field(
-        default="your-secret-key-change-in-production",
-        description="Secret key for JWT signing"
+        default=DEFAULT_SECRET_KEY_PLACEHOLDER,
+        description="Secret key for JWT signing (required outside development)"
     )
     algorithm: str = Field(default="HS256", description="JWT algorithm")
     access_token_expire_minutes: int = Field(
@@ -73,6 +76,16 @@ class SecuritySettings(BaseSettings):
         default=None, description="Keycloak client secret"
     )
     
+    @field_validator("secret_key", mode="before")
+    @classmethod
+    def _empty_secret_means_unset(cls, value):
+        # `SECURITY_SECRET_KEY=` in a copied .env.example means "not set". In
+        # development the placeholder is used with a warning; elsewhere
+        # shared.core.startup_checks refuses to start.
+        if value is None or (isinstance(value, str) and not value.strip()):
+            return DEFAULT_SECRET_KEY_PLACEHOLDER
+        return value
+
     model_config = SettingsConfigDict(env_prefix="SECURITY_")
 
 
@@ -183,9 +196,9 @@ class GuardrailsSettings(BaseSettings):
 class AgentRuntimeSettings(BaseSettings):
     """Agent runtime settings.
 
-    native_tools switches direct agent runs to the provider's own tool calling
-    (OpenAI, Azure OpenAI, Anthropic). Other providers, and runs with the
-    switch off, keep the prompt-based tool selection.
+    native_tools switches agent runs to the provider's own tool calling
+    (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Ollama). With the switch
+    off, runs keep the prompt-based tool selection.
     """
 
     native_tools: bool = Field(default=False, description="Use native tool calling where the provider supports it")
@@ -193,6 +206,19 @@ class AgentRuntimeSettings(BaseSettings):
     max_tool_calls: int = Field(default=10, ge=1, le=50, description="Tool executions per run")
 
     model_config = SettingsConfigDict(env_prefix="AGENT_RUNTIME_")
+
+
+class MCPSettings(BaseSettings):
+    """MCP client settings.
+
+    stdio servers run as child processes of the backend, so they are off
+    unless an operator turns them on.
+    """
+
+    stdio_enabled: bool = Field(default=False, description="Allow MCP servers that run as local commands (stdio)")
+    timeout_seconds: float = Field(default=30.0, gt=0, le=600, description="Connect and per-request timeout for MCP servers")
+
+    model_config = SettingsConfigDict(env_prefix="MCP_")
 
 
 class Settings(BaseSettings):
@@ -216,6 +242,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
+    mcp: MCPSettings = Field(default_factory=MCPSettings)
 
     # Zeebe settings
     zeebe_gateway_host: str = Field(default="zeebe", description="Zeebe gateway host")

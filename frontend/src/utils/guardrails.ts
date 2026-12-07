@@ -6,7 +6,7 @@
  * - agent runs: `output_data.guardrails`
  * - chain nodes: `node_results[nodeId].guardrails` (with `blocked: true`)
  * - chat messages: `message_metadata.guardrails` (with `blocked: true`)
- * See backend/GUARDRAILS_IMPLEMENTATION.md.
+ * See docs/GUARDRAILS.md.
  */
 
 export interface GuardrailDecision {
