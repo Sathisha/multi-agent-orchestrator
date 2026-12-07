@@ -598,11 +598,30 @@ async def get_chain_executions(
         )
 
 
+def _ensure_api_key_can_read(principal, execution: ChainExecution) -> None:
+    """An API key may only read executions its owner started.
+
+    Callers who use the "Use as API" flow start a run with an API key and then
+    poll it with the same key. Without this check a key could read any run's
+    input and output. A missing or foreign execution answers 404 either way,
+    so a key cannot probe for other runs' ids.
+    """
+    from shared.models.api_key import APIKey
+
+    if isinstance(principal, APIKey) and execution.triggered_by != principal.user_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Execution {execution.id} not found",
+        )
+
+
 @router.get("/executions/{execution_id}", response_model=Union[ChainExecutionResponse, Dict[str, Any]])
+@accepts_api_key
 async def get_execution(
     execution_id: UUID,
     view: Literal["detailed", "simple"] = Query("detailed", description="Response view format"),
-    session: AsyncSession = Depends(get_async_db)
+    session: AsyncSession = Depends(get_async_db),
+    current_user_or_key = Depends(get_current_user_or_api_key)
 ):
     """
     Get detailed execution information.
@@ -622,6 +641,8 @@ async def get_execution(
                 detail=f"Execution {execution_id} not found"
             )
         
+        _ensure_api_key_can_read(current_user_or_key, execution)
+
         if view == "simple":
             # Just return output_data if it's already simple
             if not execution.output_data or not execution.chain_id:
@@ -660,9 +681,11 @@ async def get_execution(
 
 
 @router.get("/executions/{execution_id}/status", response_model=ChainExecutionStatusResponse)
+@accepts_api_key
 async def get_execution_status(
     execution_id: UUID,
-    session: AsyncSession = Depends(get_async_db)
+    session: AsyncSession = Depends(get_async_db),
+    current_user_or_key = Depends(get_current_user_or_api_key)
 ):
     """Get quick status of an execution (for polling)."""
     try:
@@ -677,6 +700,8 @@ async def get_execution_status(
                 detail=f"Execution {execution_id} not found"
             )
         
+        _ensure_api_key_can_read(current_user_or_key, execution)
+
         # Calculate progress
         total_nodes_result = await session.execute(
             select(func.count(ChainNode.id)).where(ChainNode.chain_id == execution.chain_id)

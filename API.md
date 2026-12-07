@@ -43,7 +43,7 @@ curl -X POST http://localhost:8001/api/v1/api-keys/ \
   -d '{"name": "CRM integration", "expires_at": "2027-12-31T23:59:59Z"}'
 ```
 
-A key acts with its owner's permissions and is accepted only where an endpoint opts in. Today that is **only** `POST /api/v1/chains/{chain_id}/execute`. Send it as `X-API-Key: <key>`. Reading results needs a user token.
+A key acts with its owner's permissions and is accepted only where an endpoint opts in. Today that is `POST /api/v1/chains/{chain_id}/execute` to start a run, and `GET /api/v1/chains/executions/{execution_id}/status` and `GET /api/v1/chains/executions/{execution_id}` to poll it. A key can only read runs its owner started; other runs answer 404. Send it as `X-API-Key: <key>`.
 
 ## Common calls
 
