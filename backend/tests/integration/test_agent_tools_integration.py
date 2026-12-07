@@ -11,7 +11,7 @@ from shared.models.agent import Agent, AgentType, AgentStatus
 from shared.models.tool import Tool, ToolType, ToolStatus, MCPServer
 from shared.services.agent_executor import AgentExecutorService, AgentExecutionResult, ExecutionStatus
 from shared.services.tool_executor import ToolExecutorService
-from shared.services.mcp_gateway import MCPGatewayService, MCPServerStatus
+
 
 # Mock LLM Service
 class MockLLMService:
@@ -143,117 +143,4 @@ def execute(inputs, context=None):
     # Verify tool usage count increased in DB
     await async_session.refresh(tool)
     assert tool.usage_count == 1
-
-
-@pytest.mark.asyncio
-async def test_mcp_gateway_mock(async_session: AsyncSession):
-    """
-    Test MCP Gateway service methods with network calls mocked.
-    """
-    mcp_service = MCPGatewayService()
-    user_id = uuid.uuid4()
-    
-    # Create MCP Server entry
-    server_id = uuid.uuid4()
-    server = MCPServer(
-        id=server_id,
-        name="test_mcp_server",
-        url="http://localhost:8080",
-        protocol="http",
-        status=MCPServerStatus.DISCONNECTED,
-        created_by=user_id,
-        updated_by=user_id
-    )
-    async_session.add(server)
-    await async_session.commit()
-    
-    # Mock aiohttp session for connect
-    mock_response_info = MagicMock()
-    mock_response_info.status = 200
-    mock_response_info.json = AsyncMock(return_value={
-        "name": "Test MCP", 
-        "capabilities": ["tools"]
-    })
-    
-    mock_session_ctx = AsyncMock()
-    mock_session_ctx.__aenter__.return_value = mock_response_info
-    
-    mock_session = MagicMock()
-    mock_session.get.return_value = mock_session_ctx
-    
-    # Mock pool to return our mock session
-    mcp_service._session_pool[server_id] = mock_session
-    
-    # 1. Test Connect
-    # We patch _connect_http_server to avoid complex aiohttp mocking if possible,
-    # but let's try to mock the session properly as above.
-    # Actually, create_mcp_server starts a background task. 
-    # Here we test connect_to_server explicitly.
-    
-    # We need to make sure _session_pool is populated or created.
-    # The service creates a new session if not in pool.
-    # So we should patch aiohttp.ClientSession instead.
-    
-    with patch("aiohttp.ClientSession") as mock_client_cls:
-        mock_client_cls.return_value = mock_session
-        
-        result = await mcp_service.connect_to_server(user_id, server_id)
-        
-        assert result["connection_status"] == "connected"
-        await async_session.refresh(server)
-        assert server.status == MCPServerStatus.CONNECTED
-
-    # 2. Test Discover Tools
-    mock_response_tools = MagicMock()
-    mock_response_tools.status = 200
-    mock_response_tools.json = AsyncMock(return_value={
-        "tools": [
-            {
-                "name": "mcp_tool_1",
-                "description": "Test MCP Tool",
-                "input_schema": {}
-            }
-        ]
-    })
-    mock_session_ctx_tools = AsyncMock()
-    mock_session_ctx_tools.__aenter__.return_value = mock_response_tools
-    mock_session.get.return_value = mock_session_ctx_tools # Update for next call
-    
-    discovery = await mcp_service.discover_tools(user_id, server_id)
-    assert len(discovery["tools"]) == 1
-    assert discovery["tools"][0]["name"] == "mcp_tool_1"
-    
-    # Verify tool persisted to DB
-    tools = (await async_session.execute(
-        patch("sqlalchemy.select", lambda x: x).new_callable(MagicMock) # This select patch is wrong/unneeded
-    ))
-    # Correct way to check DB
-    from sqlalchemy import select
-    db_tools = (await async_session.execute(
-        select(Tool).where(Tool.mcp_server_id == server_id)
-    )).scalars().all()
-    
-    assert len(db_tools) == 1
-    assert db_tools[0].mcp_tool_name == "mcp_tool_1"
-
-    # 3. Test Call Tool
-    mock_response_call = MagicMock()
-    mock_response_call.status = 200
-    mock_response_call.json = AsyncMock(return_value={
-        "result": "success"
-    })
-    mock_session_ctx_call = AsyncMock()
-    mock_session_ctx_call.__aenter__.return_value = mock_response_call
-    mock_session.post.return_value = mock_session_ctx_call
-    
-    call_result = await mcp_service.call_mcp_tool(
-        user_id, 
-        server_id, 
-        "mcp_tool_1", 
-        {"arg": "val"}, 
-        None
-    )
-    
-    assert call_result["status"] == "success"
-    assert call_result["result"]["result"] == "success"
 

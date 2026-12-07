@@ -49,7 +49,7 @@ const MCPServerList: React.FC = () => {
     const [formData, setFormData] = useState({
         name: '',
         url: '',
-        protocol: 'http' as MCPProtocol,
+        protocol: 'streamable-http' as MCPProtocol,
         bridgeTool: '',
         authType: 'none',
         apiKey: '',
@@ -129,7 +129,7 @@ const MCPServerList: React.FC = () => {
             setFormData({
                 name: '',
                 url: '',
-                protocol: 'http',
+                protocol: 'streamable-http',
                 bridgeTool: '',
                 authType: 'none',
                 apiKey: '',
@@ -324,10 +324,9 @@ const MCPServerList: React.FC = () => {
                                             onChange={(e) => setFormData({ ...formData, protocol: e.target.value as MCPProtocol })}
                                             disabled={connectionSource === 'bridge'} // Bridge enforces websocket
                                         >
-                                            <MenuItem value="http">HTTP</MenuItem>
-                                            <MenuItem value="sse">SSE</MenuItem>
-                                            <MenuItem value="websocket">WebSocket</MenuItem>
                                             <MenuItem value="streamable-http">Streamable HTTP</MenuItem>
+                                            <MenuItem value="sse">SSE (legacy)</MenuItem>
+                                            <MenuItem value="websocket">WebSocket (mcp-bridge)</MenuItem>
                                         </Select>
                                     </FormControl>
                                 </Grid>
