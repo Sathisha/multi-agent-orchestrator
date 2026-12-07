@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from ..database import get_database_session
-from ..models.tool import Tool, ToolType, ToolStatus, ToolRequest, ToolResponse
+from ..models.tool import Tool, ToolType, ToolStatus, ToolRequest, ToolResponse, ToolUpdateRequest
 from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
 from ..services.base import BaseService
 from ..services.validation import ValidationService
@@ -143,7 +143,8 @@ class ToolRegistryService(BaseService):
         category: Optional[str] = None,
         tags: Optional[List[str]] = None,
         limit: int = 100,
-        offset: int = 0
+        offset: int = 0,
+        mcp_server_id: Optional[UUID] = None,
     ) -> List[ToolResponse]:
         """List tools with optional filtering."""
         
@@ -160,6 +161,8 @@ class ToolRegistryService(BaseService):
             if tags:
                 for tag in tags:
                     query = query.where(Tool.tags.contains([tag]))
+            if mcp_server_id:
+                query = query.where(Tool.mcp_server_id == mcp_server_id)
             
             # Apply pagination
             query = query.offset(offset).limit(limit).order_by(Tool.created_at.desc())
@@ -173,9 +176,9 @@ class ToolRegistryService(BaseService):
         self,
         user_id: str,
         tool_id: UUID,
-        tool_request: ToolRequest
+        tool_request: ToolRequest | ToolUpdateRequest
     ) -> ToolResponse:
-        """Update an existing tool."""
+        """Update an existing tool. Only the fields set in the request change."""
         
         async with get_database_session() as session:
             # Get existing tool
@@ -191,6 +194,11 @@ class ToolRegistryService(BaseService):
                 if hasattr(tool, field):
                     setattr(tool, field, value)
             tool.apply_secret_changes(tool_request.secrets)
+            if tool.network_access and not tool.allowed_hosts:
+                raise ToolValidationError(
+                    "allowed_hosts must list the hosts this tool may reach when "
+                    "network_access is true (use [\"*\"] for any public host)"
+                )
             
             tool.updated_by = UUID(user_id) if user_id else None
             tool.updated_at = datetime.utcnow()

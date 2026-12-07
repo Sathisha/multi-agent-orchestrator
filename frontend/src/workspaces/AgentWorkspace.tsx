@@ -26,13 +26,25 @@ import {
   Schedule as ScheduleIcon
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getAgents, createAgent, deleteAgent, updateAgent, CreateAgentRequest, UpdateAgentRequest, Agent, getAgentTemplates, AgentTemplate } from '../api/agents'
+import { getAgents, createAgent, deleteAgent, updateAgent, CreateAgentRequest, UpdateAgentRequest, Agent, getAgentTemplates, AgentTemplate, AgentType } from '../api/agents'
 import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
 import { useNavigate } from 'react-router-dom'
 import { assignSourceToAgent } from '../api/rag'
 import AgentCreationWizard from '../components/wizards/AgentCreationWizard'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
+
+// Icon and colour per agent type (the templates API returns neither).
+const AGENT_TYPE_STYLE: Record<string, { icon: string; color: string }> = {
+  conversational: { icon: '💬', color: '#569cd6' },
+  chatbot: { icon: '🤖', color: '#4ec9b0' },
+  task: { icon: '✅', color: '#dcdcaa' },
+  router: { icon: '🔀', color: '#c586c0' },
+  coordinator: { icon: '🧭', color: '#ce9178' },
+  content_generation: { icon: '✍️', color: '#d7ba7d' },
+  data_analysis: { icon: '📊', color: '#9cdcfe' },
+  custom: { icon: '🛠️', color: '#b5cea8' },
+}
 
 const AgentWorkspace: React.FC = () => {
   const navigate = useNavigate()
@@ -174,9 +186,9 @@ const AgentWorkspace: React.FC = () => {
     createMutation.mutate({
       name: template.name,
       description: template.description,
-      type: template.type,
-      system_prompt: template.system_prompt,
-      config: template.config
+      type: template.agent_type,
+      system_prompt: template.default_config.system_prompt ?? undefined,
+      config: template.default_config
     })
   }
 
@@ -203,7 +215,7 @@ const AgentWorkspace: React.FC = () => {
     createMutation.mutate({
       name: `${agent.name} (Copy)`,
       description: agent.description,
-      type: agent.type,
+      type: agent.type as AgentType,
       system_prompt: agent.system_prompt,
       config: agent.config
     })
@@ -221,15 +233,9 @@ const AgentWorkspace: React.FC = () => {
     setSelectedAgent(null)
   }
 
-  const getAgentIcon = (type: string) => {
-    const template = agentTemplates?.find(t => t.type === type)
-    return template?.icon || '🤖'
-  }
+  const getAgentIcon = (type: string) => AGENT_TYPE_STYLE[type]?.icon || '🤖'
 
-  const getAgentColor = (type: string) => {
-    const template = agentTemplates?.find(t => t.type === type)
-    return template?.color || '#569cd6'
-  }
+  const getAgentColor = (type: string) => AGENT_TYPE_STYLE[type]?.color || '#569cd6'
 
   return (
     <Box sx={{ p: 3, height: '100%', overflow: 'auto', bgcolor: '#1e1e1e' }}>
@@ -660,9 +666,9 @@ const AgentWorkspace: React.FC = () => {
                       cursor: 'pointer',
                       transition: 'all 0.2s ease',
                       '&:hover': {
-                        borderColor: template.color,
+                        borderColor: getAgentColor(template.agent_type),
                         transform: 'translateY(-2px)',
-                        boxShadow: `0 4px 12px ${template.color}40`,
+                        boxShadow: `0 4px 12px ${getAgentColor(template.agent_type)}40`,
                       }
                     }}
                     onClick={() => handleCreateFromTemplate(template)}
@@ -671,12 +677,12 @@ const AgentWorkspace: React.FC = () => {
                       <Box sx={{ display: 'flex', alignItems: 'center', gap: 2, mb: 1 }}>
                         <Avatar
                           sx={{
-                            bgcolor: `${template.color}20`,
-                            color: template.color,
+                            bgcolor: `${getAgentColor(template.agent_type)}20`,
+                            color: getAgentColor(template.agent_type),
                             fontSize: '24px'
                           }}
                         >
-                          {template.icon}
+                          {getAgentIcon(template.agent_type)}
                         </Avatar>
                         <Typography variant="h6" sx={{ color: '#cccccc' }}>
                           {template.name}
@@ -686,12 +692,12 @@ const AgentWorkspace: React.FC = () => {
                         {template.description}
                       </Typography>
                       <Chip
-                        label={template.type}
+                        label={template.agent_type}
                         size="small"
                         sx={{
                           fontSize: '10px',
-                          backgroundColor: `${template.color}20`,
-                          color: template.color,
+                          backgroundColor: `${getAgentColor(template.agent_type)}20`,
+                          color: getAgentColor(template.agent_type),
                         }}
                       />
                     </CardContent>

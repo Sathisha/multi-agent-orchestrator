@@ -1,17 +1,12 @@
-import apiClient from './client';
+import { api, type Schemas } from './typed'
 
-export interface LLMModel {
-    id: string;
-    name: string;
-    provider: string;
-    api_base?: string;
-    description?: string;
-    is_default: boolean;
-    config: Record<string, any>;
-    has_api_key?: boolean; // the key itself is never returned
-}
+// Types come from the backend's OpenAPI spec (see ./typed.ts).
+// The API key is write-only: responses carry has_api_key instead.
+export type LLMModel = Schemas['LLMModelResponse']
+export type LLMModelCreate = Schemas['LLMModelCreate']
+export type LLMModelUpdate = Schemas['LLMModelUpdate']
 
-// Interface for discovered Ollama models (simplified from backend response)
+// A model reported by Ollama's /api/tags (the backend passes it through untyped).
 export interface OllamaModel {
     name: string;
     model: string; // The model identifier used by Ollama
@@ -21,49 +16,24 @@ export interface OllamaModel {
     details: Record<string, any>;
 }
 
-export interface LLMModelCreate {
-    name: string;
-    provider: string;
-    api_key?: string;
-    api_base?: string;
-    description?: string;
-    is_default?: boolean;
-    config?: Record<string, any>;
-}
+export const getModels = (): Promise<LLMModel[]> =>
+    api.get('/api/v1/llm-models/')
 
-export type LLMModelUpdate = Partial<LLMModelCreate>;
+export const createModel = (data: LLMModelCreate): Promise<LLMModel> =>
+    api.post('/api/v1/llm-models/', { body: data })
 
-
-export const getModels = async (): Promise<LLMModel[]> => {
-    const response = await apiClient.get<LLMModel[]>('/llm-models');
-    return response.data;
-};
-
-export const createModel = async (data: LLMModelCreate): Promise<LLMModel> => {
-    const response = await apiClient.post<LLMModel>('/llm-models', data);
-    return response.data;
-};
-
-export const updateModel = async (id: string, data: LLMModelUpdate): Promise<LLMModel> => {
-    const response = await apiClient.put<LLMModel>(`/llm-models/${id}`, data);
-    return response.data;
-};
+export const updateModel = (id: string, data: LLMModelUpdate): Promise<LLMModel> =>
+    api.put('/api/v1/llm-models/{model_id}', { path: { model_id: id }, body: data })
 
 export const deleteModel = async (id: string): Promise<void> => {
-    await apiClient.delete(`/llm-models/${id}`);
-};
+    await api.delete('/api/v1/llm-models/{model_id}', { path: { model_id: id } })
+}
 
-export const discoverOllamaModels = async (): Promise<OllamaModel[]> => {
-    const response = await apiClient.get<OllamaModel[]>('/llm-models/discover-ollama');
-    return response.data;
-};
+export const discoverOllamaModels = (): Promise<OllamaModel[]> =>
+    api.get('/api/v1/llm-models/discover-ollama') as Promise<OllamaModel[]>
 
-export const testLLMModel = async (modelId: string, prompt: string, system_prompt?: string): Promise<{ job_id: string; status: string }> => {
-    const response = await apiClient.post<{ job_id: string; status: string }>('/llm-models/test', { model_id: modelId, prompt, system_prompt });
-    return response.data;
-};
+export const testLLMModel = (modelId: string, prompt: string, system_prompt?: string): Promise<{ job_id: string; status: string }> =>
+    api.post('/api/v1/llm-models/test', { body: { model_id: modelId, prompt, system_prompt } }) as Promise<{ job_id: string; status: string }>
 
-export const getTestStatus = async (jobId: string): Promise<any> => {
-    const response = await apiClient.get<any>(`/llm-models/test/${jobId}`);
-    return response.data;
-};
+export const getTestStatus = (jobId: string): Promise<any> =>
+    api.get('/api/v1/llm-models/test/{job_id}', { path: { job_id: jobId } })

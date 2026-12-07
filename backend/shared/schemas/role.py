@@ -2,7 +2,7 @@ from typing import List, Optional
 from uuid import UUID
 from pydantic import BaseModel
 
-class PermissionResponse(BaseModel):
+class RolePermissionResponse(BaseModel):
     id: UUID
     name: str
     description: Optional[str] = None
@@ -26,14 +26,14 @@ class RoleUpdateRequest(BaseModel):
     permission_level: Optional[int] = None
     permissions: Optional[List[str]] = None
 
-class RoleResponse(BaseModel):
+class RoleDetailResponse(BaseModel):
     id: UUID
     name: str
     display_name: str
     description: Optional[str] = None
     permission_level: int
     is_system_role: bool
-    permissions: List[PermissionResponse] = []
+    permissions: List[RolePermissionResponse] = []
     
     class Config:
         from_attributes = True

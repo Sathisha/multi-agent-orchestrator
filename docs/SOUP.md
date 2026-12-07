@@ -262,6 +262,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | eslint-plugin-react-hooks | 7.1.1 | dev | MIT | Lint rules | low | 2026-12-06 |  |
 | jsdom | 31.0.1 | dev | MIT | DOM for tests | low | 2026-12-06 |  |
 | jwt-decode | 4.0.0 | runtime | MIT | Reads JWT claims client-side (no verification) | medium | 2026-12-06 |  |
+| openapi-typescript | 7.13.0 | dev | MIT | Generates TypeScript API types from the backend OpenAPI spec | low | 2026-12-07 |  |
 | react | 18.3.1 | runtime | MIT | UI framework | medium | 2026-12-06 |  |
 | react-dom | 18.3.1 | runtime | MIT | UI framework DOM renderer | medium | 2026-12-06 |  |
 | react-markdown | 9.1.0 | runtime | MIT | Renders LLM output as Markdown | high | 2026-12-06 |  |
@@ -274,7 +275,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | vitest | 5.1.2 | dev | MIT | Test runner | low | 2026-12-06 |  |
 | web-vitals | 3.5.2 | runtime | Apache-2.0 | Performance metrics | low | 2026-12-06 |  |
 
-<details><summary>576 transitive npm packages</summary>
+<details><summary>597 transitive npm packages</summary>
 
 | Name | Version | Licence | Notes |
 |---|---|---|---|
@@ -350,6 +351,14 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | @reactflow/minimap | 11.7.14 | MIT |  |
 | @reactflow/node-resizer | 2.2.14 | MIT |  |
 | @reactflow/node-toolbar | 1.3.14 | MIT |  |
+| @redocly/ajv | 8.11.2 | MIT |  |
+| json-schema-traverse | 1.0.0 | MIT |  |
+| @redocly/config | 0.22.0 | MIT |  |
+| @redocly/openapi-core | 1.34.24 | MIT |  |
+| agent-base | 7.1.4 | MIT |  |
+| brace-expansion | 2.1.8 | MIT |  |
+| https-proxy-agent | 7.0.6 | MIT |  |
+| minimatch | 5.1.9 | ISC |  |
 | @rolldown/binding-android-arm-eabi | 1.3.4 | MIT |  |
 | @rolldown/binding-android-arm64 | 1.3.4 | MIT |  |
 | @rolldown/binding-darwin-arm64 | 1.3.4 | MIT |  |
@@ -435,6 +444,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | acorn-jsx | 5.3.2 | MIT |  |
 | agent-base | 6.0.2 | MIT |  |
 | ajv | 6.15.0 | MIT |  |
+| ansi-colors | 4.1.3 | MIT |  |
 | ansi-regex | 5.0.1 | MIT |  |
 | ansi-styles | 4.3.0 | MIT |  |
 | argparse | 2.0.1 | Python-2.0 |  |
@@ -466,6 +476,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | ccount | 2.0.1 | MIT |  |
 | chai | 6.3.0 | MIT |  |
 | chalk | 4.1.2 | MIT |  |
+| change-case | 5.4.4 | MIT |  |
 | character-entities | 2.0.2 | MIT |  |
 | character-entities-html4 | 2.1.0 | MIT |  |
 | character-entities-legacy | 3.0.0 | MIT |  |
@@ -475,6 +486,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | clsx | 2.1.1 | MIT |  |
 | color-convert | 2.0.1 | MIT |  |
 | color-name | 1.1.4 | MIT |  |
+| colorette | 1.4.0 | MIT |  |
 | combined-stream | 1.0.8 | MIT |  |
 | comma-separated-tokens | 2.0.3 | MIT |  |
 | concat-map | 0.0.1 | MIT |  |
@@ -598,6 +610,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | import-fresh | 3.3.1 | MIT |  |
 | imurmurhash | 0.1.4 | MIT |  |
 | indent-string | 4.0.0 | MIT |  |
+| index-to-position | 1.2.0 | MIT |  |
 | inline-style-parser | 0.2.9 | MIT |  |
 | internal-slot | 1.1.0 | MIT |  |
 | internmap | 2.0.3 | ISC |  |
@@ -636,6 +649,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | isarray | 2.0.5 | MIT |  |
 | isexe | 2.0.0 | ISC |  |
 | iterator.prototype | 1.1.5 | MIT |  |
+| js-levenshtein | 1.1.6 | MIT |  |
 | js-tokens | 4.0.0 | MIT |  |
 | js-yaml | 4.3.2 | MIT |  |
 | lru-cache | 11.5.4 | BlueOak-1.0.0 |  |
@@ -723,6 +737,8 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | object.fromentries | 2.0.8 | MIT |  |
 | object.values | 1.2.1 | MIT |  |
 | obug | 3.0.0 | MIT |  |
+| parse-json | 8.3.0 | MIT |  |
+| supports-color | 10.2.2 | MIT |  |
 | optionator | 0.9.4 | MIT |  |
 | own-keys | 1.0.2 | MIT |  |
 | p-limit | 3.1.0 | MIT |  |
@@ -740,6 +756,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | pathe | 2.0.3 | MIT |  |
 | picocolors | 1.1.1 | ISC |  |
 | picomatch | 4.0.7 | MIT |  |
+| pluralize | 8.0.0 | MIT |  |
 | possible-typed-array-names | 1.1.0 | MIT |  |
 | postcss | 8.5.34 | MIT |  |
 | prelude-ls | 1.2.1 | MIT |  |
@@ -761,6 +778,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | regexp.prototype.flags | 1.5.4 | MIT |  |
 | remark-parse | 11.0.0 | MIT |  |
 | remark-rehype | 11.1.2 | MIT |  |
+| require-from-string | 2.0.2 | MIT |  |
 | resolve | 1.22.14 | MIT |  |
 | resolve-from | 4.0.0 | MIT |  |
 | rolldown | 1.3.4 | MIT |  |
@@ -814,6 +832,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | ts-api-utils | 2.5.0 | MIT |  |
 | tsconfck | 3.1.6 | MIT |  |
 | type-check | 0.4.0 | MIT |  |
+| type-fest | 4.41.0 | (MIT OR CC0-1.0) |  |
 | typed-array-buffer | 1.0.3 | MIT |  |
 | typed-array-byte-length | 1.0.3 | MIT |  |
 | typed-array-byte-offset | 1.0.5 | MIT |  |
@@ -829,6 +848,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | unist-util-visit-parents | 6.1.0 | MIT |  |
 | update-browserslist-db | 1.4.0 | MIT |  |
 | uri-js | 4.4.1 | BSD-2-Clause |  |
+| uri-js-replace | 1.0.3 | MIT |  |
 | use-sync-external-store | 1.7.0 | MIT |  |
 | usehooks-ts | 3.1.1 | MIT |  |
 | vfile | 6.0.3 | MIT |  |
@@ -849,6 +869,8 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | xmlchars | 2.2.0 | MIT |  |
 | yallist | 3.1.1 | ISC |  |
 | yaml | 2.9.1 | ISC |  |
+| yaml-ast-parser | 0.0.43 | Apache-2.0 |  |
+| yargs-parser | 21.1.1 | ISC |  |
 | yocto-queue | 0.1.0 | MIT |  |
 | zod | 4.6.7 | MIT |  |
 | zod-validation-error | 4.0.2 | MIT |  |

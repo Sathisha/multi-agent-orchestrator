@@ -2,7 +2,7 @@
  * API client for Chain Orchestration endpoints.
  */
 
-import apiClient from './client'
+import { api } from './typed'
 import {
     Chain,
     ChainListItem,
@@ -20,98 +20,60 @@ import {
 // Chain CRUD
 // ============================================================================
 
-export const listChains = async (params?: {
+export const listChains = (params?: {
     skip?: number
     limit?: number
     status?: string
     category?: string
-}): Promise<ChainListItem[]> => {
-    const response = await apiClient.get('/chains', { params })
-    return response.data
-}
+}): Promise<ChainListItem[]> =>
+    api.get('/api/v1/chains', { query: params })
 
-export const getChain = async (chainId: string): Promise<Chain> => {
-    const response = await apiClient.get(`/chains/${chainId}`)
-    return response.data
-}
+export const getChain = (chainId: string): Promise<Chain> =>
+    api.get('/api/v1/chains/{chain_id}', { path: { chain_id: chainId } })
 
-export const createChain = async (request: ChainCreateRequest): Promise<Chain> => {
-    const response = await apiClient.post('/chains', request)
-    return response.data
-}
+export const createChain = (request: ChainCreateRequest): Promise<Chain> =>
+    api.post('/api/v1/chains', { body: request })
 
-export const updateChain = async (
-    chainId: string,
-    request: ChainUpdateRequest
-): Promise<Chain> => {
-    const response = await apiClient.put(`/chains/${chainId}`, request)
-    return response.data
-}
+export const updateChain = (chainId: string, request: ChainUpdateRequest): Promise<Chain> =>
+    api.put('/api/v1/chains/{chain_id}', { path: { chain_id: chainId }, body: request })
 
 export const deleteChain = async (chainId: string): Promise<void> => {
-    await apiClient.delete(`/chains/${chainId}`)
+    await api.delete('/api/v1/chains/{chain_id}', { path: { chain_id: chainId } })
 }
 
 // ============================================================================
 // Chain Validation
 // ============================================================================
 
-export const validateChain = async (chainId: string): Promise<ChainValidationResult> => {
-    const response = await apiClient.post(`/chains/${chainId}/validate`)
-    return response.data
-}
+export const validateChain = (chainId: string): Promise<ChainValidationResult> =>
+    api.post('/api/v1/chains/{chain_id}/validate', { path: { chain_id: chainId } })
 
 // ============================================================================
 // Chain Execution
 // ============================================================================
 
-export const executeChain = async (
-    chainId: string,
-    request: ChainExecuteRequest
-): Promise<ChainExecution> => {
-    const response = await apiClient.post(
-        `/chains/${chainId}/execute`,
-        request
-    )
-    return response.data
-}
+export const executeChain = (chainId: string, request: ChainExecuteRequest): Promise<ChainExecution> =>
+    api.post('/api/v1/chains/{chain_id}/execute', { path: { chain_id: chainId }, body: request })
 
-export const getChainExecutions = async (
+export const getChainExecutions = (
     chainId: string,
     params?: { skip?: number; limit?: number }
-): Promise<ChainExecutionListItem[]> => {
-    const response = await apiClient.get(
-        `/chains/${chainId}/executions`,
-        { params }
-    )
-    return response.data
-}
+): Promise<ChainExecutionListItem[]> =>
+    api.get('/api/v1/chains/{chain_id}/executions', { path: { chain_id: chainId }, query: params })
 
-export const getExecution = async (executionId: string): Promise<ChainExecution> => {
-    const response = await apiClient.get(`/chains/executions/${executionId}`)
-    return response.data
-}
+// The default ("detailed") view returns the full execution; view=simple returns only outputs.
+export const getExecution = (executionId: string): Promise<ChainExecution> =>
+    api.get('/api/v1/chains/executions/{execution_id}', { path: { execution_id: executionId } }) as Promise<ChainExecution>
 
-export const getExecutionStatus = async (
-    executionId: string
-): Promise<ChainExecutionStatusResponse> => {
-    const response = await apiClient.get(
-        `/chains/executions/${executionId}/status`
-    )
-    return response.data
-}
+export const getExecutionStatus = (executionId: string): Promise<ChainExecutionStatusResponse> =>
+    api.get('/api/v1/chains/executions/{execution_id}/status', { path: { execution_id: executionId } })
 
 export const cancelExecution = async (executionId: string): Promise<void> => {
-    await apiClient.post(`/chains/executions/${executionId}/cancel`)
+    await api.post('/api/v1/chains/executions/{execution_id}/cancel', { path: { execution_id: executionId } })
 }
 
-export const getExecutionLogs = async (
+export const getExecutionLogs = (
     executionId: string,
     params?: { skip?: number; limit?: number; level?: string }
-): Promise<ChainExecutionLog[]> => {
-    const response = await apiClient.get(
-        `/chains/executions/${executionId}/logs`,
-        { params }
-    )
-    return response.data
-}
+): Promise<ChainExecutionLog[]> =>
+    api.get('/api/v1/chains/executions/{execution_id}/logs', { path: { execution_id: executionId }, query: params })

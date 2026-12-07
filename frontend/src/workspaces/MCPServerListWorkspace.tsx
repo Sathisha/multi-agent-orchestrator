@@ -208,7 +208,7 @@ const MCPServerList: React.FC = () => {
 
                                 <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
                                     <Chip label={server.protocol} size="small" sx={{ fontSize: '0.7rem' }} />
-                                    {server.tools && server.tools.length > 0 && <Chip label={`${server.tools.length} Tools`} size="small" variant="outlined" />}
+                                    {!!server.tool_count && <Chip label={`${server.tool_count} Tools`} size="small" variant="outlined" />}
                                     {server.resources && server.resources.length > 0 && <Chip label={`${server.resources.length} Resources`} size="small" variant="outlined" />}
                                     {server.prompts && server.prompts.length > 0 && <Chip label={`${server.prompts.length} Prompts`} size="small" variant="outlined" />}
                                 </Box>

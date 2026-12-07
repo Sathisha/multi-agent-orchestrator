@@ -1,4 +1,4 @@
-import apiClient from './client'
+import { api } from './typed'
 import {
     ChatSession,
     ChatMessage,
@@ -6,28 +6,20 @@ import {
     ChatMessageCreateRequest
 } from '../types/chat'
 
-export const listSessions = async (params?: {
+export const listSessions = (params?: {
     skip?: number
     limit?: number
-}): Promise<ChatSession[]> => {
-    const response = await apiClient.get('/chat/sessions', { params })
-    return response.data
-}
+}): Promise<ChatSession[]> =>
+    api.get('/api/v1/chat/sessions', { query: params })
 
-export const createSession = async (request: ChatSessionCreateRequest): Promise<ChatSession> => {
-    const response = await apiClient.post('/chat/sessions', request)
-    return response.data
-}
+export const createSession = (request: ChatSessionCreateRequest): Promise<ChatSession> =>
+    api.post('/api/v1/chat/sessions', { body: request })
 
-export const getSession = async (sessionId: string): Promise<ChatSession> => {
-    const response = await apiClient.get(`/chat/sessions/${sessionId}`)
-    return response.data
-}
+export const getSession = (sessionId: string): Promise<ChatSession> =>
+    api.get('/api/v1/chat/sessions/{session_id}', { path: { session_id: sessionId } })
 
-export const sendMessage = async (
+export const sendMessage = (
     sessionId: string,
     request: ChatMessageCreateRequest
-): Promise<ChatMessage> => {
-    const response = await apiClient.post(`/chat/sessions/${sessionId}/messages`, request)
-    return response.data
-}
+): Promise<ChatMessage> =>
+    api.post('/api/v1/chat/sessions/{session_id}/messages', { path: { session_id: sessionId }, body: request })

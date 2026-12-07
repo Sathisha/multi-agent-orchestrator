@@ -6,7 +6,7 @@
 # ============================================================================
 GITHUB_REPOSITORY_OWNER ?= sathisha
 
-.PHONY: help build deploy stop clean test logs shell docker-publish diagrams lock audit sbom soup
+.PHONY: help build deploy stop clean test logs shell docker-publish diagrams lock audit sbom soup api-docs api-client
 
 # ============================================================================
 # HELP
@@ -29,7 +29,8 @@ help:
 	@echo ""
 	@echo "📚 Documentation:"
 	@echo "  diagrams         - Generate PlantUML diagrams"
-	@echo "  api-docs         - Export OpenAPI specification"
+	@echo "  api-docs         - Export OpenAPI specification (docs/api/openapi.json)"
+	@echo "  api-client       - Export the spec and regenerate the frontend's typed API client"
 	@echo "  api-docs-serve   - Serve API docs locally"
 	@echo ""
 	@echo "🔧 Utilities:"
@@ -140,12 +141,14 @@ diagrams:
 # API DOCUMENTATION
 # ============================================================================
 
-# Export OpenAPI specification
+# Export OpenAPI specification (no running stack needed: it imports the app)
 api-docs:
-	@echo "📚 Exporting OpenAPI specification..."
-	@if not exist "docs\\api" mkdir docs\\api
-	@powershell -Command "Invoke-WebRequest -Uri 'http://localhost:8001/openapi.json' -OutFile 'docs\\api\\openapi.json'"
-	@echo "✅ OpenAPI spec exported to docs/api/openapi.json"
+	cd backend && uv run --frozen python ../scripts/api/export_openapi.py
+
+# Regenerate frontend/src/api/generated/schema.ts from the spec. CI fails when
+# either file is stale, so run this after changing any route or schema.
+api-client: api-docs
+	cd frontend && npm run gen:api
 
 # Serve API docs locally
 api-docs-serve:
