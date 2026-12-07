@@ -54,7 +54,7 @@ docker compose -f docker-compose.prod.yml up -d   # Ollama pulls llama-guard3:1b
 
 | Change | What to do |
 |---|---|
-| **Every API route needs a login** except `/auth/login`, `/auth/register` (when enabled), `/auth/refresh` and `/health`. Role checks apply on every route. | Send `Authorization: Bearer <token>`. API keys (`X-API-Key`) only work on `POST /api/v1/chains/{id}/execute`. See [ACCESS_CONTROL.md](ACCESS_CONTROL.md). |
+| **Every API route needs a login** except `/auth/login`, `/auth/register` (when enabled), `/auth/refresh` and `/health`. Role checks apply on every route. | Send `Authorization: Bearer <token>`. API keys (`X-API-Key`) only work on `POST /api/v1/chains/{id}/execute` and on polling that run's status and result. See [ACCESS_CONTROL.md](ACCESS_CONTROL.md). |
 | **Self-registration is off.** | Admins create users on the Users page, or set `SECURITY_ALLOW_SELF_REGISTRATION=true`. |
 | **Roles now matter.** `standard_user` can view and run agents and workflows but not edit them. | Give builders `service_user` and administrators `super_admin`. |
 | **LLM API keys are never returned** by `/llm-models`. | Clients that read keys back must keep their own copy. |

@@ -144,7 +144,7 @@ Execute workflows programmatically from your own applications.
 1. Open the workflow and click **Use as API**.
 2. On the **API Key** tab, enter a name, click **Generate Key** and copy it; it is shown only once.
 
-The key acts with your permissions and can start workflows. Reading the status and results needs a user token: the **JWT Token** tab of the same dialog generates one from your email and password (see [API.md](../API.md)).
+The key acts with your permissions. It can start workflows and read the status and results of runs you started; other endpoints need a user token, which the **JWT Token** tab of the same dialog generates from your email and password (see [API.md](../API.md)).
 
 ### 🚀 Triggering a Workflow
 **Endpoint**: `POST /api/v1/chains/{chain_id}/execute`
@@ -163,12 +163,14 @@ curl -X POST http://localhost:8001/api/v1/chains/<YOUR_CHAIN_ID>/execute \
 The response (`202 Accepted`) has the execution `id`.
 
 ### 📡 Polling Status
-**Endpoint**: `GET /api/v1/chains/executions/{execution_id}/status`, with a user token:
+**Endpoint**: `GET /api/v1/chains/executions/{execution_id}/status`, with the same API key:
 
 ```bash
 curl http://localhost:8001/api/v1/chains/executions/<EXECUTION_ID>/status \
-  -H "Authorization: Bearer <ACCESS_TOKEN>"
+  -H "X-API-Key: <YOUR_API_KEY>"
 ```
+
+The result is at `GET /api/v1/chains/executions/{execution_id}` (add `?view=simple` for just the output).
 
 Status ends as `completed`, `failed`, `cancelled` or `blocked` (stopped by a guardrail). More in [workflow_usage.md](workflow_usage.md).
 
