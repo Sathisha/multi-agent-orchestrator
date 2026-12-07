@@ -2,6 +2,8 @@
  * TypeScript types for Chain Orchestration.
  */
 
+import type { Schemas } from '../api/typed'
+
 export enum ChainNodeType {
     AGENT = 'agent',
     CONDITION = 'condition',
@@ -57,172 +59,23 @@ export interface ChainEdge {
 }
 
 // ============================================================================
-// API Types (matching backend Pydantic schemas)
+// API Types: generated from the backend's OpenAPI spec (see api/typed.ts)
 // ============================================================================
 
-export interface ChainNodeSchema {
-    node_id: string
-    node_type: ChainNodeType
-    agent_id?: string
-    label: string
-    position_x: number
-    position_y: number
-    config?: Record<string, any>
-    order_index?: number
-}
-
-export interface ChainEdgeSchema {
-    edge_id: string
-    source_node_id: string
-    target_node_id: string
-    condition?: Record<string, any>
-    label?: string
-}
-
-export interface ChainNodeResponse extends ChainNodeSchema {
-    id: string
-    chain_id: string
-    created_at: string
-    updated_at: string
-}
-
-export interface ChainEdgeResponse extends ChainEdgeSchema {
-    id: string
-    chain_id: string
-    created_at: string
-    updated_at: string
-}
-
-export interface Chain {
-    id: string
-    name: string
-    description?: string
-    status: ChainStatus
-    version: string
-    category?: string
-    tags: string[]
-    nodes: ChainNodeResponse[]
-    edges: ChainEdgeResponse[]
-    input_schema?: Record<string, any>
-    output_schema?: Record<string, any>
-    execution_count: number
-    last_executed_at?: string
-    created_at: string
-    updated_at: string
-    chain_metadata?: Record<string, any>
-}
-
-export interface ChainListItem {
-    id: string
-    name: string
-    description?: string
-    status: ChainStatus
-    version: string
-    category?: string
-    tags: string[]
-    node_count: number
-    execution_count: number
-    last_executed_at?: string
-    created_at: string
-    updated_at: string
-}
-
-export interface ChainCreateRequest {
-    name: string
-    description?: string
-    category?: string
-    tags?: string[]
-    nodes: ChainNodeSchema[]
-    edges: ChainEdgeSchema[]
-    input_schema?: Record<string, any>
-    output_schema?: Record<string, any>
-    status?: ChainStatus
-    metadata?: Record<string, any>
-}
-
-export interface ChainUpdateRequest {
-    name?: string
-    description?: string
-    category?: string
-    tags?: string[]
-    nodes?: ChainNodeSchema[]
-    edges?: ChainEdgeSchema[]
-    input_schema?: Record<string, any>
-    output_schema?: Record<string, any>
-    status?: ChainStatus
-    metadata?: Record<string, any>
-}
-
-export interface ChainExecuteRequest {
-    input_data: Record<string, any>
-    execution_name?: string
-    variables?: Record<string, any>
-    correlation_id?: string
-}
-
-export interface ChainExecution {
-    id: string
-    chain_id: string
-    execution_name?: string
-    status: ChainExecutionStatus
-    input_data: Record<string, any>
-    output_data?: Record<string, any>
-    variables: Record<string, any>
-    node_results: Record<string, any>
-    started_at?: string
-    completed_at?: string
-    duration_seconds?: number
-    current_node_id?: string
-    completed_nodes: string[]
-    active_edges?: string[]
-    edge_results?: Record<string, any>
-    error_message?: string
-    error_details?: Record<string, any>
-    correlation_id?: string
-    created_at: string
-    updated_at: string
-}
-
-export interface ChainExecutionListItem {
-    id: string
-    chain_id: string
-    execution_name?: string
-    status: ChainExecutionStatus
-    started_at?: string
-    completed_at?: string
-    duration_seconds?: number
-    error_message?: string
-    created_at: string
-}
-
-export interface ChainExecutionLog {
-    id: string
-    execution_id: string
-    node_id?: string
-    event_type: string
-    message: string
-    level: string
-    timestamp: string
-    metadata?: Record<string, any>
-}
-
-export interface ChainValidationResult {
-    is_valid: boolean
-    errors: string[]
-    warnings: string[]
-    details: Record<string, any>
-}
-
-export interface ChainExecutionStatusResponse {
-    execution_id: string
-    status: ChainExecutionStatus
-    current_node_id?: string
-    active_edges?: string[]
-    completed_nodes: string[]
-    node_states?: Record<string, string>
-    progress_percentage: number
-    error_message?: string
-}
+export type ChainNodeSchema = Schemas['ChainNodeSchema']
+export type ChainEdgeSchema = Schemas['ChainEdgeSchema']
+export type ChainNodeResponse = Schemas['ChainNodeResponse']
+export type ChainEdgeResponse = Schemas['ChainEdgeResponse']
+export type Chain = Schemas['ChainResponse']
+export type ChainListItem = Schemas['ChainListResponse']
+export type ChainCreateRequest = Schemas['ChainCreateRequest']
+export type ChainUpdateRequest = Schemas['ChainUpdateRequest']
+export type ChainExecuteRequest = Schemas['ChainExecuteRequest']
+export type ChainExecution = Schemas['ChainExecutionResponse']
+export type ChainExecutionListItem = Schemas['ChainExecutionListResponse']
+export type ChainExecutionLog = Schemas['ChainExecutionLogResponse']
+export type ChainValidationResult = Schemas['ChainValidationResult']
+export type ChainExecutionStatusResponse = Schemas['ChainExecutionStatusResponse']
 
 // ============================================================================
 // Utility Functions
@@ -234,11 +87,11 @@ export interface ChainExecutionStatusResponse {
 export function toReactFlowNode(node: ChainNodeResponse): ChainNode {
     return {
         id: node.node_id,
-        type: getNodeTypeForReactFlow(node.node_type),
+        type: getNodeTypeForReactFlow(node.node_type as ChainNodeType),
         data: {
             label: node.label,
             agentId: node.agent_id,
-            nodeType: node.node_type,
+            nodeType: node.node_type as ChainNodeType,
             config: node.config || {},
         },
         position: {

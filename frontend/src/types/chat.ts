@@ -1,35 +1,7 @@
-export interface ChatMessage {
-    id: string
-    session_id: string
-    role: 'user' | 'assistant' | 'system'
-    content: string
-    execution_id?: string
-    created_at: string
-    message_metadata?: Record<string, any>
-}
+import type { Schemas } from '../api/typed'
 
-export interface ChatSession {
-    id: string
-    user_id: string
-    chain_id: string
-    title: string
-    created_at: string
-    updated_at: string
-    messages: ChatMessage[]
-}
-
-export interface ChatSessionCreateRequest {
-    chain_id: string
-    title?: string
-    model_override?: {
-        model_name: string
-        llm_provider: string
-        api_base?: string
-    }
-}
-
-export interface ChatMessageCreateRequest {
-    role: 'user' | 'assistant' | 'system'
-    content: string
-    message_metadata?: Record<string, any>
-}
+// Generated from the backend's OpenAPI spec (see api/typed.ts).
+export type ChatMessage = Schemas['ChatMessageResponse']
+export type ChatSession = Schemas['ChatSessionResponse']
+export type ChatSessionCreateRequest = Schemas['ChatSessionCreate']
+export type ChatMessageCreateRequest = Schemas['ChatMessageCreate']

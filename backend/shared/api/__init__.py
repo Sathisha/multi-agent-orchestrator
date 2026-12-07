@@ -17,7 +17,6 @@ from .v1.endpoints.chat import router as chat_router
 
 from .mcp_gateway import router as mcp_gateway_router
 from .mcp_bridge_discovery import router as mcp_bridge_discovery_router
-from .users import router as users_router
 from .roles import router as roles_router
 from .workflow import router as workflow_router
 
@@ -53,7 +52,6 @@ from .rag import router as rag_router
 from .monitoring import router as monitoring_router
 from .guardrails import router as guardrails_router
 
-_mount(users_router, "user.manage", "user.manage", prefix="/auth")
 _mount(roles_router, None, "role.manage")
 _mount(workflow_router, "workflow.view", "workflow.manage")
 _mount(api_keys_router, None, None)  # each user manages their own keys

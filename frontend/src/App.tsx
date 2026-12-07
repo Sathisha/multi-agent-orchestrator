@@ -1,12 +1,10 @@
 import { Routes, Route, Navigate } from 'react-router-dom'
 import VSCodeLayout from './components/layout/VSCodeLayout'
 import AgentWorkspace from './workspaces/AgentWorkspace'
-// import WorkflowWorkspace from './workspaces/WorkflowWorkspace'
 import ToolsWorkspace from './workspaces/ToolsWorkspace'
 import ToolDetailWorkspace from './workspaces/ToolDetailWorkspace'
 import MonitoringWorkspace from './workspaces/MonitoringWorkspace'
 import AgentDetailWorkspace from './workspaces/AgentDetailWorkspace'
-// import WorkflowDetailWorkspace from './workspaces/WorkflowDetailWorkspace'
 import ChainWorkspace from './workspaces/ChainWorkspace'
 import ChainDetailWorkspace from './workspaces/ChainDetailWorkspace'
 import LLMModelsWorkspace from './workspaces/LLMModelsWorkspace'
@@ -35,8 +33,6 @@ function App() {
             <Route path="/agents" element={<AgentWorkspace />} />
             <Route path="/agents/:agentId" element={<AgentDetailWorkspace />} />
           </Route>
-          {/* <Route path="/workflows" element={<WorkflowWorkspace />} />
-          <Route path="/workflows/:workflowId" element={<WorkflowDetailWorkspace />} /> */}
           <Route element={<RequirePermission permission={ACCESS.workflows.view} />}>
             <Route path="/chains" element={<ChainWorkspace />} />
             <Route path="/chains/:chainId" element={<ChainDetailWorkspace />} />

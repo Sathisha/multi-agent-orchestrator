@@ -85,6 +85,11 @@ class UserUpdateAdmin(BaseModel):
 
 # Token Schemas
 
+class RefreshTokenRequest(BaseModel):
+    """Body of POST /auth/refresh."""
+    refresh_token: str = Field(..., description="Refresh token from login")
+
+
 class TokenResponse(BaseModel):
     """Schema for authentication token response."""
     access_token: str = Field(..., description="JWT access token")
@@ -150,7 +155,9 @@ class PermissionResponse(BaseModel):
     """Schema for permission API responses."""
     id: UUID
     name: str
-    description: str
+    resource: str
+    action: str
+    description: Optional[str] = None
     created_at: datetime
     
     class Config:
@@ -161,7 +168,10 @@ class RoleResponse(BaseModel):
     """Schema for role API responses."""
     id: UUID
     name: str
-    description: str
+    display_name: Optional[str] = None
+    description: Optional[str] = None
+    permission_level: Optional[int] = None
+    is_system_role: bool = False
     permissions: List[PermissionResponse] = Field(default_factory=list)
     created_at: datetime
     updated_at: datetime
@@ -178,7 +188,7 @@ class UserResponse(BaseModel):
     email: str
     full_name: str
     avatar_url: Optional[str] = None
-    # is_active: bool # Check step 733. Yes.
+    status: Optional[str] = None
     is_active: bool
     is_system_admin: bool
     created_at: datetime
