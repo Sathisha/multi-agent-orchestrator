@@ -30,6 +30,9 @@ from .guardrail_pipeline import (
 
 from .agent_runtime import AgentRuntime, build_tool_definitions, provider_key, supports_native_tools
 from .llm_providers.base import LLMMessage
+from opentelemetry import trace
+from opentelemetry.trace import Status, StatusCode
+from ..core.tracing import agent_span
 from ..config.settings import get_settings
 
 logger = logging.getLogger(__name__)
@@ -379,6 +382,19 @@ class AgentExecutorService(BaseService):
             logger.error(f"[EXEC-BG] Background execution failed for {context.execution_id}: {e}", exc_info=True)
 
     async def _execute_agent_logic(self, context: AgentExecutionContext) -> AgentExecutionResult:
+        """Run the agent inside an ``invoke_agent`` trace span."""
+        with agent_span(context.agent_id, None, context.execution_id, session_id=context.session_id) as span:
+            result = await self._execute_agent_logic_traced(context)
+            status = getattr(result.status, "value", result.status)
+            span.set_attribute("app.execution.status", str(status))
+            if result.tokens_used:
+                span.set_attribute("app.usage.total_tokens", result.tokens_used)
+            if result.status != ExecutionStatus.COMPLETED:
+                span.set_attribute("error.type", str(status))
+                span.set_status(Status(StatusCode.ERROR, (result.error_message or str(status))[:200]))
+            return result
+
+    async def _execute_agent_logic_traced(self, context: AgentExecutionContext) -> AgentExecutionResult:
         logger.info(f"[EXEC-LOGIC] Starting execution logic for {context.execution_id}")
         start_time = time.time()
         try:
@@ -387,6 +403,9 @@ class AgentExecutorService(BaseService):
             if not agent:
                 raise ValueError(f"Agent {context.agent_id} not found")
             logger.debug(f"[EXEC-LOGIC] Agent {context.agent_id} found: {agent.name}")
+            current_span = trace.get_current_span()
+            current_span.update_name(f"invoke_agent {agent.name}")
+            current_span.set_attribute("gen_ai.agent.name", agent.name)
 
             # --- Guardrails: mandatory, fail closed -----------------------------
             guardrails = self._get_guardrails()

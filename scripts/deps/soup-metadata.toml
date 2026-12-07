@@ -31,6 +31,9 @@ requests = { purpose = "HTTP client for built-in web tools", risk = "high", revi
 beautifulsoup4 = { purpose = "HTML parsing of fetched web pages", risk = "high", reviewed = "2026-12-06" }
 structlog = { purpose = "Structured logging", risk = "low", reviewed = "2026-12-06" }
 prometheus-client = { purpose = "Metrics endpoint", risk = "medium", reviewed = "2026-12-06" }
+opentelemetry-api = { purpose = "Tracing API for agent, model and tool spans", risk = "low", reviewed = "2026-12-07" }
+opentelemetry-sdk = { purpose = "Tracing SDK (only active with TRACING_ENABLED)", risk = "low", reviewed = "2026-12-07" }
+opentelemetry-exporter-otlp-proto-grpc = { purpose = "Sends traces to an OTLP collector", risk = "low", reviewed = "2026-12-07" }
 python-json-logger = { purpose = "JSON log formatting", risk = "low", reviewed = "2026-12-06" }
 psutil = { purpose = "Process and system metrics", risk = "low", reviewed = "2026-12-06" }
 python-dotenv = { purpose = ".env loading", risk = "medium", reviewed = "2026-12-06" }
