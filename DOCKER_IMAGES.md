@@ -9,7 +9,7 @@ What `docker-compose.yml` (development, builds from source) and `deployment/dock
 | `backend` | built from `backend/Dockerfile` (`python:3.13-slim`) | 8001 → 8000 (loopback; `BACKEND_BIND_ADDRESS`) | FastAPI API, agent and chain execution, guardrails, RAG, memory. Runs Alembic migrations on start. Runs as user `app`: the entrypoint fixes volume ownership as root, then drops privileges. |
 | `frontend` | built from `frontend/Dockerfile` (Node 22 build, nginx serve) | 3000 → 80 (`PUBLIC_BIND_ADDRESS`: loopback in dev, all interfaces in prod) | Web UI. nginx proxies `/api/` to `backend:8000`. |
 | `postgres` | `postgres:15-alpine` | 5432 (dev, loopback only) | Application data |
-| `redis` | `redis:7-alpine` | 6379 (dev, loopback only) | Cache and short-lived state. No password. |
+| `redis` | `valkey/valkey:9.2.1-alpine` | 6379 (dev, loopback only) | Cache and short-lived state (health-check results, alert status). Valkey is the BSD-licensed fork of Redis 7.2 and speaks the same protocol; the service keeps the name `redis`. No password. |
 | `ollama` | `ollama/ollama:0.40.21` (dev) or the `-ollama` image (prod, built from the same tag) | 11434 (dev, loopback only) | Local models: `llama3.2`, embeddings (`nomic-embed-text`) and the guardrail classifier (`llama-guard3:1b`, dev compose only for now) |
 | `tool-runner` | built from `tool-runner/Dockerfile` | none | Starts one locked-down container per custom tool call. Holds the Docker socket, so it sits on the internal `tool-runner-net` only. |
 | `tool-sandbox-image` | built from `tool-runner/Dockerfile.sandbox` | none | Builds or pulls the image tool calls run in, then exits |
@@ -17,20 +17,20 @@ What `docker-compose.yml` (development, builds from source) and `deployment/dock
 | `mcp-bridge` | built from `infrastructure/docker/mcp-bridge` | 8090 → 8000 (dev, loopback only) | Exposes stdio MCP servers over HTTP for the backend |
 | `prometheus` | `prom/prometheus:v2.47.0` | 9090 (dev, loopback only) | Scrapes the backend's `/metrics` |
 
-## Started but not used
+## Optional services
 
-These are left over from the first design and nothing in the application depends on them. Kong, Keycloak and Superset only start with `docker compose --profile extras up`. Ports marked *dev* are published on `INTERNAL_BIND_ADDRESS` (default `127.0.0.1`) by the dev compose and not at all by the prod compose.
+These are left over from the first design and nothing in the application depends on them, so none of them start by default. Kong, Keycloak and Superset start with `docker compose --profile extras up -d`. Fluentd starts with `--profile logging`; to send container logs to it in the dev compose, add the override file: `docker compose -f docker-compose.yml -f docker-compose.logging.yml --profile logging up -d`. Without it, containers use Docker's default `json-file` driver and `docker compose logs` works as usual. Ports marked *dev* are published on `INTERNAL_BIND_ADDRESS` (default `127.0.0.1`) by the dev compose and not at all by the prod compose.
 
 | Service | Image | Port | Note |
 |---|---|---|---|
 | `keycloak` (dev compose only) | `quay.io/keycloak/keycloak:22.0` | 8080 (loopback) | Login is the backend's own JWT |
 | `kong` | `kong:3.4` | 8000 (loopback), 8002 admin (always loopback) | The frontend talks to the backend directly |
 | `superset` | `apache/superset:3.0.0` | 8088 (loopback) | Admin password from `SUPERSET_ADMIN_PASSWORD` (required); no default |
-| `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 (loopback; the Docker logging driver sends to it) | Collects container logs into `./logs` (dev compose); nothing reads them |
+| `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 (loopback) | `--profile logging`. Collects container logs into `./logs` when `docker-compose.logging.yml` is added; nothing reads them |
 
 ## Volumes
 
-`postgres_data`, `redis_data`, `chroma_data` (vector store), `ollama_data` (models), `prometheus_data`, `superset_data`.
+`postgres_data`, `valkey_data` (cache; replaces `redis_data`, which Valkey can't read), `chroma_data` (vector store), `ollama_data` (models), `prometheus_data`, `superset_data`.
 
 ## Networks
 
