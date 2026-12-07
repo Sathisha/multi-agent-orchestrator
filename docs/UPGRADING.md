@@ -64,6 +64,9 @@ docker compose -f docker-compose.prod.yml up -d   # Ollama pulls llama-guard3:1b
 | **Website sources and MCP server URLs can't reach private addresses** (400 on create). | List trusted internal hosts in `OUTBOUND_ALLOWED_PRIVATE_HOSTS`. |
 | **Only the web UI is published** (prod compose); the dev compose publishes everything on `127.0.0.1`. Kong, Keycloak and Superset need `--profile extras`. | API callers on other machines use `http://<host>:3000/api/...` or set `BACKEND_BIND_ADDRESS`. To open the dev UI to your network, set `PUBLIC_BIND_ADDRESS=0.0.0.0`. |
 | **Native tool calling** is available for OpenAI, Azure OpenAI and Anthropic. | Opt in with `AGENT_RUNTIME_NATIVE_TOOLS=true`. Off by default. |
+| **`POST /api/v1/auth/refresh` takes a JSON body** `{"refresh_token": "..."}` instead of a `?refresh_token=` query parameter, so tokens stay out of URLs and logs. | Send the token in the body. |
+| **`PUT /api/v1/tools/{id}` is a partial update**: only the fields you send change. Tool responses now include `code`, `entry_point`, `timeout_seconds`, `mcp_server_id` and `mcp_tool_name`. `POST /tools/{id}/execute` no longer needs `tool_id` in the body. | Nothing; full bodies still work. |
+| **Role and permission responses** under `/auth/roles` and `/auth/permissions` now include `display_name`, `is_system_role`, `permission_level`, `resource` and `action`; user responses include `status`. | Nothing. |
 
 ### What changes for developers
 
@@ -74,4 +77,5 @@ docker compose -f docker-compose.prod.yml up -d   # Ollama pulls llama-guard3:1b
 - **PyJWT replaces python-jose** for tokens (same HS256 tokens; nothing to migrate).
 - **CI** runs backend unit tests, tool-runner tests, `pip-audit` and `npm audit` on every pull request.
 - **Dead code removed:** the multi-tenant, billing, quota and BPMN leftovers, the unmounted routers and the manual schema and seed scripts. Use Alembic migrations for schema and seed changes; new migrations chain after `e0f4a5b6c7d8`.
+- **Typed API client.** `docs/api/openapi.json` is exported from the backend and `frontend/src/api/generated/schema.ts` is generated from it. Frontend calls go through `api` in `frontend/src/api/typed.ts`, which checks paths, parameters and bodies at compile time. After changing a route or schema, run `make api-client` and commit both files; CI fails when they are stale.
 - **`docs/SOUP.md`** is generated from the lock files (`make soup`); every new direct dependency needs an entry in `scripts/deps/soup-metadata.toml`.

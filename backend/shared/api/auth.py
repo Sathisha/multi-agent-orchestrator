@@ -24,6 +24,7 @@ import logging
 from ..services.auth import AuthService
 from ..services.rbac import RBACService
 from ..schemas.auth import (
+    RefreshTokenRequest,
     UserRegister, UserLogin, UserResponse, TokenResponse,
     PasswordChange, PasswordReset, UserUpdate, UserCreate,
     UserUpdateAdmin, UserDetailResponse, RoleResponse,
@@ -135,17 +136,18 @@ async def login_user(
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh_token(
-    refresh_token: str,
+    request: RefreshTokenRequest,
     db: AsyncSession = Depends(get_async_db)
 ):
     """
     Refresh access token using refresh token.
-    
-    Returns new access and refresh tokens.
+
+    Takes {"refresh_token": "..."} as JSON (not a query parameter, so the token
+    stays out of URLs and access logs). Returns new access and refresh tokens.
     """
     auth_service = AuthService(db)
     
-    tokens = await auth_service.refresh_access_token(refresh_token)
+    tokens = await auth_service.refresh_access_token(request.refresh_token)
     
     if not tokens:
         raise HTTPException(

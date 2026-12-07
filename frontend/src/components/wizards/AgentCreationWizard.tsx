@@ -17,7 +17,7 @@ import {
 } from '@mui/icons-material'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { getModels, LLMModel } from '../../api/llmModels'
-import apiClient from '../../api/client'
+import { refinePrompt } from '../../api/agents'
 import { getRAGSources, RAGSource } from '../../api/rag'
 import { MenuBook } from '@mui/icons-material'
 
@@ -128,7 +128,7 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
 
         setRefiningPrompt(true)
         try {
-            const { data: result } = await apiClient.post('/agents/refine-prompt', {
+            const result = await refinePrompt({
                 original_prompt: systemPrompt,
                 agent_type: type,
                 llm_model_id: llmModelId

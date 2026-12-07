@@ -12,10 +12,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..database import get_async_db
 from ..models.tool import (
-    ToolRequest, ToolResponse, ToolExecutionRequest, ToolExecutionResponse,
+    ToolRequest, ToolUpdateRequest, ToolResponse, ToolExecutionRequest, ToolExecutionResponse,
     ToolDiscoveryResponse, ToolType, ToolStatus
 )
-from ..services.tool_registry import ToolRegistryService
+from ..services.tool_registry import ToolRegistryService, ToolValidationError
 from ..services.auth import get_current_user
 from ..models.user import User
 from ..logging.config import get_logger
@@ -59,6 +59,7 @@ async def list_tools(
     status: Optional[ToolStatus] = Query(None),
     category: Optional[str] = Query(None),
     tags: Optional[List[str]] = Query(None),
+    mcp_server_id: Optional[UUID] = Query(None, description="Only tools discovered on this MCP server"),
     limit: int = 100,
     offset: int = 0,
     current_user: User = Depends(get_current_user),
@@ -71,6 +72,7 @@ async def list_tools(
             status=status,
             category=category,
             tags=tags,
+            mcp_server_id=mcp_server_id,
             limit=limit,
             offset=offset
         )
@@ -95,17 +97,19 @@ async def get_tool(
 @router.put("/{tool_id}", response_model=ToolResponse)
 async def update_tool(
     tool_id: UUID,
-    tool_request: ToolRequest,
+    tool_request: ToolUpdateRequest,
     current_user: User = Depends(get_current_user),
     tool_service: ToolRegistryService = Depends(get_tool_registry_service)
 ):
-    """Update an existing tool."""
+    """Update an existing tool. Only the fields sent are changed."""
     try:
         return await tool_service.update_tool(
             user_id=str(current_user.id),
             tool_id=tool_id,
             tool_request=tool_request
         )
+    except ToolValidationError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:

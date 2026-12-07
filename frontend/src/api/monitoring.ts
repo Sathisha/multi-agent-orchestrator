@@ -1,4 +1,7 @@
-import apiClient from './client'
+import { api } from './typed'
+
+// Path and parameters are checked against the OpenAPI spec; the monitoring routes
+// declare no response schemas yet, so the response types below are hand-written.
 
 export interface HealthCheckResult {
   overall_status: string
@@ -63,28 +66,20 @@ export interface DashboardStats {
   }
 }
 
-export const getHealthStatus = async (): Promise<HealthCheckResult> => {
-  const response = await apiClient.get('/monitoring/health')
-  return response.data
-}
+export const getHealthStatus = (): Promise<HealthCheckResult> =>
+  api.get('/api/v1/monitoring/health') as Promise<HealthCheckResult>
 
-export const getPerformanceSummary = async (): Promise<PerformanceSummary> => {
-  const response = await apiClient.get('/monitoring/performance/summary')
-  return response.data
-}
+export const getPerformanceSummary = (): Promise<PerformanceSummary> =>
+  api.get('/api/v1/monitoring/performance/summary') as Promise<PerformanceSummary>
 
-export const getAlerts = async (): Promise<{ alerts: Alert[], count: number }> => {
-  const response = await apiClient.get('/monitoring/alerts')
-  return response.data
-}
+export const getAlerts = (): Promise<{ alerts: Alert[], count: number }> =>
+  api.get('/api/v1/monitoring/alerts') as Promise<{ alerts: Alert[], count: number }>
 
-export const getDashboardStats = async (): Promise<DashboardStats> => {
-  const response = await apiClient.get('/monitoring/stats')
-  return response.data
-}
+export const getDashboardStats = (): Promise<DashboardStats> =>
+  api.get('/api/v1/monitoring/stats') as Promise<DashboardStats>
 
 export const acknowledgeAlert = async (alertId: string): Promise<void> => {
-  await apiClient.post(`/monitoring/alerts/${alertId}/acknowledge`)
+  await api.post('/api/v1/monitoring/alerts/{alert_id}/acknowledge', { path: { alert_id: alertId } })
 }
 
 export const getMetricsHistory = async (metric: string, durationStr: string = '1h'): Promise<{ timestamp: number; value: number }[]> => {
@@ -96,9 +91,8 @@ export const getMetricsHistory = async (metric: string, durationStr: string = '1
   if (durationStr === '6h') start = end - 21600;
   if (durationStr === '24h') start = end - 86400;
 
-  const response = await apiClient.get('/monitoring/metrics/history', {
-    params: { metric, start, end, step: '30s' }
-  })
-  return response.data
+  return api.get('/api/v1/monitoring/metrics/history', {
+    query: { metric, start, end, step: '30s' },
+  }) as Promise<{ timestamp: number; value: number }[]>
 }
 

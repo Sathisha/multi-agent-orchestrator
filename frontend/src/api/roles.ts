@@ -1,15 +1,7 @@
-import apiClient from './client'
+import { api, type Schemas } from './typed'
 
-export interface Role {
-    id: string
-    name: string
-    description: string
-    permissions: string[]
-    created_at: string
-    updated_at: string
-}
+/** A role with its permissions, readable by any logged-in user. */
+export type Role = Schemas['RoleDetailResponse']
 
-export const getRoles = async (): Promise<Role[]> => {
-    const response = await apiClient.get<Role[]>('/roles/')
-    return response.data
-}
+export const getRoles = (): Promise<Role[]> =>
+    api.get('/api/v1/auth/roles/')

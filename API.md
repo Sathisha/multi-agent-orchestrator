@@ -4,7 +4,7 @@ The backend is a FastAPI app. The complete, always-current reference is generate
 
 - **Swagger UI:** http://localhost:8001/docs on a running stack
 - **ReDoc:** http://localhost:8001/redoc
-- **OpenAPI JSON:** http://localhost:8001/openapi.json
+- **OpenAPI JSON:** http://localhost:8001/openapi.json, also committed as [docs/api/openapi.json](docs/api/openapi.json) (`make api-docs`). The frontend's TypeScript types are generated from that file, and CI checks both are current.
 
 This page covers authentication and the most common calls. All paths are under `/api/v1`. Port 8001 is the Docker Compose default; inside the Compose network the backend listens on 8000.
 
@@ -31,7 +31,7 @@ TOKEN=...   # access_token from above
 curl http://localhost:8001/api/v1/agents -H "Authorization: Bearer $TOKEN"
 ```
 
-Get a new access token with `POST /api/v1/auth/refresh` and the refresh token. `GET /api/v1/auth/me/permissions` lists what the signed-in user may do.
+Get a new access token with `POST /api/v1/auth/refresh` and `{"refresh_token": "..."}` as the JSON body. `GET /api/v1/auth/me/permissions` lists what the signed-in user may do.
 
 ### API keys
 

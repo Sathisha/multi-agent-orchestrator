@@ -165,9 +165,10 @@ make lock          # re-lock backend dependencies after editing pyproject.toml
 make audit         # vulnerability check of all lock files
 make sbom          # CycloneDX SBOMs into sbom/
 make soup          # regenerate docs/SOUP.md
+make api-client    # export docs/api/openapi.json and regenerate the frontend's typed client
 ```
 
-Some targets (`clean`, `diagrams`, `api-docs`) still use Windows shell commands.
+Some targets (`clean`, `diagrams`) still use Windows shell commands.
 
 ### Development without Docker
 
