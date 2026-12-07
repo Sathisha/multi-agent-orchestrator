@@ -1,9 +1,11 @@
 version: '3.8'
 
 services:
-  # Fluentd Logging Service
+  # Fluentd log collector. Optional (--profile logging): no service here sends logs to it
+  # unless you set their logging driver to fluentd.
   fluentd:
     image: fluent/fluentd:v1.16-debian-1
+    profiles: ["logging"]
     container_name: ai-agent-framework-fluentd
     user: root
     volumes:
@@ -36,15 +38,17 @@ services:
       - ai-agent-network
     restart: always
 
-  # Redis Cache
+  # Cache (Valkey: BSD-3-Clause, Redis-protocol compatible). The service keeps the
+  # name "redis" so REDIS_URL and the redis client work unchanged.
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:9.2.1-alpine
     container_name: ai-agent-framework-redis
     volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes
+      # New volume: Valkey can't read files written by Redis 7.4+ (the old redis_data).
+      - valkey_data:/data
+    command: valkey-server --appendonly yes
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: [ "CMD", "valkey-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -303,7 +307,7 @@ volumes:
   postgres_data:
   # Shared by tool-runner and tool-egress-proxy only.
   tool-egress-events:
-  redis_data:
+  valkey_data:
   prometheus_data:
   superset_data:
   chroma_data:

@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 
 
 from ..config.settings import settings
+from ..core.tracing import chat_span, record_chat_response
 
 class GlobalRateLimiter:
     """Global rate limiter for LLM calls."""
@@ -242,6 +243,27 @@ class LLMService:
         Raises:
             LLMError: If response generation fails
         """
+        provider_name = getattr(agent_config.llm_provider, "value", agent_config.llm_provider)
+        with chat_span(
+            provider_name,
+            agent_config.model,
+            tool_count=len(tools or []),
+            temperature=agent_config.temperature,
+            max_tokens=agent_config.max_tokens,
+        ) as span:
+            response = await self._generate(messages, agent_config, tools, tool_choice, stream, credentials)
+            record_chat_response(span, response)
+            return response
+
+    async def _generate(
+        self,
+        messages: List[LLMMessage],
+        agent_config: AgentConfig,
+        tools: Optional[List[ToolDefinition]],
+        tool_choice: Optional[str],
+        stream: bool,
+        credentials: Optional[Dict[str, Any]],
+    ) -> LLMResponse:
         # Enforce rate limit
         await GlobalRateLimiter.acquire()
         

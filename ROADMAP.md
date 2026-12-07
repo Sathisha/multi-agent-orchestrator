@@ -17,6 +17,7 @@ The plan is: secure it, then shrink it, then modernise it.
 - Dependencies locked (`uv.lock`, synced `package-lock.json`), Python 3.13, TanStack Query v5, PyJWT
 - CI on every pull request: backend unit tests, tool-runner tests, `pip-audit`, `npm audit`; generated SOUP register and SBOMs
 - Frontend hides pages and actions the user's role can't use
+- Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
 - Native tool calling for OpenAI, Azure OpenAI and Anthropic, behind `AGENT_RUNTIME_NATIVE_TOOLS`
@@ -29,8 +30,6 @@ The plan is: secure it, then shrink it, then modernise it.
 - Run the backend container as a non-root user; pin images by digest
 - Block private addresses for knowledge-base website sources and MCP server URLs, which the backend fetches itself (SSRF). Tools already go through the egress proxy.
 - Pull the guardrail model in the published Ollama image and pass guardrail settings in the production compose
-- Move Kong, Keycloak, Superset and Fluentd to an optional profile, or remove them
-- Settle the Redis licence (`redis:7-alpine` is now RSALv2/SSPLv1): pin 7.2, or move to Valkey or Redis 8
 
 **Tools**
 - Per-tool secrets and the network settings in the tool editor (built, not yet merged to `master`)

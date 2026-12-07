@@ -128,7 +128,7 @@ curl -X POST "http://localhost:8001/api/v1/chains/{chain_id}/execute" \
 
 Status code: `202 Accepted` (execution started asynchronously)
 
-> **API keys can only start workflows.** `POST /chains/{id}/execute` is the one endpoint that accepts `X-API-Key`. To read status and results, use a user access token (`Authorization: Bearer <token>` from `POST /api/v1/auth/login`, or the **JWT Token** tab of the "Use as API" dialog). The examples below poll with a token for that reason.
+> **What an API key can do.** `X-API-Key` works on three endpoints: `POST /chains/{id}/execute` to start a run, and `GET /chains/executions/{execution_id}/status` and `GET /chains/executions/{execution_id}` (with or without `?view=simple`) to poll it. A key can only read runs started by its owner (with that key, another key, or in the UI); any other run answers `404`. Everything else needs a user access token (`Authorization: Bearer <token>`).
 
 ---
 
@@ -203,11 +203,10 @@ result = execute_workflow({"query": "Analyze this data"})
 print(f"Execution ID: {result['id']}")
 print(f"Status: {result['status']}")
 
-# Poll for completion (needs a user access token, not the API key)
-ACCESS_TOKEN = "..."  # from POST /api/v1/auth/login
+# Poll for completion with the same API key
 execution_id = result['id']
 status_url = f"{BASE_URL}/api/v1/chains/executions/{execution_id}/status"
-status_response = requests.get(status_url, headers={"Authorization": f"Bearer {ACCESS_TOKEN}"})
+status_response = requests.get(status_url, headers={"X-API-Key": API_KEY})
 print(status_response.json())
 ```
 
@@ -253,10 +252,10 @@ executeWorkflow({ message: 'Hello from Node.js' });
 import time
 import requests
 
-def poll_execution_status(execution_id, access_token, max_wait=300, interval=5):
+def poll_execution_status(execution_id, api_key, max_wait=300, interval=5):
     """Poll execution status until completion or timeout."""
     url = f"http://localhost:8001/api/v1/chains/executions/{execution_id}/status"
-    headers = {"Authorization": f"Bearer {access_token}"}
+    headers = {"X-API-Key": api_key}
     
     start_time = time.time()
     while time.time() - start_time < max_wait:
@@ -275,7 +274,7 @@ def poll_execution_status(execution_id, access_token, max_wait=300, interval=5):
 
 # Usage
 execution = execute_workflow({"query": "test"})
-final_status = poll_execution_status(execution['id'], ACCESS_TOKEN)
+final_status = poll_execution_status(execution['id'], API_KEY)
 print(f"Final status: {final_status['status']}")
 ```
 
@@ -291,8 +290,11 @@ print(f"Final status: {final_status['status']}")
 - Ensure the `X-API-Key` header is set correctly
 
 **401 Not authenticated**
-- Add the `X-API-Key` header (execute only) or `Authorization: Bearer <token>` (everything else)
-- API keys are refused on every endpoint except `POST /chains/{id}/execute`
+- Add the `X-API-Key` header (execute, status and result only) or `Authorization: Bearer <token>` (everything else)
+- API keys are refused on every other endpoint
+
+**404 Execution not found when polling with an API key**
+- The run was started by a different user than the key's owner. A key only reads its owner's runs
 
 **403 Permission denied**
 - The key's owner, or the signed-in user, lacks the permission (for example `workflow.execute`). See [ACCESS_CONTROL.md](ACCESS_CONTROL.md)

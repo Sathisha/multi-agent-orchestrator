@@ -49,6 +49,12 @@ class CorrelationFilter(logging.Filter):
         
         # Add service name
         record.service = 'ai-agent-framework'
+
+        # Link log lines to the current OpenTelemetry span, if any
+        from shared.core.tracing import current_trace_ids
+        ids = current_trace_ids()
+        if ids:
+            record.trace_id, record.span_id = ids
         
         return True
 
