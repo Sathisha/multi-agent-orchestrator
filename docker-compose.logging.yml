@@ -1,0 +1,37 @@
+# Optional: send container logs to Fluentd (written to ./logs). Nothing in the
+# application reads them; without this file Docker's default json-file driver is used
+# and `docker compose logs` works as usual.
+#
+#   docker compose -f docker-compose.yml -f docker-compose.logging.yml --profile logging up -d
+#
+# Add --profile extras as well if you run Kong, Keycloak or Superset.
+
+x-fluentd-logging: &fluentd-logging
+  driver: "fluentd"
+  options:
+    fluentd-address: "localhost:24224"
+    tag: "docker.{{.Name}}"
+    # Containers still start if Fluentd is down; their logs are then dropped.
+    fluentd-async: "true"
+
+services:
+  mcp-bridge:
+    logging: *fluentd-logging
+  postgres:
+    logging: *fluentd-logging
+  redis:
+    logging: *fluentd-logging
+  backend:
+    logging: *fluentd-logging
+  frontend:
+    logging: *fluentd-logging
+  ollama:
+    logging: *fluentd-logging
+  prometheus:
+    logging: *fluentd-logging
+  keycloak:
+    logging: *fluentd-logging
+  kong:
+    logging: *fluentd-logging
+  superset:
+    logging: *fluentd-logging

@@ -1,7 +1,7 @@
 """Application configuration management using Pydantic Settings."""
 
 import os
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import Field, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -221,6 +221,20 @@ class MCPSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="MCP_")
 
 
+class TracingSettings(BaseSettings):
+    """OpenTelemetry tracing (see shared/core/tracing.py).
+
+    The OTLP endpoint and headers come from the standard OTEL_EXPORTER_OTLP_*
+    variables.
+    """
+
+    enabled: bool = Field(default=False, description="Export OpenTelemetry traces")
+    exporter: Literal["otlp", "console"] = Field(default="otlp", description="otlp (gRPC) or console")
+    sample_ratio: float = Field(default=1.0, ge=0.0, le=1.0, description="Share of new traces to keep")
+
+    model_config = SettingsConfigDict(env_prefix="TRACING_")
+
+
 class Settings(BaseSettings):
     """Main application settings."""
     
@@ -243,6 +257,7 @@ class Settings(BaseSettings):
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
+    tracing: TracingSettings = Field(default_factory=TracingSettings)
 
     # Zeebe settings
     zeebe_gateway_host: str = Field(default="zeebe", description="Zeebe gateway host")

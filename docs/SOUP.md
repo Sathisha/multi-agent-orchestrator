@@ -32,6 +32,9 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | mypy | 2.4.1 | dev | MIT | Type checker | low | 2026-12-06 |  |
 | numpy | 2.4.6, 2.5.5 | runtime | BSD-3-Clause AND 0BSD AND MIT AND Zlib AND CC0-1.0 | Vector maths for memory and embeddings | low | 2026-12-06 |  |
 | openai | 1.109.1 | runtime | Apache-2.0 | OpenAI and Azure OpenAI SDK | medium | 2026-12-06 |  |
+| opentelemetry-api | 1.46.1 | runtime | Apache-2.0 | Tracing API for agent, model and tool spans | low | 2026-12-07 |  |
+| opentelemetry-exporter-otlp-proto-grpc | 1.46.1 | runtime | Apache-2.0 | Sends traces to an OTLP collector | low | 2026-12-07 |  |
+| opentelemetry-sdk | 1.46.1 | runtime | Apache-2.0 | Tracing SDK (only active with TRACING_ENABLED) | low | 2026-12-07 |  |
 | passlib | 1.9.6 | runtime | BSD-3-Clause | Password hashing API (argon2) | high | 2026-12-06 |  |
 | pip-audit | 2.10.1 | dev | Apache Software License | Vulnerability audit of Python deps | low | 2026-12-06 |  |
 | prometheus-client | 0.26.0 | runtime | Apache-2.0 AND BSD-2-Clause | Metrics endpoint | medium | 2026-12-06 |  |
@@ -55,7 +58,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | structlog | 26.1.0 | runtime | MIT OR Apache-2.0 | Structured logging | low | 2026-12-06 |  |
 | uvicorn | 0.55.0 | runtime | BSD-3-Clause | ASGI server | high | 2026-12-06 |  |
 
-<details><summary>173 transitive Python packages</summary>
+<details><summary>170 transitive Python packages</summary>
 
 | Name | Version | Licence |
 |---|---|---|
@@ -128,7 +131,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | markdown-it-py | 4.3.0 | MIT License |
 | markupsafe | 3.0.4 | BSD-3-Clause |
 | mccabe | 0.7.0 | Expat license |
-| mcp-types | 2.3.0 | not installed (see SBOM) |
+| mcp-types | 2.3.0 | MIT |
 | mdurl | 0.1.2 | MIT License |
 | mmh3 | 5.3.2 | MIT License |
 | mpmath | 1.3.0 | not installed (see SBOM) |
@@ -154,12 +157,9 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | nvidia-nvtx | 13.2.86 | not installed (see SBOM) |
 | oauthlib | 4.0.1 | BSD-3-Clause |
 | onnxruntime | 1.32.0 | MIT License |
-| opentelemetry-api | 1.46.1 | Apache-2.0 |
 | opentelemetry-exporter-otlp-common | 0.67b1 | Apache-2.0 |
 | opentelemetry-exporter-otlp-proto-common | 1.46.1 | Apache-2.0 |
-| opentelemetry-exporter-otlp-proto-grpc | 1.46.1 | Apache-2.0 |
 | opentelemetry-proto | 1.46.1 | Apache-2.0 |
-| opentelemetry-sdk | 1.46.1 | Apache-2.0 |
 | opentelemetry-semantic-conventions | 0.67b1 | Apache-2.0 |
 | orjson | 3.13.0 | MPL-2.0 AND (Apache-2.0 OR MIT) |
 | overrides | 7.7.0 | Apache License, Version 2.0 |
@@ -1058,7 +1058,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 |---|---|---|---|---|---|
 | apache/superset | 3.0.0 | Dashboards | medium | 2026-12-06 | Optional (compose profile extras); admin password from SUPERSET_ADMIN_PASSWORD; used in docker-compose.yml |
 | docker | 29-cli | Docker CLI base for the tool runner, which starts sandbox containers | high | 2026-12-06 | Runner gets the engine socket; keep it on the internal tool-runner network only; used in tool-runner/Dockerfile |
-| fluent/fluentd | v1.16-debian-1 | Log shipping | low | 2026-12-06 | used in docker-compose.yml |
+| fluent/fluentd | v1.16-debian-1 | Log shipping | low | 2026-12-07 | Optional (compose profile logging); nothing reads its output; used in docker-compose.yml |
 | kong | 3.4 | API gateway | high | 2026-12-06 | Optional (compose profile extras); not used by the frontend; used in docker-compose.yml |
 | nginx | alpine | Serves the frontend | high | 2026-12-06 | used in frontend/Dockerfile |
 | node | 20-alpine | Frontend build and MCP bridge runtime | high | 2026-12-06 | used in infrastructure/docker/mcp-servers/Dockerfile |
@@ -1070,4 +1070,4 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | python | 3.11-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in tool-runner/Dockerfile.sandbox |
 | python | 3.13-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in backend/Dockerfile, backend/Dockerfile.agent-executor |
 | quay.io/keycloak/keycloak | 22.0 | Identity provider | high | 2026-12-06 | Optional (compose profile extras); not used by the backend; used in docker-compose.yml |
-| redis | 7-alpine | Cache and sessions | medium | 2026-12-06 | used in docker-compose.yml |
+| valkey/valkey | 9.2.1-alpine | Cache (Redis-compatible) | medium | 2026-12-07 | BSD-3-Clause; replaces redis, whose 7.4+ images are RSALv2/SSPLv1 or AGPLv3; used in docker-compose.yml |

@@ -86,7 +86,7 @@ _Question-driven workflow with conditional routing to specialized agents_
 
 | Part | Technology |
 |---|---|
-| Backend | Python 3.13, FastAPI, SQLAlchemy (async), Alembic, PostgreSQL 15, Redis 7 |
+| Backend | Python 3.13, FastAPI, SQLAlchemy (async), Alembic, PostgreSQL 15, Valkey 9 (Redis-compatible cache) |
 | Frontend | React 18, TypeScript, Material-UI, React Flow, Monaco Editor, TanStack Query v5, Vite, served by nginx |
 | Workflows | Built-in graph engine (`chain_orchestrator.py`) with parallel and conditional steps |
 | Vector store | ChromaDB (embedded), embeddings from Ollama, OpenAI or SentenceTransformers |
@@ -95,7 +95,7 @@ _Question-driven workflow with conditional routing to specialized agents_
 | Auth | Backend-issued JWTs, role-based permissions in PostgreSQL, Fernet-encrypted secrets |
 | Monitoring | Prometheus metrics at `/metrics`, structured JSON logs, audit log table |
 
-Keycloak, Kong and Superset are not used by the application and start only with `docker compose --profile extras up`. See [DOCKER_IMAGES.md](DOCKER_IMAGES.md).
+Keycloak, Kong and Superset are not used by the application and start only with `docker compose --profile extras up`; Fluentd log collection is opt-in too (`--profile logging`, see [DOCKER_IMAGES.md](DOCKER_IMAGES.md#optional-services)). See [DOCKER_IMAGES.md](DOCKER_IMAGES.md).
 
 ## 📋 Status
 
@@ -225,10 +225,10 @@ This project incorporates and extends the following open-source software:
 **Docker Base Images:**
 - Python (PSF License), Node.js (MIT)
 - PostgreSQL (PostgreSQL License)
-- Redis (`redis:7-alpine` now resolves to 7.4, which is RSALv2/SSPLv1, not BSD; see [ROADMAP.md](ROADMAP.md))
+- Valkey (`valkey/valkey:9.2.1-alpine`, BSD 3-Clause), used as the Redis-compatible cache in place of Redis, whose 7.4+ images are RSALv2/SSPLv1 or AGPLv3
 - Prometheus (Apache 2.0)
 - nginx (2-Clause BSD)
-- Keycloak, Kong Gateway, Apache Superset (Apache 2.0); started by Compose but not used by the application
+- Keycloak, Kong Gateway, Apache Superset (Apache 2.0), Fluentd (Apache 2.0); optional Compose profiles, not used by the application
 
 The full list, with versions and licences, is in [docs/SOUP.md](docs/SOUP.md).
 

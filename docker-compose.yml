@@ -1,7 +1,10 @@
 services:
-  # Fluentd Logging Service
+  # Fluentd log collector. Optional: nothing in the application reads its output.
+  # Start it, and send container logs to it, with
+  #   docker compose -f docker-compose.yml -f docker-compose.logging.yml --profile logging up -d
   fluentd:
     image: fluent/fluentd:v1.16-debian-1
+    profiles: ["logging"]
     container_name: ai-agent-framework-fluentd
     user: root
     volumes:
@@ -28,12 +31,6 @@ services:
     networks:
       - ai-agent-network
     restart: unless-stopped
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
   # PostgreSQL Database
   postgres:
@@ -58,36 +55,26 @@ services:
     networks:
       - ai-agent-network
     restart: always
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
-  # Redis Cache
+  # Cache (Valkey: BSD-3-Clause, Redis-protocol compatible). The service keeps the
+  # name "redis" so REDIS_URL and the redis client work unchanged.
   redis:
-    image: redis:7-alpine
+    image: valkey/valkey:9.2.1-alpine
     container_name: ai-agent-framework-redis
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:6379:6379"
     volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes
+      # New volume: Valkey can't read files written by Redis 7.4+ (the old redis_data).
+      - valkey_data:/data
+    command: valkey-server --appendonly yes
     healthcheck:
-      test: [ "CMD", "redis-cli", "ping" ]
+      test: [ "CMD", "valkey-cli", "ping" ]
       interval: 10s
       timeout: 5s
       retries: 5
     networks:
       - ai-agent-network
     restart: always
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
   # Keycloak Identity Management
   keycloak:
@@ -112,12 +99,6 @@ services:
     networks:
       - ai-agent-network
     restart: always
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
   # Kong API Gateway
   kong:
@@ -141,12 +122,6 @@ services:
     networks:
       - ai-agent-network
     restart: always
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
   # Backend API Service
   backend:
@@ -174,6 +149,8 @@ services:
       - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
       - AGENT_RUNTIME_NATIVE_TOOLS=${AGENT_RUNTIME_NATIVE_TOOLS:-false}
       - MCP_STDIO_ENABLED=${MCP_STDIO_ENABLED:-false}
+      - TRACING_ENABLED=${TRACING_ENABLED:-false}
+      - OTEL_EXPORTER_OTLP_ENDPOINT=${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4317}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       # First admin account. With no password set, a random one is generated and printed once in the backend log.
@@ -207,12 +184,6 @@ services:
       - ai-agent-network
       - tool-runner-net
     restart: unless-stopped
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
     deploy:
       resources:
         reservations:
@@ -309,12 +280,6 @@ services:
     networks:
       - ai-agent-network
     restart: unless-stopped
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
   # Ollama for local LLM models
   ollama:
@@ -348,17 +313,11 @@ services:
       retries: 5
       start_period: 30s
     restart: unless-stopped
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
     # Auto-pull models on startup
     entrypoint: |
       /bin/bash -c "
       /bin/ollama serve &
-      pid=\$!;
+      pid=$$!;
       sleep 5;
       echo 'Waiting for Ollama to be ready...';
       while ! ollama list > /dev/null 2>&1; do sleep 1; done;
@@ -366,7 +325,7 @@ services:
       ollama pull nomic-embed-text;
       ollama pull llama3.2;
       ollama pull llama-guard3:1b;
-      wait \$pid
+      wait $$pid
       "
 
   # Prometheus Monitoring
@@ -387,12 +346,6 @@ services:
     networks:
       - ai-agent-network
     restart: always
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
 
   # Apache Superset for Visualization
   superset:
@@ -419,19 +372,13 @@ services:
     networks:
       - ai-agent-network
     restart: always
-    logging:
-      driver: "fluentd"
-      options:
-        fluentd-address: "localhost:24224"
-        tag: "docker.{{.Name}}"
-        fluentd-async: "true"
     command: ["bash", "/app/start.sh"]
 
 volumes:
   postgres_data:
   # Shared by tool-runner and tool-egress-proxy only.
   tool-egress-events:
-  redis_data:
+  valkey_data:
   prometheus_data:
   superset_data:
   chroma_data:
