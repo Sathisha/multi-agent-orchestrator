@@ -9,7 +9,7 @@ A self-hosted platform for building AI agents and chaining them into workflows. 
 - `backend/`: FastAPI, SQLAlchemy (async), PostgreSQL, Redis, ChromaDB. Entry point `backend/main.py`; routers in `backend/shared/api/`, services in `backend/shared/services/`, models in `backend/shared/models/`, migrations in `backend/alembic/versions/`.
 - `frontend/`: React 18, TypeScript, Material-UI, React Flow, TanStack Query v5, Vite.
 - `tool-runner/`: standard-library Python service that runs custom tool code in throwaway containers, plus the egress proxy.
-- `infrastructure/docker/`: images for Ollama and the MCP bridge, and config for Prometheus, Kong, Superset and Fluentd (the last three are not used by the application).
+- `infrastructure/docker/`: images for Ollama and the MCP bridge, and config for Prometheus, Kong, Superset and Fluentd (the last three are not used by the application and only start with a Compose profile: `extras` or `logging`).
 
 There is no Camunda, BPMN engine, Kong routing or multi-tenancy any more, whatever older text says. Workflows ("chains") run in `backend/shared/services/chain_orchestrator.py`.
 

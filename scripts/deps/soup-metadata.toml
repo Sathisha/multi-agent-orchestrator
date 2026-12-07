@@ -109,11 +109,11 @@ ts-node = { purpose = "Runs the bridge from TypeScript source (the image's start
 "node" = { purpose = "Frontend build and MCP bridge runtime", risk = "high", reviewed = "2026-12-06" }
 "nginx" = { purpose = "Serves the frontend", risk = "high", reviewed = "2026-12-06" }
 "postgres" = { purpose = "Primary database", risk = "high", reviewed = "2026-12-06" }
-"redis" = { purpose = "Cache and sessions", risk = "medium", reviewed = "2026-12-06" }
+"valkey/valkey" = { purpose = "Cache (Redis-compatible)", risk = "medium", reviewed = "2026-12-07", notes = "BSD-3-Clause; replaces redis, whose 7.4+ images are RSALv2/SSPLv1 or AGPLv3" }
 "quay.io/keycloak/keycloak" = { purpose = "Identity provider", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the backend" }
 "kong" = { purpose = "API gateway", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the frontend" }
 "ollama/ollama" = { purpose = "Local model serving", risk = "medium", reviewed = "2026-12-06", notes = "Pinned to a release tag; bump deliberately" }
 "prom/prometheus" = { purpose = "Metrics", risk = "low", reviewed = "2026-12-06" }
 "apache/superset" = { purpose = "Dashboards", risk = "medium", reviewed = "2026-12-06", notes = "Optional (compose profile extras); admin password from SUPERSET_ADMIN_PASSWORD" }
-"fluent/fluentd" = { purpose = "Log shipping", risk = "low", reviewed = "2026-12-06" }
+"fluent/fluentd" = { purpose = "Log shipping", risk = "low", reviewed = "2026-12-07", notes = "Optional (compose profile logging); nothing reads its output" }
 "docker" = { purpose = "Docker CLI base for the tool runner, which starts sandbox containers", risk = "high", reviewed = "2026-12-06", notes = "Runner gets the engine socket; keep it on the internal tool-runner network only" }

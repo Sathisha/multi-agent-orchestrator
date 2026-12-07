@@ -67,11 +67,12 @@ If you plan to use this software commercially, ensure:
 This deployment package uses the following official Docker images, each with their own licenses:
 
 - **PostgreSQL** (postgres:15-alpine) - PostgreSQL License (permissive)
-- **Redis** (redis:7-alpine) - BSD 3-Clause License
+- **Valkey** (valkey/valkey:9.2.1-alpine) - BSD 3-Clause License (Redis-compatible cache)
 - **Keycloak** (quay.io/keycloak/keycloak:22.0) - Apache License 2.0
 - **Kong** (kong:3.4) - Apache License 2.0
 - **Prometheus** (prom/prometheus:v2.47.0) - Apache License 2.0
 - **Apache Superset** (apache/superset:3.0.0) - Apache License 2.0
+- **Fluentd** (fluent/fluentd:v1.16-debian-1) - Apache License 2.0
 - **nginx** (nginx:alpine) - 2-clause BSD License
 
 ## Attribution
