@@ -55,11 +55,11 @@ Then add other users on the **Users** page. New users get `standard_user` (view 
 
 ## Hardening checklist
 
-The compose files are not locked down yet. Before exposing a server:
+Before exposing a server:
 
 - **Put a TLS reverse proxy** (nginx, Traefik, Caddy) in front of the web UI and API.
-- **Firewall every other port.** Compose publishes Postgres (5432), Redis (6379, no password), Ollama (11434), Kong (8000, 8002), Superset (8088), the MCP bridge (8090), Prometheus (9090) and Fluentd (24224) on all interfaces, and the development compose adds Keycloak (8080). Only 3000 and 8001 need to be reachable.
-- **Stop the services the application doesn't use**: `docker compose stop kong superset` (and `keycloak` in the development compose). Superset ships with `admin` / `admin`.
+- **Ports.** The prod compose publishes only the web UI (`PUBLIC_BIND_ADDRESS`, default all interfaces, port 3000) and the API on loopback (`BACKEND_BIND_ADDRESS`, port 8001; the UI proxies `/api`). Postgres, Redis, Ollama, the MCP bridge and Prometheus are reachable on the Docker network only; Fluentd and the Kong admin API listen on loopback. The dev compose publishes everything on `127.0.0.1`.
+- **Optional services.** Kong, Keycloak and Superset start only with `--profile extras`; Superset then needs `SUPERSET_ADMIN_PASSWORD`.
 - **Add the host's public IP to `TOOL_EGRESS_DENY_CIDRS`** so sandboxed tools can't reach published ports on it.
 - **On Linux, install gVisor** and set `TOOL_SANDBOX_RUNTIME=runsc` before enabling user-written tools.
 - **The tool runner mounts the Docker socket**, which is root-equivalent on the host. Consider rootless Docker or a socket proxy ([docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md)).
