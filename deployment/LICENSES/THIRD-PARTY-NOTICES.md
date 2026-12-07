@@ -12,7 +12,7 @@ This deployment package includes the following third-party software components:
 
 ## LLM Models (Auto-Downloaded)
 
-The custom Ollama image automatically downloads the following models on first startup:
+Ollama downloads the following models on first startup:
 
 ### nomic-embed-text
 - **Purpose**: Text embeddings for vector database
@@ -21,19 +21,21 @@ The custom Ollama image automatically downloads the following models on first st
 - **Source**: https://ollama.com/library/nomic-embed-text
 - **License URL**: https://www.apache.org/licenses/LICENSE-2.0
 
-### tinyllama
-- **Purpose**: Lightweight general-purpose LLM
-- **License**: Apache License 2.0
-- **Size**: ~637MB
-- **Source**: https://ollama.com/library/tinyllama
-- **License URL**: https://www.apache.org/licenses/LICENSE-2.0
+### llama3.2
+- **Purpose**: Default general-purpose local LLM (3B)
+- **License**: Llama 3.2 Community License Agreement (Meta)
+- **Size**: ~2.0GB
+- **Source**: https://ollama.com/library/llama3.2
+- **License URL**: https://www.llama.com/llama3_2/license/
+- **Notes**: Commercial use is allowed with conditions, including the Acceptable Use Policy and a "Built with Llama" notice.
 
-### phi
-- **Purpose**: Small but capable LLM (Microsoft)
-- **License**: MIT License
+### llama-guard3:1b
+- **Purpose**: Guardrail classifier for agent inputs and outputs (`GUARDRAILS_CLASSIFIER=llama_guard`)
+- **License**: Llama 3.2 Community License Agreement (Meta)
 - **Size**: ~1.6GB
-- **Source**: https://ollama.com/library/phi
-- **License URL**: https://opensource.org/licenses/MIT
+- **Source**: https://ollama.com/library/llama-guard3
+- **License URL**: https://www.llama.com/llama3_2/license/
+- **Notes**: Pulled on Ollama start by both the development `docker-compose.yml` and the published Ollama image, unless another guardrail classifier is configured.
 
 ## Important Notes on Model Licensing
 
@@ -43,8 +45,8 @@ The custom Ollama image automatically downloads the following models on first st
 
 Different models on Ollama have different licenses:
 
-- **Open Source Models** (Apache 2.0, MIT): Can be used commercially without restrictions (e.g., tinyllama, phi, nomic-embed-text)
-- **Meta Llama Models** (Community License Agreement): Have specific terms for commercial use, attribution requirements, and usage restrictions
+- **Open Source Models** (Apache 2.0, MIT): Can be used commercially without restrictions (e.g., nomic-embed-text)
+- **Meta Llama Models** (Community License Agreement): Have specific terms for commercial use, attribution requirements, and usage restrictions (e.g., llama3.2, llama-guard3)
 - **Other Proprietary Models**: May have custom license agreements
 
 ### Where to Find Model Licenses

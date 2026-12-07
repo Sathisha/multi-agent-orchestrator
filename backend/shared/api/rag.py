@@ -13,6 +13,7 @@ from shared.api.auth import get_current_user
 from shared.models.user import User
 from shared.models.rag import RAGSource, RAGSourceType, RAGStatus
 from shared.services.rag_service import RAGService
+from shared.core.outbound import OutboundURLRejected, validate_outbound_url
 from shared.services.memory_manager import get_memory_manager
 
 router = APIRouter(prefix="/rag", tags=["RAG Management"])
@@ -55,7 +56,10 @@ async def add_website_source(
     rag_service: RAGService = Depends(get_rag_service)
 ):
     """Add a website as a RAG source."""
-    # We pass the URL as a string
+    try:
+        await validate_outbound_url(str(request.url))
+    except OutboundURLRejected as e:
+        raise HTTPException(status_code=400, detail=str(e))
     source = await rag_service.create_source(
         name=request.name,
         source_type=RAGSourceType.WEBSITE,

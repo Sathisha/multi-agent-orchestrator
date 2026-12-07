@@ -1,0 +1,51 @@
+# Notes for coding assistants
+
+Guidance for AI coding assistants (Claude Code, Codex, Gemini CLI, Copilot and others) and for people new to the code. Read [README.md](README.md) first.
+
+## What this is
+
+A self-hosted platform for building AI agents and chaining them into workflows. Single-tenant.
+
+- `backend/`: FastAPI, SQLAlchemy (async), PostgreSQL, Redis, ChromaDB. Entry point `backend/main.py`; routers in `backend/shared/api/`, services in `backend/shared/services/`, models in `backend/shared/models/`, migrations in `backend/alembic/versions/`.
+- `frontend/`: React 18, TypeScript, Material-UI, React Flow, TanStack Query v5, Vite.
+- `tool-runner/`: standard-library Python service that runs custom tool code in throwaway containers, plus the egress proxy.
+- `infrastructure/docker/`: images for Ollama and the MCP bridge, and config for Prometheus, Kong, Superset and Fluentd (the last three are not used by the application).
+
+There is no Camunda, BPMN engine, Kong routing or multi-tenancy any more, whatever older text says. Workflows ("chains") run in `backend/shared/services/chain_orchestrator.py`.
+
+## Rules that are easy to break
+
+- **Auth on every route.** Mount new routers with `_mount(router, read_perm, write_perm)` in `backend/shared/api/__init__.py`, never on `api_router` directly. Override single endpoints with `@requires_permission`. Mirror any change in `frontend/src/auth/permissions.ts`. See [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
+- **One execution path.** Every agent run, including chain nodes, goes through `AgentExecutorService._execute_agent_logic`, where guardrails run. Don't add a second path that calls a model directly. Guardrails fail closed; don't add fallbacks that return "valid". See [docs/GUARDRAILS.md](docs/GUARDRAILS.md).
+- **Tool code runs in the sandbox.** Don't execute user code in the backend process. See [docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md).
+- **Schema and seed data change only through Alembic migrations.** New migrations chain after the current head (`cd backend && uv run alembic heads`).
+- **Secrets:** LLM API keys are Fernet-encrypted at rest and never returned by the API. Keep it that way for anything new.
+- **Dependencies** change together with their lock file: `backend/pyproject.toml` + `make lock`, or `npm install` + `package-lock.json`. Add new direct dependencies to `scripts/deps/soup-metadata.toml` and run `make soup`.
+
+## Build and test
+
+```bash
+# Backend unit tests (no Docker, network or Ollama needed)
+cd backend && uv sync --frozen && uv run --frozen pytest tests/unit -q
+
+# Frontend
+cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
+
+# Tool runner
+cd tool-runner && uv run --no-project --with pytest python -m pytest tests -q
+
+# Whole stack
+cp .env.example .env && docker compose up -d --build
+```
+
+`npm run lint` is broken (no ESLint 9 flat config yet). `tests/integration/` mostly needs a running stack and live models.
+
+## Where to look
+
+| Topic | Doc |
+|---|---|
+| Settings and environment | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
+| Upgrading an install | [docs/UPGRADING.md](docs/UPGRADING.md) |
+| API | [API.md](API.md), and `/docs` on a running backend |
+| Containers | [DOCKER_IMAGES.md](DOCKER_IMAGES.md) |
+| Plans | [ROADMAP.md](ROADMAP.md) |

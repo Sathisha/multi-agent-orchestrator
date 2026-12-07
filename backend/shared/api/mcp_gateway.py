@@ -15,7 +15,7 @@ from fastapi.security import HTTPBearer
 from ..models.tool import (
     MCPServerRequest, MCPServerResponse, MCPServerStatus
 )
-from ..services.mcp_gateway import MCPGatewayService
+from ..services.mcp_gateway import MCPConfigError, MCPGatewayService
 from ..services.auth import get_current_user
 from ..models.user import User
 from ..logging.config import get_logger
@@ -291,20 +291,14 @@ async def read_resource(
 ):
     """Read a specific resource from an MCP server."""
     try:
-        # Get server first to check protocol/url
-        server = await mcp_service.get_mcp_server(current_user.id, server_id)
-        if not server:
-            raise HTTPException(status_code=404, detail="Server not found")
-            
-        result = await mcp_service.mcp_client.read_resource(
-            url=server.base_url,
-            transport=server.protocol,
-            uri=uri
-        )
-        return result
+        return await mcp_service.read_resource(server_id, uri)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Server not found")
+    except MCPConfigError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to read resource {uri}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=502, detail=f"MCP server error: {e}")
 
 
 @router.post("/{server_id}/prompts/{prompt_name}/get")
@@ -318,76 +312,30 @@ async def get_prompt(
 ):
     """Get a prompt from an MCP server."""
     try:
-        server = await mcp_service.get_mcp_server(current_user.id, server_id)
-        if not server:
-             raise HTTPException(status_code=404, detail="Server not found")
-             
-        result = await mcp_service.mcp_client.get_prompt(
-            url=server.base_url,
-            transport=server.protocol,
-            name=prompt_name,
-            args=arguments
-        )
-        return result
+        return await mcp_service.get_prompt(server_id, prompt_name, arguments)
+    except LookupError:
+        raise HTTPException(status_code=404, detail="Server not found")
+    except MCPConfigError as e:
+        raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
         logger.error(f"Failed to get prompt {prompt_name}: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=502, detail=f"MCP server error: {e}")
 
 
 @router.get("/protocols/")
 async def get_supported_protocols():
-    """Get list of supported MCP protocols."""
+    """Transports and auth types the MCP client supports."""
     return {
         "protocols": [
-            {
-                "name": "http",
-                "description": "HTTP-based MCP communication",
-                "default_port": 80,
-                "secure": False
-            },
-            {
-                "name": "https",
-                "description": "HTTPS-based MCP communication",
-                "default_port": 443,
-                "secure": True
-            },
-            {
-                "name": "ws",
-                "description": "WebSocket-based MCP communication",
-                "default_port": 80,
-                "secure": False
-            },
-            {
-                "name": "wss",
-                "description": "Secure WebSocket-based MCP communication",
-                "default_port": 443,
-                "secure": True
-            }
+            {"name": "streamable-http", "description": "Streamable HTTP (MCP standard transport)", "default": True},
+            {"name": "sse", "description": "HTTP+SSE (legacy MCP transport, for older servers)"},
+            {"name": "stdio", "description": "Local command; needs MCP_STDIO_ENABLED=true on the backend"},
+            {"name": "websocket", "description": "JSON-RPC over WebSocket, for the bundled mcp-bridge only"},
         ],
         "auth_types": [
-            {
-                "name": "none",
-                "description": "No authentication required"
-            },
-            {
-                "name": "basic",
-                "description": "HTTP Basic authentication",
-                "required_fields": ["username", "password"]
-            },
-            {
-                "name": "bearer",
-                "description": "Bearer token authentication",
-                "required_fields": ["token"]
-            },
-            {
-                "name": "api_key",
-                "description": "API key authentication",
-                "required_fields": ["api_key", "key_name"]
-            },
-            {
-                "name": "oauth2",
-                "description": "OAuth 2.0 authentication",
-                "required_fields": ["client_id", "client_secret", "token_url"]
-            }
-        ]
+            {"name": "none", "description": "No authentication required"},
+            {"name": "bearer", "description": "Bearer token", "required_fields": ["token"]},
+            {"name": "api_key", "description": "API key header", "required_fields": ["api_key", "key_name"]},
+            {"name": "basic", "description": "HTTP Basic authentication", "required_fields": ["username", "password"]},
+        ],
     }

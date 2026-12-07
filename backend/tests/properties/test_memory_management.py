@@ -81,9 +81,8 @@ class TestMemoryManagementProperties:
     @pytest.fixture
     async def memory_service(self, memory_manager):
         """Create a memory service for testing."""
-        tenant_id = f"test-tenant-{IDGeneratorService.generate_short_id()}"
         async with get_database_session() as session:
-            yield MemoryManagerService(session, tenant_id, memory_manager)
+            yield MemoryManagerService(session, memory_manager)
     
     @given(memory_data=agent_memory_strategy())
     @settings(max_examples=50, deadline=30000)  # 30 second deadline for embedding operations
@@ -365,7 +364,6 @@ class TestMemoryManagementProperties:
         # Simulate system restart by creating new memory service instance
         new_memory_service = MemoryManagerService(
             memory_service.session,
-            memory_service.tenant_id,
             memory_service.memory_manager
         )
         

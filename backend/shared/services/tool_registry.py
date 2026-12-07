@@ -296,7 +296,7 @@ class ToolRegistryService(BaseService):
                         tool, inputs, context, timeout_override, run_report
                     )
                 elif tool.tool_type == ToolType.MCP_SERVER:
-                    outputs = await self._execute_mcp_tool(tool, inputs, context, timeout_override)
+                    outputs = await self._execute_mcp_tool(session, tool, inputs)
                 else:
                     raise ToolExecutionError(f"Unsupported tool type: {tool.tool_type}")
                 
@@ -467,8 +467,11 @@ class ToolRegistryService(BaseService):
             raise ToolExecutionError(redact_secrets(str(e), secrets), e.reason) from e
         return redact_secrets_in(result, secrets)
 
-    async def _execute_mcp_tool(self, tool, inputs, context, timeout):
-        return {"status": "not_implemented"}
+    async def _execute_mcp_tool(self, session: AsyncSession, tool: Tool, inputs: Dict[str, Any]) -> Dict[str, Any]:
+        """Call the tool on its MCP server. Server errors (isError) raise."""
+        from .mcp_gateway import call_mcp_tool
+
+        return await call_mcp_tool(session, tool, inputs)
 
 class ValidationResult:
     def __init__(self, is_valid: bool, errors: List[str]):

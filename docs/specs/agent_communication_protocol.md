@@ -2,6 +2,8 @@
 
 This document defines the standard protocol for agent communication within the Multi-Agent Orchestrator. It establishes a schema for agent responses, a method for enforcing this schema via system prompts, and a mechanism for handling orchestration logic based on structured data.
 
+
+> **Status (December 2026):** implemented as a prompt section that `AgentExecutorService` adds when an agent sets `use_standard_protocol` or has success or failure criteria. Structured output through each provider's JSON-schema mode, which would replace parsing free text, is planned (see [ROADMAP.md](../../ROADMAP.md)).
 ## 1. Objective
 
 To enable seamless, deterministic, and powerful chaining of AI agents by standardizing their input/output format. This allows the system to:
