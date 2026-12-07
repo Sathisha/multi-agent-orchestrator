@@ -102,6 +102,32 @@ sandbox ──tool-egress (internal)──► tool-egress-proxy ──tool-egres
 an existing network. Run `docker compose down` and `docker network rm
 tool-egress` once before `docker compose up`.
 
+### Per-tool secrets
+
+A tool that calls an API usually needs a key. Store it on the tool instead of
+in its code:
+
+```json
+PUT /tools/{id}
+{"name": "...", "secrets": {"WEATHER_API_KEY": "sk-...", "OLD_KEY": null}}
+```
+
+* A string sets a secret, `null` (or `""`) deletes it, and names you leave out
+  stay as they are. Names are letters, digits and underscores; at most 20 per
+  tool, 8 KB each.
+* Values are encrypted with the same key as LLM API keys
+  (`SECURITY_ENCRYPTION_KEY`, see `shared/core/encryption.py`) and kept in
+  `tool_metadata["secrets"]`. The API only ever returns `secret_names`.
+* For each call the backend decrypts the tool's own secrets and passes them in
+  `context["secrets"]` (`context["secrets"]["WEATHER_API_KEY"]`). They travel
+  on the runner's stdin, never in environment variables or logs, and the
+  container is gone after the call. Anything a caller puts in
+  `context["secrets"]` is replaced.
+* Secret values are replaced with `[secret NAME]` in the tool's result and in
+  error messages, so they don't reach the model or the caller by mistake.
+* A tool can still send its secrets to any host in its `allowed_hosts`. Keep
+  that list to the API the key is for.
+
 ### gVisor
 
 On a Linux host, install gVisor
@@ -135,6 +161,12 @@ allows `containers/create|start|attach|kill` in front of it.
   contained, memory limit, timeout and output cap. CI runs them in the
   *Tool runner tests* workflow.
 
+## In the UI
+
+A tool's page (Tools, then the tool) has a **Network and secrets** card. In
+edit mode it has the network switch, the allowed hosts (one per line) and the
+secrets: add a name and value, or remove one. Values are never shown again.
+
 ## Turning user tools on
 
 1. Set `TOOL_RUNNER_TOKEN` in `.env` (`openssl rand -hex 32`) and keep
@@ -144,11 +176,7 @@ allows `containers/create|start|attach|kill` in front of it.
 
 ## Still to do
 
-1. **Per-tool secrets.** Store API keys encrypted against the tool and pass
-   them in `context["secrets"]` for that call only.
-2. **Audit log.** Record tool id, code hash, caller, duration, exit reason
+1. **Audit log.** Record tool id, code hash, caller, duration, exit reason
    and blocked egress for each run (the proxy already logs blocked egress).
-3. **UI.** Add a "Network access" switch and an allowed hosts field to the
-   tool editor. The API already accepts `network_access` and `allowed_hosts`.
-4. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
+2. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
    cost per call matters.

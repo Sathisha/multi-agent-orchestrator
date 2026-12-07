@@ -27,6 +27,8 @@ from .custom_tool_sandbox import (
     CustomToolsDisabledError,
     ensure_execution_allowed,
     execute_tool_code,
+    redact_secrets,
+    redact_secrets_in,
     resolve_timeout,
     tool_allowed_hosts,
     tool_needs_network,
@@ -77,8 +79,9 @@ class ToolRegistryService(BaseService):
                 id=uuid4(),
                 created_by=UUID(user_id) if user_id else None,
                 updated_by=UUID(user_id) if user_id else None,
-                **tool_request.model_dump()
+                **tool_request.model_dump(exclude={"secrets"})
             )
+            tool.apply_secret_changes(tool_request.secrets)
             
             # Validate tool if code is provided
             if tool.code:
@@ -170,10 +173,11 @@ class ToolRegistryService(BaseService):
                 raise ValueError(f"Tool with ID {tool_id} not found")
             
             # Update tool fields
-            update_data = tool_request.model_dump(exclude_unset=True)
+            update_data = tool_request.model_dump(exclude_unset=True, exclude={"secrets"})
             for field, value in update_data.items():
                 if hasattr(tool, field):
                     setattr(tool, field, value)
+            tool.apply_secret_changes(tool_request.secrets)
             
             tool.updated_by = UUID(user_id) if user_id else None
             tool.updated_at = datetime.utcnow()
@@ -408,8 +412,12 @@ class ToolRegistryService(BaseService):
             raise ToolExecutionError(str(e)) from e
 
         timeout = resolve_timeout(timeout_override, getattr(tool, "timeout_seconds", None))
+        # The tool's own secrets, for this call only. Replaces anything the
+        # caller put under "secrets", so a caller cannot inject or read them.
+        secrets = tool.decrypted_secrets() if hasattr(tool, "decrypted_secrets") else {}
+        context = {**(context or {}), "secrets": secrets}
         try:
-            return await execute_tool_code(
+            result = await execute_tool_code(
                 tool.code,
                 inputs,
                 context,
@@ -423,7 +431,8 @@ class ToolRegistryService(BaseService):
                 ),
             )
         except CustomToolRunError as e:
-            raise ToolExecutionError(str(e)) from e
+            raise ToolExecutionError(redact_secrets(str(e), secrets)) from e
+        return redact_secrets_in(result, secrets)
 
     async def _execute_mcp_tool(self, session: AsyncSession, tool: Tool, inputs: Dict[str, Any]) -> Dict[str, Any]:
         """Call the tool on its MCP server. Server errors (isError) raise."""

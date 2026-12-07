@@ -1034,18 +1034,18 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 
 | Name | Version | Purpose | Risk | Reviewed | Notes |
 |---|---|---|---|---|---|
-| apache/superset | 3.0.0 | Dashboards | medium | 2026-12-06 | Ships with admin/admin by default; used in docker-compose.yml |
+| apache/superset | 3.0.0 | Dashboards | medium | 2026-12-06 | Optional (compose profile extras); admin password from SUPERSET_ADMIN_PASSWORD; used in docker-compose.yml |
 | docker | 29-cli | Docker CLI base for the tool runner, which starts sandbox containers | high | 2026-12-06 | Runner gets the engine socket; keep it on the internal tool-runner network only; used in tool-runner/Dockerfile |
 | fluent/fluentd | v1.16-debian-1 | Log shipping | low | 2026-12-06 | used in docker-compose.yml |
-| kong | 3.4 | API gateway | high | 2026-12-06 | used in docker-compose.yml |
+| kong | 3.4 | API gateway | high | 2026-12-06 | Optional (compose profile extras); not used by the frontend; used in docker-compose.yml |
 | nginx | alpine | Serves the frontend | high | 2026-12-06 | used in frontend/Dockerfile |
 | node | 20-alpine | Frontend build and MCP bridge runtime | high | 2026-12-06 | used in infrastructure/docker/mcp-servers/Dockerfile |
 | node | 22-alpine | Frontend build and MCP bridge runtime | high | 2026-12-06 | used in frontend/Dockerfile |
 | node | 22-slim | Frontend build and MCP bridge runtime | high | 2026-12-06 | used in infrastructure/docker/mcp-bridge/Dockerfile |
-| ollama/ollama | latest | Local model serving | medium | 2026-12-06 | Tag `latest` is not reproducible; pin a version or digest; used in docker-compose.yml, infrastructure/docker/ollama/Dockerfile |
+| ollama/ollama | 0.40.21 | Local model serving | medium | 2026-12-06 | Pinned to a release tag; bump deliberately; used in docker-compose.yml, infrastructure/docker/ollama/Dockerfile |
 | postgres | 15-alpine | Primary database | high | 2026-12-06 | used in docker-compose.yml |
 | prom/prometheus | v2.47.0 | Metrics | low | 2026-12-06 | used in docker-compose.yml |
 | python | 3.11-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in tool-runner/Dockerfile.sandbox |
 | python | 3.13-slim | Backend runtime and tool sandbox base image | high | 2026-12-06 | used in backend/Dockerfile, backend/Dockerfile.agent-executor |
-| quay.io/keycloak/keycloak | 22.0 | Identity provider | high | 2026-12-06 | used in docker-compose.yml |
+| quay.io/keycloak/keycloak | 22.0 | Identity provider | high | 2026-12-06 | Optional (compose profile extras); not used by the backend; used in docker-compose.yml |
 | redis | 7-alpine | Cache and sessions | medium | 2026-12-06 | used in docker-compose.yml |

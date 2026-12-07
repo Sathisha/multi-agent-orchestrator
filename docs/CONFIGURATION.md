@@ -6,11 +6,11 @@ All settings are environment variables. Docker Compose reads them from `.env` ne
 
 | Variable | Why |
 |---|---|
-| `SECURITY_SECRET_KEY` | Signs login tokens. The default `your-secret-key-change-in-production` is public, and the backend still starts with it. Use a long random string (`openssl rand -hex 32`). |
+| `SECURITY_SECRET_KEY` | **Required.** Signs login tokens. Compose refuses to start without it, and outside `ENVIRONMENT=development` (also `dev`, `local`, `test`) the backend refuses an empty key, one shorter than 32 characters, or a placeholder from this repository. Use `openssl rand -hex 32`. |
 | `SECURITY_ENCRYPTION_KEY` | Fernet key that encrypts stored LLM API keys. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If unset, a key is derived from `SECURITY_SECRET_KEY`. If it changes, stored keys can't be decrypted and must be entered again. |
 | `POSTGRES_PASSWORD` | Database password, default `postgres`. |
 | `TOOL_RUNNER_TOKEN` | Shared secret between the backend and the tool sandbox, at least 32 characters (`openssl rand -hex 32`). Without it, user-written tools are refused and built-in tools run in-process. |
-| `FORCE_SEEDING` | Default `true`: on start the backend seeds sample data **and an admin account `admin@example.com` / `admin`**. Sign in and change that password at once, or create your own admin first (see below) and set `FORCE_SEEDING=false`. |
+| `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The admin account the seed creates (`FORCE_SEEDING`, default `true`). Email defaults to `admin@example.com`. With no password, a random one is generated and printed **once** in the backend log (`docker compose logs backend`). A password under 12 characters is refused outside development. |
 
 The first administrator can also be created by hand:
 
@@ -34,12 +34,18 @@ docker compose exec backend python -m shared.cli.create_superuser --email you@ex
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SECURITY_SECRET_KEY` | sample value | See above |
+| `SECURITY_SECRET_KEY` | none (required) | See above |
 | `SECURITY_ENCRYPTION_KEY` | derived | See above |
 | `SECURITY_ACCESS_TOKEN_EXPIRE_MINUTES` | `30` | Access token lifetime |
 | `SECURITY_ALLOW_SELF_REGISTRATION` | `false` | Let anyone create an account at `/api/v1/auth/register`. When `false`, admins create users on the Users page. |
 
 The `SECURITY_KEYCLOAK_*` variables are not used for login: sign-in is the backend's own JWT. See [ACCESS_CONTROL.md](ACCESS_CONTROL.md) for roles and permissions.
+
+## Outbound requests
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `OUTBOUND_ALLOWED_PRIVATE_HOSTS` | `mcp-bridge,ai-agent-framework-mcp-bridge` | Knowledge-base website sources and MCP server URLs may only reach public addresses (no private, loopback, link-local/metadata or CGNAT ranges). Host names or CIDRs listed here are trusted anyway, for internal MCP servers. |
 
 ## LLM providers and embeddings
 
@@ -116,7 +122,10 @@ Details in [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md).
 
 | Variable | Used by |
 |---|---|
-| `SUPERSET_SECRET_KEY` | Superset, which nothing in the application uses (see [DOCKER_IMAGES.md](../DOCKER_IMAGES.md)) |
-| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak, also unused by the application |
+| `PUBLIC_BIND_ADDRESS` | Host address the web UI (3000) listens on: `127.0.0.1` in the dev compose, `0.0.0.0` in prod |
+| `BACKEND_BIND_ADDRESS` | Host address the API (8001) listens on, default `127.0.0.1`; the UI proxies `/api` |
+| `INTERNAL_BIND_ADDRESS` | Dev compose: where Postgres, Redis, Ollama, the MCP bridge, Prometheus and the extras are published, default `127.0.0.1`. The prod compose doesn't publish them. |
+| `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_EMAIL`, `SUPERSET_ADMIN_PASSWORD` | Superset (`--profile extras`), which nothing in the application uses (see [DOCKER_IMAGES.md](../DOCKER_IMAGES.md)). The admin password is required when it runs. |
+| `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak (`--profile extras`, dev compose), also unused; no default password |
 | `GITHUB_REPOSITORY_OWNER` | Production compose: which GHCR namespace to pull images from (default `sathisha`) |
 | `MCP_BRIDGE_URL` | Backend: where the MCP bridge runs (default the Compose container) |

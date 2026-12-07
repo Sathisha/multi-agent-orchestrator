@@ -374,6 +374,33 @@ def _warn_runner_not_configured() -> None:
     )
 
 
+def redact_secrets(text: str, secrets: dict[str, str] | None) -> str:
+    """Replace secret values in an error message with ``[secret NAME]``."""
+    for name, value in sorted(
+        (secrets or {}).items(), key=lambda kv: len(kv[1]), reverse=True
+    ):
+        if value and len(value) >= 4:
+            text = text.replace(value, f"[secret {name}]")
+    return text
+
+
+def redact_secrets_in(value: Any, secrets: dict[str, str] | None) -> Any:
+    """``redact_secrets`` applied to every string in a tool result, so a tool
+    cannot hand its secrets to the model or the caller, even by mistake."""
+    if not secrets:
+        return value
+    if isinstance(value, str):
+        return redact_secrets(value, secrets)
+    if isinstance(value, dict):
+        return {
+            redact_secrets_in(k, secrets): redact_secrets_in(v, secrets)
+            for k, v in value.items()
+        }
+    if isinstance(value, (list, tuple)):
+        return [redact_secrets_in(v, secrets) for v in value]
+    return value
+
+
 def tool_allowed_hosts(code: str | None, metadata: dict[str, Any] | None) -> list[str]:
     """Hosts a networked tool may reach through the egress proxy.
 

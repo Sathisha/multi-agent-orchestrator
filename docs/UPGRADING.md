@@ -17,7 +17,7 @@ This release closes the open API, sandboxes custom tools, makes guardrails manda
    python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"   # SECURITY_ENCRYPTION_KEY
    openssl rand -hex 32                                                                        # SECURITY_SECRET_KEY, if still the default
    ```
-   Changing `SECURITY_SECRET_KEY` signs everyone out once.
+   Changing `SECURITY_SECRET_KEY` signs everyone out once. `SECURITY_SECRET_KEY` is now required: Compose stops without it, and the backend refuses the old placeholder outside `ENVIRONMENT=development`.
 3. **Add a tool-runner token** if you use custom tools: `TOOL_RUNNER_TOKEN=$(openssl rand -hex 32)` in `.env`.
 
 See [CONFIGURATION.md](CONFIGURATION.md) for every variable.
@@ -60,6 +60,9 @@ docker compose -f docker-compose.prod.yml up -d   # Ollama pulls llama-guard3:1b
 | **LLM API keys are never returned** by `/llm-models`. | Clients that read keys back must keep their own copy. |
 | **Guardrails run on every agent run** and fail closed. Runs and chains can end with status `blocked`. | Handle `blocked` in API clients. For local development without a classifier, set `GUARDRAILS_CLASSIFIER=none` and `GUARDRAILS_ALLOW_RULES_ONLY=true`. See [GUARDRAILS.md](GUARDRAILS.md). |
 | **User-written tools are off** (`CUSTOM_TOOLS_ENABLED=false`). Built-in and sample tools still run. | To turn them back on, set `TOOL_RUNNER_TOKEN` and `CUSTOM_TOOLS_ENABLED=true`. They then run in the sandbox with no network unless the tool has `network_access: true` and `allowed_hosts`. Tools that imported packages other than `httpx`, `requests`, `beautifulsoup4` and `pytz`, or reached internal services, need rewriting. See [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md). |
+| **No more `admin` / `admin`.** New installs get a generated admin password, printed once in the backend log, or `SEED_ADMIN_PASSWORD`. Existing accounts are unchanged; the seed warns if the admin still has password `admin`. | Change it: `POST /api/v1/auth/change-password`. |
+| **Website sources and MCP server URLs can't reach private addresses** (400 on create). | List trusted internal hosts in `OUTBOUND_ALLOWED_PRIVATE_HOSTS`. |
+| **Only the web UI is published** (prod compose); the dev compose publishes everything on `127.0.0.1`. Kong, Keycloak and Superset need `--profile extras`. | API callers on other machines use `http://<host>:3000/api/...` or set `BACKEND_BIND_ADDRESS`. To open the dev UI to your network, set `PUBLIC_BIND_ADDRESS=0.0.0.0`. |
 | **Native tool calling** is available for OpenAI, Azure OpenAI and Anthropic. | Opt in with `AGENT_RUNTIME_NATIVE_TOOLS=true`. Off by default. |
 
 ### What changes for developers

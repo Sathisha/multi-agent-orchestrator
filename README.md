@@ -95,7 +95,7 @@ _Question-driven workflow with conditional routing to specialized agents_
 | Auth | Backend-issued JWTs, role-based permissions in PostgreSQL, Fernet-encrypted secrets |
 | Monitoring | Prometheus metrics at `/metrics`, structured JSON logs, audit log table |
 
-Docker Compose also starts Keycloak, Kong, Superset and Fluentd. The application does not use Keycloak, Kong or Superset, and they will move to an optional profile. See [DOCKER_IMAGES.md](DOCKER_IMAGES.md).
+Keycloak, Kong and Superset are not used by the application and start only with `docker compose --profile extras up`. See [DOCKER_IMAGES.md](DOCKER_IMAGES.md).
 
 ## 📋 Status
 
