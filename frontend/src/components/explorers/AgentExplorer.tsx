@@ -20,12 +20,10 @@ import {
   Folder as FolderIcon,
   FolderOpen as FolderOpenIcon,
   Psychology,
-  AutoGraph,
-  Bolt,
-  Description
+  Bolt
 } from '@mui/icons-material'
 import { useQuery } from '@tanstack/react-query'
-import { getAgents, Agent } from '../../api/agents'
+import { getAgents } from '../../api/agents'
 import { useNavigate, useParams } from 'react-router-dom'
 import PermissionGuard from '../PermissionGuard'
 import { ACCESS } from '../../auth/permissions'

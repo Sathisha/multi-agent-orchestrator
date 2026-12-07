@@ -132,7 +132,7 @@ async def test_invalid_model_name(gemini_provider):
     )
     
     with pytest.raises((LLMValidationError, LLMError)) as exc_info:
-        await provider.generate_response(request)
+        await gemini_provider.generate_response(request)
     
     error_msg = str(exc_info.value.message)
     assert "400" in error_msg or "model" in error_msg.lower() or "not found" in error_msg.lower()

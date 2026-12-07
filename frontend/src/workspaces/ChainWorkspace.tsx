@@ -29,11 +29,9 @@ import {
     Search as SearchIcon,
     Edit as EditIcon,
     Delete as DeleteIcon,
-    PlayArrow as PlayArrowIcon,
-    Visibility as VisibilityIcon,
 } from '@mui/icons-material'
 import { listChains, createChain, deleteChain, updateChain } from '../api/chains'
-import { ChainListItem, ChainCreateRequest, ChainStatus } from '../types/chain'
+import { ChainListItem, ChainStatus } from '../types/chain'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 
@@ -67,14 +65,6 @@ const ChainWorkspace: React.FC = () => {
             setNewChainDescription('')
             // Navigate to the new chain
             navigate(`/chains/${newChain.id}`)
-        },
-    })
-
-    // Delete chain mutation
-    const deleteMutation = useMutation({
-        mutationFn: (chainId: string) => deleteChain(chainId),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['chains'] })
         },
     })
 

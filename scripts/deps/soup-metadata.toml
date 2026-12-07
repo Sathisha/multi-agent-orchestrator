@@ -50,7 +50,7 @@ pytest-cov = { purpose = "Coverage", risk = "low", reviewed = "2026-12-06" }
 hypothesis = { purpose = "Property-based tests", risk = "low", reviewed = "2026-12-06" }
 black = { purpose = "Formatter", risk = "low", reviewed = "2026-12-06" }
 isort = { purpose = "Import sorting", risk = "low", reviewed = "2026-12-06" }
-flake8 = { purpose = "Linter", risk = "low", reviewed = "2026-12-06" }
+ruff = { purpose = "Linter (CI)", risk = "low", reviewed = "2026-12-07" }
 mypy = { purpose = "Type checker", risk = "low", reviewed = "2026-12-06" }
 pip-audit = { purpose = "Vulnerability audit of Python deps", risk = "low", reviewed = "2026-12-06" }
 cyclonedx-bom = { purpose = "CycloneDX SBOM generation", risk = "low", reviewed = "2026-12-06" }
@@ -79,13 +79,14 @@ web-vitals = { purpose = "Performance metrics", risk = "low", reviewed = "2026-1
 "@testing-library/dom" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
 "@testing-library/jest-dom" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
 "@testing-library/react" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
-"@typescript-eslint/eslint-plugin" = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
-"@typescript-eslint/parser" = { purpose = "Lint parser", risk = "low", reviewed = "2026-12-06" }
+"@eslint/js" = { purpose = "Core lint rules", risk = "low", reviewed = "2026-12-07" }
 "@vitejs/plugin-react" = { purpose = "Vite React plugin", risk = "low", reviewed = "2026-12-06" }
 "@vitest/ui" = { purpose = "Test UI", risk = "low", reviewed = "2026-12-06" }
 eslint = { purpose = "Linter", risk = "low", reviewed = "2026-12-06" }
 eslint-plugin-react = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
 eslint-plugin-react-hooks = { purpose = "Lint rules", risk = "low", reviewed = "2026-12-06" }
+globals = { purpose = "Lint globals", risk = "low", reviewed = "2026-12-07" }
+typescript-eslint = { purpose = "TypeScript lint parser and rules", risk = "low", reviewed = "2026-12-07" }
 jsdom = { purpose = "DOM for tests", risk = "low", reviewed = "2026-12-06" }
 vite = { purpose = "Dev server and bundler", risk = "low", reviewed = "2026-12-06" }
 vite-tsconfig-paths = { purpose = "Path aliases", risk = "low", reviewed = "2026-12-06" }

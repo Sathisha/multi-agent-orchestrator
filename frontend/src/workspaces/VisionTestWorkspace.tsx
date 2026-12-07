@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
     Box,
     Typography,
@@ -16,7 +16,7 @@ import {
 } from '@mui/material';
 import { CloudUpload as CloudUploadIcon, Send as SendIcon } from '@mui/icons-material';
 import { useQuery } from '@tanstack/react-query';
-import { getModels, getTestStatus, LLMModel } from '../api/llmModels';
+import { getModels, getTestStatus } from '../api/llmModels';
 import { testVisionModel } from '../api/visionTest';
 
 const VisionTestWorkspace: React.FC = () => {
@@ -34,11 +34,11 @@ const VisionTestWorkspace: React.FC = () => {
     // Filter for probable vision models (those with "vision" in name or description, or just allow all for flexibility)
     // For now, let's show all and let the user pick, but ideally we'd flag them.
     // Given the prompt "llama3.2-vision" is pulled, we specifically look for it.
-    const visionModels = models?.filter(m =>
+    const visionModels = useMemo(() => models?.filter(m =>
         m.name.toLowerCase().includes('vision') ||
         m.name.toLowerCase().includes('gpt-4o') ||
         m.name.toLowerCase().includes('claude-3')
-    ) || [];
+    ) || [], [models]);
 
     useEffect(() => {
         if (!selectedModelId && visionModels.length > 0) {
@@ -132,7 +132,7 @@ const VisionTestWorkspace: React.FC = () => {
                                 </MenuItem>
                             ))}
                             {visionModels.length === 0 && (
-                                <MenuItem disabled>No vision models found (add one with 'vision' in name)</MenuItem>
+                                <MenuItem disabled>No vision models found (add one with &apos;vision&apos; in name)</MenuItem>
                             )}
                         </Select>
                     </FormControl>

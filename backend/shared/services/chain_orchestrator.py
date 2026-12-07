@@ -333,34 +333,6 @@ class ChainOrchestratorService(BaseService):
 
 # ### January 6, 2026 - Dependency Synchronization
 # - **Backend**: Verified against `backend/requirements.txt`
-    async def execute_chain(
-        self,
-        session: AsyncSession,
-        chain_id: UUID,
-        input_data: Dict[str, Any],
-        execution_name: Optional[str] = None,
-        variables: Optional[Dict[str, Any]] = None,
-        correlation_id: Optional[str] = None,
-        timeout_seconds: int = 300  # Global timeout: 5 minutes default
-    ) -> ChainExecution:
-        """
-        Execute a chain.
-        
-        Args:
-            session: Database session
-            chain_id: Chain ID to execute
-            input_data: Input data for the chain
-            execution_name: Optional name for this execution
-            variables: Optional initial variables
-            correlation_id: Optional correlation ID
-            
-        Returns:
-            ChainExecution object
-            
-        Raises:
-            ChainValidationError: If chain validation fails
-            ChainExecutionError: If execution fails
-        """
     async def create_execution(
         self,
         session: AsyncSession,

@@ -111,7 +111,7 @@ class TestWorkflowScenarios:
         assert response.json()["id"] == workflow_id
 
         # 2.5 Manually activate workflow via SQL
-        from sqlalchemy import update, select
+        from sqlalchemy import update
 
         print(f"DEBUG: Updating workflow {workflow_id} to active")
         stmt = update(Workflow).where(Workflow.id == workflow_id).values(status=WorkflowStatus.ACTIVE.value)

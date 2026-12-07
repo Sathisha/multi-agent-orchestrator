@@ -9,7 +9,6 @@ import {
   Settings as SettingsIcon,
   Menu as MenuIcon,
   Dns as LLMIcon,
-  Link as ChainIcon,
   Visibility as VisionIcon,
   People as PeopleIcon,
   Extension as MCPIcon,

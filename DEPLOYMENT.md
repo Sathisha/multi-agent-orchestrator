@@ -84,7 +84,7 @@ Migrations run automatically on start. Read [docs/UPGRADING.md](docs/UPGRADING.m
 - `multi-agent-orchestrator-tool-runner` (also runs the egress proxy)
 - `multi-agent-orchestrator-tool-sandbox`
 
-The workflow's branch trigger is `main`, but the default branch is `master`, so pushes to `master` don't publish `:latest`. For private forks, log in on the server first: `docker login ghcr.io -u <user>` with a PAT that has `read:packages`.
+Every push to `master` publishes `:latest` and a `sha-<commit>` tag; `v*.*.*` tags publish versioned images. For private forks, log in on the server first: `docker login ghcr.io -u <user>` with a PAT that has `read:packages`.
 
 ## Resources
 

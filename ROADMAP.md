@@ -42,9 +42,8 @@ The plan is: secure it, then shrink it, then modernise it.
 - Per-step model choice, fallback model and token/cost budgets
 
 **Quality**
-- Frontend lint (ESLint 9 flat config), more frontend tests
-- Collapse and mark the integration tests that need live models
-- Regenerate the OpenAPI document in CI on `master` (the publish and API-docs workflows still trigger on `main`)
+- More frontend tests
+- Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
 
 ## 🧭 Later
 

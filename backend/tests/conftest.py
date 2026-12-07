@@ -89,11 +89,8 @@ from main import app
 from shared.database.connection import Base, get_async_db
 import shared.models  # Ensure all models are registered
 from shared.config.settings import Settings
-from shared.database.connection import Base, get_async_db
-from shared.config.settings import Settings
 from shared.services.auth import get_current_user as get_current_user_service
 from shared.api.auth import get_current_user_or_api_key, get_current_user
-from shared.models.user import User
 from shared.models.user import User
 from uuid import uuid4
 from contextlib import asynccontextmanager
@@ -362,3 +359,38 @@ async def reset_workflow_service():
     except (ImportError, AttributeError):
         pass
     yield
+
+# ---------------------------------------------------------------------------
+# Markers by location, so `-m` works without decorating every test:
+#   tests/unit -> unit, tests/integration -> integration, tests/e2e -> e2e,
+#   tests/properties -> property.
+# Tests that call a real model (Ollama, Gemini, ...) also get `llm`:
+#   pytest tests/integration -m "not llm"
+# ---------------------------------------------------------------------------
+_DIR_MARKERS = {
+    "unit": "unit",
+    "integration": "integration",
+    "e2e": "e2e",
+    "properties": "property",
+}
+
+_LLM_TEST_FILES = {
+    "test_gemini_provider.py",
+    "test_llm_api_endpoints.py",
+    "test_llm_providers.py",
+    "test_ollama.py",
+    "test_agent_workflow_e2e.py",
+    "test_agents_tools_e2e.py",
+}
+
+
+def pytest_collection_modifyitems(config, items):
+    tests_root = os.path.dirname(os.path.abspath(__file__))
+    for item in items:
+        rel = os.path.relpath(str(item.path), tests_root)
+        top = rel.split(os.sep, 1)[0]
+        marker = _DIR_MARKERS.get(top)
+        if marker:
+            item.add_marker(getattr(pytest.mark, marker))
+        if item.path.name in _LLM_TEST_FILES:
+            item.add_marker(pytest.mark.llm)

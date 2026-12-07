@@ -25,11 +25,11 @@ There is no Camunda, BPMN engine, Kong routing or multi-tenancy any more, whatev
 ## Build and test
 
 ```bash
-# Backend unit tests (no Docker, network or Ollama needed)
-cd backend && uv sync --frozen && uv run --frozen pytest tests/unit -q
+# Backend unit tests (no Docker, network or Ollama needed) and lint
+cd backend && uv sync --frozen && uv run --frozen pytest tests/unit -q && uv run --frozen ruff check .
 
 # Frontend
-cd frontend && npm ci && npx tsc --noEmit && npm test && npm run build
+cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build
 
 # Tool runner
 cd tool-runner && uv run --no-project --with pytest python -m pytest tests -q
@@ -38,7 +38,7 @@ cd tool-runner && uv run --no-project --with pytest python -m pytest tests -q
 cp .env.example .env && docker compose up -d --build
 ```
 
-`npm run lint` is broken (no ESLint 9 flat config yet). `tests/integration/` mostly needs a running stack and live models.
+CI runs the backend, frontend and tool-runner checks above (`.github/workflows/`). `tests/integration/` and `tests/e2e/` mostly need a running stack; tests that call a real model carry the `llm` marker (`pytest tests/integration -m "not llm"`). Markers come from the folder, see `tests/conftest.py`.
 
 ## Where to look
 

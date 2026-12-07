@@ -6,10 +6,9 @@ import {
     YAxis,
     CartesianGrid,
     Tooltip,
-    ResponsiveContainer,
-    TooltipProps
+    ResponsiveContainer
 } from 'recharts';
-import { Box, Typography, Paper, useTheme } from '@mui/material';
+import { Box, Typography, Paper } from '@mui/material';
 
 interface DataPoint {
     timestamp: number;
@@ -42,7 +41,6 @@ const CustomTooltip = ({ active, payload, label, unit }: any) => {
 };
 
 const MetricChart: React.FC<MetricChartProps> = ({ title, data, color, unit, loading, height = 200 }) => {
-    const theme = useTheme();
 
     if (loading) {
         return (

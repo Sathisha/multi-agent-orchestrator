@@ -3,7 +3,7 @@ import {
   Box, Typography, Button, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent,
   DialogActions, TextField, CircularProgress, IconButton, Menu, MenuItem, Chip,
   InputAdornment, ToggleButtonGroup, ToggleButton, Tooltip, Paper, Divider,
-  FormControl, InputLabel, Select, Checkbox, ListItemText, Badge, Avatar
+  FormControl, InputLabel, Select, Checkbox, ListItemText, Avatar
 } from '@mui/material'
 import {
   Add as AddIcon,
@@ -11,23 +11,18 @@ import {
   MoreVert as MoreVertIcon,
   Delete as DeleteIcon,
   Search as SearchIcon,
-  FilterList as FilterIcon,
   ViewModule as ViewModuleIcon,
   ViewList as ViewListIcon,
   ContentCopy as CopyIcon,
-  GetApp as ExportIcon,
   PlayArrow as PlayIcon,
   Stop as StopIcon,
   Edit as EditIcon,
   Refresh as RefreshIcon,
-  TrendingUp as TrendingUpIcon,
   CheckCircle as CheckCircleIcon,
-  Error as ErrorIcon,
   Schedule as ScheduleIcon
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getAgents, createAgent, deleteAgent, updateAgent, CreateAgentRequest, UpdateAgentRequest, Agent, getAgentTemplates, AgentTemplate } from '../api/agents'
-import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
+import { getAgents, createAgent, deleteAgent, updateAgent, UpdateAgentRequest, Agent, getAgentTemplates, AgentTemplate } from '../api/agents'
 import { useNavigate } from 'react-router-dom'
 import { assignSourceToAgent } from '../api/rag'
 import AgentCreationWizard from '../components/wizards/AgentCreationWizard'
@@ -44,18 +39,12 @@ const AgentWorkspace: React.FC = () => {
   const [searchQuery, setSearchQuery] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
   const [filterStatus, setFilterStatus] = useState<string[]>(['active', 'inactive'])
-  const [filterType, setFilterType] = useState<string[]>([])
+  const [filterType] = useState<string[]>([])
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null)
 
-  // LLM Model State
-  const [ollamaDiscoveryLoading, setOllamaDiscoveryLoading] = useState(false)
-  const [discoveredOllamaModels, setDiscoveredOllamaModels] = useState<OllamaModel[]>([])
-
   const { data: agents, isLoading, refetch } = useQuery({ queryKey: ['agents'], queryFn: getAgents })
   const { data: agentTemplates, isLoading: templatesLoading } = useQuery({ queryKey: ['agentTemplates'], queryFn: getAgentTemplates })
-  const { data: configuredLLMModels, isLoading: llmModelsLoading } = useQuery({ queryKey: ['llmModels'], queryFn: getModels })
-
 
   const createMutation = useMutation({
     mutationFn: createAgent,
@@ -65,46 +54,6 @@ const AgentWorkspace: React.FC = () => {
       setTemplateDialogOpen(false)
     },
   })
-
-  const handleDiscoverOllamaModels = async () => {
-    setOllamaDiscoveryLoading(true);
-    try {
-      const models = await discoverOllamaModels();
-      setDiscoveredOllamaModels(models);
-    } catch (error) {
-      console.error("Error discovering Ollama models:", error);
-      // Optionally, show an error message to the user
-    } finally {
-      setOllamaDiscoveryLoading(false);
-    }
-  };
-
-  const allAvailableModels = useMemo(() => {
-    const combinedModels: (LLMModel | (OllamaModel & { is_configured?: boolean }))[] = [];
-
-    // Add configured LLM models
-    configuredLLMModels?.forEach(model => {
-      combinedModels.push(model);
-    });
-
-    // Add discovered Ollama models, marking them as unconfigured if not already present
-    discoveredOllamaModels.forEach(ollamaModel => {
-      const isAlreadyConfigured = configuredLLMModels?.some(
-        configuredModel => configuredModel.provider === 'ollama' && configuredModel.name === ollamaModel.name
-      );
-      if (!isAlreadyConfigured) {
-        combinedModels.push({
-          ...ollamaModel,
-          id: `ollama-${ollamaModel.name}`, // Temporary ID for selection
-          is_configured: false, // Custom flag to indicate it's not in our DB
-        });
-      }
-    });
-
-    return combinedModels;
-  }, [configuredLLMModels, discoveredOllamaModels]);
-
-
 
   const deleteMutation = useMutation({
     mutationFn: deleteAgent,

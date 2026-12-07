@@ -237,22 +237,22 @@ async def cleanup_stale_executions(
 @router.get("/system/status", response_model=SystemStatusResponse)
 async def get_system_status():
     """Get overall system status."""
-    status = await lifecycle_manager.get_system_status()
+    system_status = await lifecycle_manager.get_system_status()
     # Ensure keys match SystemStatusResponse
     return SystemStatusResponse(
-        total_active_executions=status.get("total_active_executions", 0),
-        monitoring_enabled=status.get("monitoring_enabled", True)
+        total_active_executions=system_status.get("total_active_executions", 0),
+        monitoring_enabled=system_status.get("monitoring_enabled", True)
     )
 
 # Health check endpoint
 @router.get("/health")
 async def executor_health_check():
     """Health check for the agent executor service."""
-    status = await lifecycle_manager.get_system_status()
+    system_status = await lifecycle_manager.get_system_status()
     
     return {
         "status": "healthy",
         "service": "agent-executor",
-        "active_executions": status["total_active_executions"],
-        "monitoring_enabled": status["monitoring_enabled"]
+        "active_executions": system_status["total_active_executions"],
+        "monitoring_enabled": system_status["monitoring_enabled"]
     }

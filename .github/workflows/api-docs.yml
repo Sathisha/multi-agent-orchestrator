@@ -1,61 +1,47 @@
+# Regenerates docs/api/openapi.json from the backend code and commits it when it changes.
+# No Docker or database needed: the spec comes from importing backend/main.py.
 name: Update API Documentation
 
 on:
   push:
-    branches:
-      - main
+    branches: [master]
     paths:
-      - 'backend/**/*.py'
-      - 'backend/shared/api/**'
+      - "backend/**/*.py"
+      - "backend/pyproject.toml"
+      - "backend/uv.lock"
+      - "scripts/docs/export_openapi.py"
   workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: api-docs
+  cancel-in-progress: true
 
 jobs:
   update-api-docs:
     runs-on: ubuntu-latest
-    
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-        with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-      
-      - name: Set up Docker Buildx
-        uses: docker/setup-buildx-action@v3
-      
-      - name: Build backend image
-        run: |
-          docker build -t multi-agent-orchestrator-backend:latest ./backend
-      
-      - name: Start required services
-        run: |
-          docker-compose up -d postgres redis
-          sleep 10
-      
-      - name: Start backend
-        run: |
-          docker-compose up -d backend
-          sleep 15
-      
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
       - name: Export OpenAPI specification
+        working-directory: backend
         run: |
-          mkdir -p docs/api
-          docker-compose exec -T backend python -c "import json; from shared.main import app; print(json.dumps(app.openapi(), indent=2))" > docs/api/openapi.json
-      
-      - name: Check for changes
-        id: git-check
-        run: |
-          git diff --exit-code docs/api/openapi.json || echo "changed=true" >> $GITHUB_OUTPUT
-      
+          uv sync --frozen --python 3.11 --no-dev
+          uv run --frozen --no-dev python ../scripts/docs/export_openapi.py ../docs/api/openapi.json
+
       - name: Commit and push if changed
-        if: steps.git-check.outputs.changed == 'true'
         run: |
-          git config --local user.email "github-actions[bot]@users.noreply.github.com"
-          git config --local user.name "github-actions[bot]"
+          if git diff --quiet -- docs/api/openapi.json; then
+            echo "OpenAPI spec unchanged"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add docs/api/openapi.json
-          git commit -m "docs: Update OpenAPI specification [skip ci]"
+          git commit -m "docs: update OpenAPI specification [skip ci]"
           git push
-      
-      - name: Stop services
-        if: always()
-        run: |
-          docker-compose down

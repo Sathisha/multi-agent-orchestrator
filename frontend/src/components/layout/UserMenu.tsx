@@ -1,6 +1,6 @@
 import React, { useState } from 'react'
 import { Box, IconButton, Menu, MenuItem, Typography, Divider, Avatar } from '@mui/material'
-import { AccountCircle, Logout, Settings } from '@mui/icons-material'
+import { Logout, Settings } from '@mui/icons-material'
 import { useAuth } from '../../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 

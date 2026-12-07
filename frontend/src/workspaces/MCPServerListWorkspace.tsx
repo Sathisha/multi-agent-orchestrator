@@ -22,12 +22,11 @@ import {
     IconButton,
     Alert,
     Tabs,
-    Tab,
-    Tooltip
+    Tab
 } from '@mui/material';
-import { Add, Refresh, Delete, PowerSettingsNew, Link as LinkIcon, Storage, Security, Code } from '@mui/icons-material';
+import { Add, Refresh, Delete, Link as LinkIcon, Storage } from '@mui/icons-material';
 import { useMCP } from '../contexts/MCPContext';
-import { MCPServer, mcpApi, MCPProtocol } from '../api/mcp';
+import { mcpApi, MCPProtocol } from '../api/mcp';
 import { mcpBridgeApi, BridgeServer } from '../api/mcpBridge';
 import { useNavigate } from 'react-router-dom';
 import PermissionGuard from '../components/PermissionGuard'

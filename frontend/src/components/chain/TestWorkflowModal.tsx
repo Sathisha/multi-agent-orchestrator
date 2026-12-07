@@ -1,17 +1,11 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
     Dialog,
-    DialogTitle,
-    DialogContent,
-    DialogActions,
     Button,
-    Grid,
-    Paper,
     Typography,
     Box,
     TextField,
     CircularProgress,
-    IconButton,
     Tabs,
     Tab,
     Chip,
@@ -31,9 +25,6 @@ import {
     PlayArrow,
     Stop,
     Refresh,
-    CheckCircle,
-    Error as ErrorIcon,
-    HourglassEmpty,
     ExpandMore
 } from '@mui/icons-material';
 import { Node, Edge } from 'reactflow';
@@ -42,7 +33,7 @@ import ReactMarkdown from 'react-markdown';
 
 import { executeChain, getExecution, getExecutionLogs, cancelExecution } from '../../api/chains';
 import { getModels } from '../../api/llmModels';
-import { Chain, ChainExecutionStatusResponse, ChainExecutionLog, ChainExecution } from '../../types/chain';
+import { Chain, ChainExecutionLog, ChainExecution } from '../../types/chain';
 import ChainCanvas from './ChainCanvas';
 import BlockedRunNotice from '../guardrails/BlockedRunNotice';
 import { isBlockedRecord } from '../../utils/guardrails';

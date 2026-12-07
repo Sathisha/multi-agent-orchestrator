@@ -34,8 +34,7 @@ export interface User {
     updated_at?: string
 }
 
-export interface UserDetail extends User {
-}
+export type UserDetail = User
 
 export interface Permission {
     id: string

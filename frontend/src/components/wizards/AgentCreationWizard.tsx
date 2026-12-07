@@ -1,8 +1,8 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import {
     Dialog, DialogTitle, DialogContent, DialogActions, Box, Tabs, Tab, TextField, Button,
     FormControl, InputLabel, Select, MenuItem, Typography, Chip, IconButton,
-    Slider, Tooltip, Divider, CircularProgress, Alert, Stack, InputAdornment,
+    Slider, Tooltip, Divider, CircularProgress, Stack, InputAdornment,
     LinearProgress, FormControlLabel, Checkbox, List, ListItem, ListItemText,
     ListItemIcon
 } from '@mui/material'
@@ -15,7 +15,7 @@ import {
     NavigateNext as NextIcon,
     Save as SaveIcon
 } from '@mui/icons-material'
-import { useMutation, useQuery } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import { getModels, LLMModel } from '../../api/llmModels'
 import apiClient from '../../api/client'
 import { getRAGSources, RAGSource } from '../../api/rag'

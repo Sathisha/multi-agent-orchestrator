@@ -4,14 +4,14 @@ import {
     Box, Typography, Tabs, Tab, TextField, Button, Card, CardContent,
     IconButton, Chip, Select, MenuItem, FormControl, InputLabel, Snackbar,
     Alert, CircularProgress, Paper, Divider, List, ListItem, Tooltip,
-    Avatar, Fade, Zoom, Breadcrumbs, Link, Switch, FormControlLabel,
+    Avatar, Fade, Breadcrumbs, Link, Switch, FormControlLabel,
     InputAdornment, Grid, Dialog, DialogTitle, DialogContent, DialogActions,
     Checkbox, ListItemText, ListItemIcon, Stack
 } from '@mui/material'
 import {
-    ArrowBack, Save, PlayArrow, Stop, Send, Settings as SettingsIcon,
-    AutoGraph, Code, Description, Psychology, History, Extension,
-    ContentCopy, Delete, Share, OpenInNew, MoreVert, InfoOutlined,
+    ArrowBack, Save, Send, Settings as SettingsIcon,
+    AutoGraph, Description, Psychology, History,
+    ContentCopy, Delete, MoreVert, InfoOutlined,
     Done, Refresh, Bolt, Build, Close, CheckBox, CheckBoxOutlineBlank, Security, Add as AddIcon, MenuBook,
     AutoAwesome as RefineIcon, CheckCircle as CheckCircleIcon
 } from '@mui/icons-material'
@@ -21,8 +21,7 @@ import {
     updateAgent,
     executeAgent,
     getExecutionStatus,
-    UpdateAgentRequest,
-    Agent
+    UpdateAgentRequest
 } from '../api/agents'
 import { getModels, discoverOllamaModels, LLMModel, OllamaModel } from '../api/llmModels'
 import apiClient from '../api/client'
@@ -206,7 +205,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const handleSave = () => {
         // Find provider for selected model
         let selectedProvider = 'ollama';
-        let selectedModelName = model;
+        const selectedModelName = model;
 
         const foundModel = availableModels.find(m => m.value === model);
         if (foundModel) {
@@ -245,15 +244,6 @@ const AgentDetailWorkspace: React.FC = () => {
 
         setRefiningPrompt(true)
         try {
-            // Determine provider
-            let selectedProvider = 'ollama'; // Default
-            const foundModel = availableModels.find(m => m.value === model);
-            if (foundModel) {
-                selectedProvider = foundModel.provider;
-            } else {
-                selectedProvider = agent?.config?.llm_provider || 'ollama';
-            }
-
             // Find full model ID if possible (especially for configured models which might need ID)
             // For now, passing model name as ID often works or backend handles it.
             // Ideally we pass the ID from the LLMModel object if we have it.
@@ -1161,7 +1151,7 @@ const AgentDetailWorkspace: React.FC = () => {
                         </Paper>
 
                         <Alert severity="info" sx={{ bgcolor: 'rgba(2, 136, 209, 0.1)', color: '#81d4fa' }}>
-                            Users with "Super Admin" role have full access regardless of these settings.
+                            Users with &quot;Super Admin&quot; role have full access regardless of these settings.
                         </Alert>
                     </Box>
                 </TabPanel>
