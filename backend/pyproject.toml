@@ -43,7 +43,7 @@ dependencies = [
     "psutil>=6.1",
     "python-dotenv>=1.0.1",
     # LLM providers
-    "openai>=1.99,<2",
+    "openai>=1.99,<4",
     "anthropic>=0.60,<1",
     "google-genai>=1.30,<2",
     # Memory, RAG and tools
