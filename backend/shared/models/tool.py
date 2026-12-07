@@ -1,3 +1,4 @@
+import re
 from enum import Enum
 from typing import Optional, List, Dict, Any
 from uuid import UUID
@@ -9,6 +10,37 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from shared.models.base import BaseEntity
 from shared.models.tool_egress import normalize_allowed_hosts
+
+# Per-tool secrets (API keys and the like). Names become keys in the tool's
+# context["secrets"]; values are write-only through the API.
+MAX_TOOL_SECRETS = 20
+MAX_SECRET_VALUE_LENGTH = 8192
+_SECRET_NAME_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
+
+
+def validate_secret_changes(
+    changes: Optional[Dict[str, Optional[str]]],
+) -> Optional[Dict[str, Optional[str]]]:
+    if changes is None:
+        return None
+    if not isinstance(changes, dict):
+        raise ValueError("secrets must be an object of name -> value")
+    if len(changes) > MAX_TOOL_SECRETS:
+        raise ValueError(f"At most {MAX_TOOL_SECRETS} secrets per tool")
+    for name, value in changes.items():
+        if not _SECRET_NAME_RE.match(name):
+            raise ValueError(
+                f"Secret name {name!r} must be letters, digits and underscores "
+                "(for example API_KEY)"
+            )
+        if value is not None and (
+            not isinstance(value, str) or len(value) > MAX_SECRET_VALUE_LENGTH
+        ):
+            raise ValueError(
+                f"Secret {name!r} must be a string of at most "
+                f"{MAX_SECRET_VALUE_LENGTH} characters, or null to delete it"
+            )
+    return changes
 
 class ToolType(str, Enum):
     CUSTOM = "custom"
@@ -75,6 +107,47 @@ class Tool(BaseEntity):
         hosts = (self.tool_config_metadata or {}).get("allowed_hosts")
         return list(hosts) if isinstance(hosts, list) else []
 
+    # Secrets, encrypted with shared/core/encryption.py and kept in
+    # tool_metadata["secrets"] as {name: "enc:v1:..."}. Only names leave the
+    # API; values are decrypted for one call and passed in context["secrets"].
+    @property
+    def secret_names(self) -> List[str]:
+        stored = (self.tool_config_metadata or {}).get("secrets")
+        return sorted(stored) if isinstance(stored, dict) else []
+
+    def apply_secret_changes(self, changes: Optional[Dict[str, Optional[str]]]) -> None:
+        """Set (string), keep (absent) or delete (None or "") secrets by name."""
+        if not changes:
+            return
+        from shared.core.encryption import encrypt_always
+
+        stored = dict((self.tool_config_metadata or {}).get("secrets") or {})
+        for name, value in changes.items():
+            if value:
+                stored[name] = encrypt_always(value)
+            else:
+                stored.pop(name, None)
+        if len(stored) > MAX_TOOL_SECRETS:
+            raise ValueError(f"At most {MAX_TOOL_SECRETS} secrets per tool")
+        self.tool_config_metadata = {
+            **(self.tool_config_metadata or {}),
+            "secrets": stored,
+        }
+
+    def decrypted_secrets(self) -> Dict[str, str]:
+        """Secret values for one tool call. Unreadable ones are left out."""
+        from shared.core.encryption import decrypt_secret
+
+        stored = (self.tool_config_metadata or {}).get("secrets")
+        if not isinstance(stored, dict):
+            return {}
+        out = {}
+        for name, token in stored.items():
+            value = decrypt_secret(token) if isinstance(token, str) else None
+            if value:
+                out[name] = value
+        return out
+
     @allowed_hosts.setter
     def allowed_hosts(self, value: Optional[List[str]]) -> None:
         self.tool_config_metadata = {
@@ -106,6 +179,14 @@ class ToolRequest(BaseModel):
     network_access: bool = False
     # Needed when network_access is true. "*" means any public host.
     allowed_hosts: List[str] = Field(default_factory=list)
+    # Write-only. {"API_KEY": "value"} sets, {"API_KEY": null} deletes,
+    # names left out are kept. The tool reads them from context["secrets"].
+    secrets: Optional[Dict[str, Optional[str]]] = Field(default=None, repr=False)
+
+    @field_validator("secrets")
+    @classmethod
+    def _check_secrets(cls, value):
+        return validate_secret_changes(value)
 
     @field_validator("allowed_hosts", mode="before")
     @classmethod
@@ -140,6 +221,8 @@ class ToolResponse(BaseModel):
     validation_errors: List[str]
     network_access: bool = False
     allowed_hosts: List[str] = []
+    # Names only; values are never returned.
+    secret_names: List[str] = []
     created_at: Any
     updated_at: Any
 

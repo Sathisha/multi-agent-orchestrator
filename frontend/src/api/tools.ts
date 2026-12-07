@@ -19,6 +19,10 @@ export interface Tool {
     input_schema?: Record<string, any>
     output_schema?: Record<string, any>
     timeout_seconds?: number
+    // Sandbox settings (docs/CUSTOM_TOOL_SANDBOX.md). Secret values are write-only.
+    network_access?: boolean
+    allowed_hosts?: string[]
+    secret_names?: string[]
 }
 
 export interface CreateToolRequest {
@@ -34,6 +38,10 @@ export interface CreateToolRequest {
     capabilities?: string[]
     timeout_seconds?: number
     entry_point?: string // Added entry_point
+    network_access?: boolean
+    allowed_hosts?: string[]
+    // Set with a string, delete with null; names left out are kept.
+    secrets?: Record<string, string | null>
 }
 
 export const getTools = async (): Promise<Tool[]> => {
