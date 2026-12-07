@@ -52,7 +52,7 @@ Prerequisites: Docker 20.10+ with Compose v2, 16 GB RAM recommended, NVIDIA GPU 
 | Backend API and Swagger | http://localhost:8001, http://localhost:8001/docs |
 | Prometheus | http://localhost:9090 |
 
-Kong, Superset and Fluentd also start but the application doesn't use them. Stop them, and firewall every port except 3000 and 8001; see the hardening checklist in [DEPLOYMENT.md](../DEPLOYMENT.md).
+Kong, Superset and Fluentd are optional and don't start unless you pass `--profile extras` or `--profile logging`; the application doesn't use them. Firewall every port except 3000 and 8001; see the hardening checklist in [DEPLOYMENT.md](../DEPLOYMENT.md).
 
 ## Configuration notes
 

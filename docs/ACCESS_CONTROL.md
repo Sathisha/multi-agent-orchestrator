@@ -45,7 +45,7 @@ Agents, workflows and knowledge-base sources can also be shared with specific ro
 
 ## API keys
 
-Users create API keys at `/api/v1/api-keys/` (or **Use as API** on a workflow). A key acts with its owner's permissions, and only on endpoints marked `@accepts_api_key`. Today that is only `POST /api/v1/chains/{chain_id}/execute`. Send it as `X-API-Key: <key>`.
+Users create API keys at `/api/v1/api-keys/` (or **Use as API** on a workflow). A key acts with its owner's permissions, and only on endpoints marked `@accepts_api_key`. Today that is `POST /api/v1/chains/{chain_id}/execute`, `GET /api/v1/chains/executions/{execution_id}/status` and `GET /api/v1/chains/executions/{execution_id}`. The two read endpoints only show a key the runs its owner started (`triggered_by`); other runs answer 404. Send it as `X-API-Key: <key>`.
 
 ## Secrets at rest
 

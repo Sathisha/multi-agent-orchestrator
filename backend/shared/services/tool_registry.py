@@ -35,6 +35,7 @@ from .custom_tool_sandbox import (
 )
 # from ..services.rbac import RBACService # RBAC Disabled for single-tenant simplified
 from ..logging.config import get_logger
+from ..core.tracing import tool_span
 
 logger = get_logger(__name__)
 
@@ -281,15 +282,16 @@ class ToolRegistryService(BaseService):
             start_time = time.time()
             
             try:
-                if tool.input_schema:
-                    self.validation_service.validate_json_schema(inputs, tool.input_schema)
-                
-                if tool.tool_type == ToolType.CUSTOM:
-                    outputs = await self._execute_custom_tool(tool, inputs, context, timeout_override)
-                elif tool.tool_type == ToolType.MCP_SERVER:
-                    outputs = await self._execute_mcp_tool(session, tool, inputs)
-                else:
-                    raise ToolExecutionError(f"Unsupported tool type: {tool.tool_type}")
+                with tool_span(tool.name, tool.id, getattr(tool.tool_type, "value", tool.tool_type)):
+                    if tool.input_schema:
+                        self.validation_service.validate_json_schema(inputs, tool.input_schema)
+
+                    if tool.tool_type == ToolType.CUSTOM:
+                        outputs = await self._execute_custom_tool(tool, inputs, context, timeout_override)
+                    elif tool.tool_type == ToolType.MCP_SERVER:
+                        outputs = await self._execute_mcp_tool(session, tool, inputs)
+                    else:
+                        raise ToolExecutionError(f"Unsupported tool type: {tool.tool_type}")
                 
                 execution_time = int((time.time() - start_time) * 1000)
                 

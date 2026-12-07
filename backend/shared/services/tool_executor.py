@@ -23,6 +23,8 @@ from ..services.rag_service import RAGService
 from ..services.memory_manager import get_memory_manager
 from ..logging.config import get_logger
 
+from ..core.tracing import tool_span
+
 logger = get_logger(__name__)
 
 
@@ -386,7 +388,8 @@ RESPONSE FORMAT:
             if not tool:
                 # Check for system tools like knowledge_base that might not be in registry if manually added
                 if tool_name == "knowledge_base":
-                    return await self._execute_rag_search(parameters, user_id, agent_id)
+                    with tool_span("knowledge_base", tool_type="datastore"):
+                        return await self._execute_rag_search(parameters, user_id, agent_id)
                     
                 return {
                     "status": "error",

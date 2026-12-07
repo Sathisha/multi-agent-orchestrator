@@ -22,6 +22,10 @@ from shared.schemas.chain import ChainValidationResult
 from shared.services.base import BaseService
 from shared.services.agent_executor import AgentExecutorService
 
+from opentelemetry.trace import Status, StatusCode
+
+from ..core.tracing import workflow_span
+
 logger = logging.getLogger(__name__)
 
 
@@ -451,6 +455,23 @@ class ChainOrchestratorService(BaseService):
         return execution
 
     async def _run_execution_logic(
+        self,
+        session: AsyncSession,
+        execution: ChainExecution,
+        nodes: List[ChainNode],
+        edges: List[ChainEdge],
+        input_data: Dict[str, Any],
+        timeout_seconds: int
+    ):
+        """Run the chain inside an ``invoke_workflow`` trace span."""
+        with workflow_span(execution.chain_id, getattr(execution, "execution_name", None), execution.id) as span:
+            await self._run_execution_logic_traced(session, execution, nodes, edges, input_data, timeout_seconds)
+            status = getattr(execution.status, "value", execution.status)
+            span.set_attribute("app.execution.status", str(status))
+            if execution.status != ChainExecutionStatus.COMPLETED:
+                span.set_status(Status(StatusCode.ERROR, str(status)))
+
+    async def _run_execution_logic_traced(
         self, 
         session: AsyncSession, 
         execution: ChainExecution, 

@@ -36,6 +36,10 @@ async def lifespan(app: FastAPI):
         f"Starting AI Agent Framework API version={settings.version} environment={settings.environment} service={settings.service_name}"
     )
     
+    # OpenTelemetry (off unless TRACING_ENABLED=true)
+    from shared.core.tracing import setup_tracing
+    setup_tracing(settings)
+
     # Initialize database tables
     from shared.database.connection import init_database_on_startup
     await init_database_on_startup()
@@ -63,6 +67,9 @@ async def lifespan(app: FastAPI):
     # Stop agent lifecycle monitoring
     await lifecycle_manager.stop_monitoring()
     logger.info("Agent lifecycle monitoring stopped")
+
+    from shared.core.tracing import shutdown_tracing
+    shutdown_tracing()
 
 
 # Create FastAPI application

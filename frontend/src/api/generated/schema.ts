@@ -8153,7 +8153,9 @@ export interface operations {
                 /** @description Response view format */
                 view?: "detailed" | "simple";
             };
-            header?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
             path: {
                 execution_id: string;
             };
@@ -8184,7 +8186,9 @@ export interface operations {
     get_execution_status_api_v1_chains_executions__execution_id__status_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "X-API-Key"?: string | null;
+            };
             path: {
                 execution_id: string;
             };

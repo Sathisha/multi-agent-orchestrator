@@ -59,7 +59,7 @@ Before exposing a server:
 
 - **Put a TLS reverse proxy** (nginx, Traefik, Caddy) in front of the web UI and API.
 - **Ports.** The prod compose publishes only the web UI (`PUBLIC_BIND_ADDRESS`, default all interfaces, port 3000) and the API on loopback (`BACKEND_BIND_ADDRESS`, port 8001; the UI proxies `/api`). Postgres, Redis, Ollama, the MCP bridge and Prometheus are reachable on the Docker network only; Fluentd and the Kong admin API listen on loopback. The dev compose publishes everything on `127.0.0.1`.
-- **Optional services.** Kong, Keycloak and Superset start only with `--profile extras`; Superset then needs `SUPERSET_ADMIN_PASSWORD`.
+- **Optional services.** Kong, Keycloak and Superset start only with `--profile extras`; Superset then needs `SUPERSET_ADMIN_PASSWORD`. Fluentd starts only with `--profile logging`.
 - **Add the host's public IP to `TOOL_EGRESS_DENY_CIDRS`** so sandboxed tools can't reach published ports on it.
 - **On Linux, install gVisor** and set `TOOL_SANDBOX_RUNTIME=runsc` before enabling user-written tools.
 - **The tool runner mounts the Docker socket**, which is root-equivalent on the host. Consider rootless Docker or a socket proxy ([docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md)).
