@@ -19,7 +19,8 @@ from .base import (
     LLMError,
     LLMAuthenticationError,
     LLMRateLimitError,
-    LLMProviderType
+    LLMProviderType,
+    is_tools_unsupported_error,
 )
 
 
@@ -224,6 +225,8 @@ class GoogleProvider(BaseLLMProvider):
             error_msg = str(e)
             
             # Map SDK exceptions to our error types
+            if request.tools and is_tools_unsupported_error(e):
+                raise self._handle_error(e, "Model rejected tools")
             if "API key" in error_msg or "401" in error_msg or "403" in error_msg:
                 raise LLMAuthenticationError(
                     message=f"Authentication failed: {error_msg}",

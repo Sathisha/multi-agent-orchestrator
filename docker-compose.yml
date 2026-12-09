@@ -147,7 +147,7 @@ services:
       # Guardrails are mandatory and fail closed: runs are blocked if the classifier is unreachable.
       - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
       - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
-      - AGENT_RUNTIME_NATIVE_TOOLS=${AGENT_RUNTIME_NATIVE_TOOLS:-false}
+      - AGENT_RUNTIME_NATIVE_TOOLS=${AGENT_RUNTIME_NATIVE_TOOLS:-true}
       - MCP_STDIO_ENABLED=${MCP_STDIO_ENABLED:-false}
       - MCP_SERVER_ENABLED=${MCP_SERVER_ENABLED:-false}
       - TRACING_ENABLED=${TRACING_ENABLED:-false}

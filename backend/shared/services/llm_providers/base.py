@@ -118,6 +118,44 @@ class LLMValidationError(LLMError):
     pass
 
 
+class LLMToolsNotSupportedError(LLMValidationError):
+    """The model or endpoint rejected a request because it carried tools."""
+    pass
+
+
+# What providers say when a model or endpoint can't take tools (lower case).
+_TOOLS_UNSUPPORTED_MARKERS = (
+    "does not support tools",                          # Ollama, LM Studio
+    "tools is not supported",                          # OpenAI
+    "'tools' is not supported",
+    "tool use is not supported",
+    "tool calling is not supported",
+    "function calling is not enabled",                 # Gemini
+    "function calling is not supported",
+    "unrecognized request argument supplied: tools",   # Azure OpenAI, old api-version
+    "enable-auto-tool-choice",                         # vLLM without a tool parser
+)
+
+
+def is_tools_unsupported_error(error: BaseException) -> bool:
+    """True if the error says the model can't take tools (not a transient failure)."""
+    if isinstance(error, LLMToolsNotSupportedError):
+        return True
+    seen = set()
+    current: Optional[BaseException] = error
+    while current is not None and id(current) not in seen:
+        seen.add(id(current))
+        text = str(current).lower()
+        response = getattr(current, "response", None)
+        body = getattr(response, "text", None)
+        if isinstance(body, str):
+            text += " " + body.lower()
+        if any(marker in text for marker in _TOOLS_UNSUPPORTED_MARKERS):
+            return True
+        current = getattr(current, "original_error", None) or current.__cause__
+    return False
+
+
 class LLMProviderConfig(BaseModel):
     """Base LLM provider configuration."""
     
@@ -202,12 +240,21 @@ class BaseLLMProvider(ABC):
     
     def _handle_error(self, error: Exception, context: str = "") -> LLMError:
         """Convert provider-specific errors to LLMError."""
+        if isinstance(error, LLMError):
+            return error
         # Use repr(error) if str(error) is empty to avoid trailing colons
         err_str = str(error) if str(error) else repr(error)
         error_message = f"{context}: {err_str}" if context else err_str
         
         # Map common error types
-        if "authentication" in str(error).lower() or "unauthorized" in str(error).lower():
+        if is_tools_unsupported_error(error):
+            return LLMToolsNotSupportedError(
+                message=error_message,
+                provider=self.provider_type.value,
+                error_code="TOOLS_NOT_SUPPORTED",
+                original_error=error
+            )
+        elif "authentication" in str(error).lower() or "unauthorized" in str(error).lower():
             return LLMAuthenticationError(
                 message=error_message,
                 provider=self.provider_type.value,

@@ -79,9 +79,20 @@ Both Compose files pass `GUARDRAILS_CLASSIFIER` and `GUARDRAILS_LLAMA_GUARD_MODE
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENT_RUNTIME_NATIVE_TOOLS` | `false` | Use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama) instead of a prompt that picks the tool. Other providers keep the prompt-based path. |
+| `AGENT_RUNTIME_NATIVE_TOOLS` | `true` | Agents with tools use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama). `false` uses the prompt-based tool picker for every provider. |
 | `AGENT_RUNTIME_MAX_STEPS` | `5` | Model calls per run before tools are switched off (1 to 20) |
 | `AGENT_RUNTIME_MAX_TOOL_CALLS` | `10` | Tool executions per run (1 to 50) |
+
+**Which tool-calling path a run takes.** With native tool calling on, a run of an agent that has tools uses the provider's tool calling. It uses the prompt-based picker instead when:
+
+- the provider has no native tool calling in this platform (anything other than the five above);
+- the model or endpoint rejects tools, for example an Ollama model without tool support (`gemma3`, `deepseek-r1`), a Gemini model without function calling, or an OpenAI-compatible server started without a tool parser. The run then continues with the prompt-based picker, and later runs of that provider and model go straight to it until the backend restarts. This only happens when the first model call fails, so no tool runs twice.
+
+The run's `output_data.tool_calling` says which path it took: `native`, `prompt` or `prompt_fallback`.
+
+Azure OpenAI deployments are called with API version `2024-10-21`; the `2023-05-15` version used before has no tool calling.
+
+To check tool calling against your own models before relying on it, run `backend/scripts/check_native_tools.py` with the providers' keys in the environment (instructions at the top of the file). It makes a short two-tool conversation per provider and reports pass or fail.
 
 ## MCP servers
 

@@ -9,7 +9,7 @@ A self-hosted platform for building AI agents, connecting them to tools and know
 - **Agents**: pick a model, write a system prompt, add tools and knowledge, and test it in a chat.
 - **Workflows (chains)**: a visual editor for multi-agent graphs with sequential, parallel and conditional steps, run from the UI or the REST API.
 - **Multiple LLM providers**: OpenAI, Anthropic, Azure OpenAI, Google Gemini and Ollama. Local Ollama models are discovered and imported in one click, and a playground tests any model.
-- **Tools**: built-in tools (web search, Wikipedia and more), custom Python tools run in a locked-down sandbox, and native tool calling for OpenAI, Azure OpenAI and Anthropic (opt-in).
+- **Tools**: built-in tools (web search, Wikipedia and more), custom Python tools run in a locked-down sandbox, and native tool calling for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama.
 - **Knowledge base (RAG)**: PDFs and web pages, chunked and embedded into ChromaDB, shared per agent.
 - **Memory**: agents recall relevant earlier exchanges.
 - **Guardrails on every run**: a rule pre-filter plus a classifier (Llama Guard by default, or OpenAI moderation) on input, retrieved context and output. They fail closed and every decision is audited.
@@ -109,7 +109,7 @@ Active development, single-tenant. What works and what doesn't yet:
 | Guardrails | Enforced on every agent run and chain node; fail closed |
 | Access control | Enforced on every route; frontend hides what a role can't use |
 | Custom tools | Sandboxed. User-written tools are off until you set `CUSTOM_TOOLS_ENABLED=true`. Per-tool secrets and the network settings in the tool editor are not on `master` yet. |
-| Native tool calling | OpenAI, Azure OpenAI and Anthropic, behind `AGENT_RUNTIME_NATIVE_TOOLS=true`. Gemini and Ollama use the prompt-based tool picker. |
+| Native tool calling | On by default for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama; other providers and models without tool support use the prompt-based tool picker |
 | MCP | Servers can be registered and introspected; agents can't call MCP tools yet. A move to the current MCP spec is planned. |
 | Memory | Recall and store work; no UI to manage memories |
 | Human approval steps | Not built yet |

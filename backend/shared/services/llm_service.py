@@ -17,7 +17,9 @@ from .llm_providers import (
     LLMProviderType,
     LLMConnectionError,
     LLMRateLimitError,
+    LLMToolsNotSupportedError,
     ToolDefinition,
+    is_tools_unsupported_error,
 )
 from ..models.agent import LLMProvider, AgentConfig
 
@@ -332,6 +334,15 @@ class LLMService:
                 False
             )
             
+            if tools and not isinstance(e, LLMToolsNotSupportedError) and is_tools_unsupported_error(e):
+                # The model or endpoint can't take tools; the agent runtime falls back
+                # to prompt-based tool selection on this error.
+                raise LLMToolsNotSupportedError(
+                    message=str(e),
+                    provider=getattr(agent_config.llm_provider, "value", agent_config.llm_provider),
+                    error_code="TOOLS_NOT_SUPPORTED",
+                    original_error=e,
+                ) from e
             if isinstance(e, LLMError):
                 raise e
             else:
