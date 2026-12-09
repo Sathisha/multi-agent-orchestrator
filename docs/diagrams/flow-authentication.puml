@@ -6,6 +6,8 @@ skinparam shadowing false
 
 actor User
 participant "Web UI" as UI
+actor "MCP client" as McpCaller
+participant "MCP server\n/mcp" as McpSrv
 participant "Auth router\n(public)" as Login
 participant "Protected router\nrequire_authentication" as Protected
 participant "permission_policy\n(per router)" as Policy
@@ -26,8 +28,12 @@ end
 
 == Every other request ==
 UI -> Protected : Authorization: Bearer <access_token>
-alt X-API-Key on an endpoint marked @accepts_api_key\n(only POST /chains/{id}/execute)
+alt X-API-Key on an endpoint marked @accepts_api_key\n(POST /chains/{id}/execute,\nGET /chains/executions/{id}[/status])
   Protected -> DB : look up key; acts as its owner
+  note right of Protected
+    Polling with a key only reads runs
+    its owner started; others give 404.
+  end note
 else Bearer token
   Protected -> Protected : verify signature and expiry
   Protected -> DB : load user
@@ -47,6 +53,15 @@ else
   end
 end
 EP --> UI : response
+
+== MCP server (/mcp, MCP_SERVER_ENABLED) ==
+McpCaller -> McpSrv : Authorization: Bearer <api key>\nor X-API-Key
+alt no valid key
+  McpSrv --> McpCaller : 401
+else valid key
+  McpSrv -> DB : key owner's roles, narrowed\nby the key's permission list
+  McpSrv --> McpCaller : active agents (agent.execute) and\nworkflows (workflow.execute) as tools
+end
 
 == Refresh ==
 UI -> Login : POST /api/v1/auth/refresh (refresh_token)
