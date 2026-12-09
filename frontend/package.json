@@ -22,7 +22,7 @@
     "react-router-dom": "^7.18.7",
     "reactflow": "^11.10.4",
     "recharts": "^2.10.3",
-    "typescript": "^5.3.3",
+    "typescript": "^7.0.2",
     "web-vitals": "^3.5.0"
   },
   "devDependencies": {
