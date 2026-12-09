@@ -50,6 +50,8 @@ docker network rm tool-egress
 docker compose -f docker-compose.prod.yml up -d   # Ollama pulls llama-guard3:1b on start; runs are blocked until it is there
 ```
 
+Pull the images even if you only change `.env`: the Ollama image published with v0.1.0 doesn't pull `llama-guard3:1b`, and with it every agent run stays `blocked`. Check with `docker compose -f docker-compose.prod.yml exec ollama ollama list`. The production Compose file now also passes `AGENT_RUNTIME_NATIVE_TOOLS`, `AGENT_RUNTIME_MAX_STEPS` and `AGENT_RUNTIME_MAX_TOOL_CALLS` to the backend (same defaults as before).
+
 ### What changes for users and API clients
 
 | Change | What to do |

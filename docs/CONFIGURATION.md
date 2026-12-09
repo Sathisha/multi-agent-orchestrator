@@ -73,7 +73,7 @@ Guardrails run on every agent run and fail closed. Details in [GUARDRAILS.md](GU
 | `GUARDRAILS_PII_MODE` | `redact` | `redact`, `block` or `allow`; agents can override |
 | `GUARDRAILS_ALLOW_RULES_ONLY` | `false` | Required before `none` is accepted. Local development only. |
 
-`deployment/docker-compose.prod.yml` doesn't pass the `GUARDRAILS_*` variables to the backend yet, so production uses the defaults.
+Both Compose files pass `GUARDRAILS_CLASSIFIER` and `GUARDRAILS_LLAMA_GUARD_MODEL` to the backend and to the Ollama service, whose entrypoint pulls the model on start (skipped when the classifier isn't `llama_guard`). The production Compose file doesn't pass `GUARDRAILS_ALLOW_RULES_ONLY`, so `none` is refused there.
 
 ## Agent runtime
 
