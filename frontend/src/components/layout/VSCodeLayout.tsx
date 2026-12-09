@@ -10,31 +10,30 @@ import MainEditor from './MainEditor'
 import TerminalPanel from './TerminalPanel'
 import StatusBar from './StatusBar'
 
+const viewForPath = (path: string) => {
+  if (path.startsWith('/agents')) return 'agents'
+  if (path.startsWith('/chains') || path.startsWith('/workflows')) return 'workflows'
+  if (path.startsWith('/tools')) return 'tools'
+  if (path.startsWith('/models')) return 'models'
+  if (path.startsWith('/knowledge')) return 'knowledge'
+  if (path.startsWith('/vision-test')) return 'vision-test'
+  if (path.startsWith('/mcp')) return 'mcp'
+  if (path.startsWith('/monitoring')) return 'monitoring'
+  if (path.startsWith('/users')) return 'users'
+  if (path.startsWith('/chat')) return 'chat'
+  return 'agents'
+}
+
 const VSCodeLayout: React.FC = () => {
   const location = useLocation()
 
-  const getInitialView = () => {
-    const path = location.pathname
-    if (path.startsWith('/agents')) return 'agents'
-    if (path.startsWith('/chains') || path.startsWith('/workflows')) return 'workflows'
-    if (path.startsWith('/tools')) return 'tools'
-    if (path.startsWith('/models')) return 'models'
-    if (path.startsWith('/knowledge')) return 'knowledge'
-    if (path.startsWith('/vision-test')) return 'vision-test'
-    if (path.startsWith('/mcp')) return 'mcp'
-    if (path.startsWith('/monitoring')) return 'monitoring'
-    if (path.startsWith('/users')) return 'users'
-    if (path.startsWith('/chat')) return 'chat'
-    return 'agents'
-  }
-
-  const [activeView, setActiveView] = useState(getInitialView())
+  const [activeView, setActiveView] = useState(viewForPath(location.pathname))
   const [sidePanelOpen, setSidePanelOpen] = useState(true)
   const [terminalOpen, setTerminalOpen] = useState(false)
 
   // Sync active view with location changes (e.g. browser back button)
   useEffect(() => {
-    setActiveView(getInitialView())
+    setActiveView(viewForPath(location.pathname))
   }, [location.pathname])
 
   return (

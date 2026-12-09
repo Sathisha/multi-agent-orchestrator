@@ -14,7 +14,6 @@ from shared.database.connection import AsyncSessionLocal
 from shared.models.user import User
 from shared.models.agent import Agent, AgentType, AgentStatus
 from shared.models.workflow import Workflow, WorkflowStatus
-from shared.models.workflow import Workflow, WorkflowStatus
 from shared.models.tool import Tool, ToolType, ToolStatus, MCPServer, MCPServerStatus
 from shared.models.chain import Chain, ChainNode, ChainEdge, ChainNodeType, ChainStatus
 from shared.services.auth import AuthService

@@ -1,5 +1,5 @@
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
     Box,
@@ -24,12 +24,11 @@ import {
     DialogTitle,
     DialogContent,
     DialogActions,
-    IconButton,
-    Tooltip
+    IconButton
 } from '@mui/material';
 import {
     ArrowBack, Refresh, Construction, BugReport, ExpandMore, PlayArrow,
-    Description, ChatBubbleOutline, Visibility, CloudDownload
+    Description, ChatBubbleOutline, Visibility
 } from '@mui/icons-material';
 import { mcpApi, MCPServer, Tool, MCPResource, MCPPrompt } from '../api/mcp';
 import PermissionGuard from '../components/PermissionGuard'
@@ -89,11 +88,7 @@ const MCPServerDetailWorkspace: React.FC = () => {
     const [viewingPromptResult, setViewingPromptResult] = useState<string | null>(null); // The prompt content
     const [promptLoading, setPromptLoading] = useState(false);
 
-    useEffect(() => {
-        loadData();
-    }, [serverId]);
-
-    const loadData = async () => {
+    const loadData = useCallback(async () => {
         if (!serverId) return;
         try {
             setLoading(true);
@@ -112,7 +107,11 @@ const MCPServerDetailWorkspace: React.FC = () => {
         } finally {
             setLoading(false);
         }
-    };
+    }, [serverId, canManage]);
+
+    useEffect(() => {
+        loadData();
+    }, [loadData]);
 
     const handleTestTool = async () => {
         if (!serverId || !selectedTool) return;

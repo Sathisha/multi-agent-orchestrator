@@ -2,8 +2,8 @@
 import React, { useState } from 'react'
 import {
     Box, Typography, Button, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent,
-    DialogActions, TextField, CircularProgress, IconButton, Chip, Paper, Divider,
-    Tab, Tabs, InputAdornment, List, ListItem, ListItemText, Switch, FormControlLabel,
+    DialogActions, TextField, CircularProgress, IconButton, Chip, Paper,
+    Tab, Tabs, List, ListItem, Switch, FormControlLabel,
     TableContainer, Table, TableHead, TableRow, TableCell, TableBody,
     Select, MenuItem, FormControl, InputLabel
 } from '@mui/material'
@@ -14,9 +14,7 @@ import {
     Language as WebIcon,
     Search as SearchIcon,
     CloudUpload as UploadIcon,
-    Lock as LockIcon,
-    Public as PublicIcon,
-    VpnKey as KeyIcon
+    Lock as LockIcon
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
@@ -235,9 +233,14 @@ const RAGWorkspace: React.FC = () => {
                                                     </Typography>
                                                 </Box>
                                                 <PermissionGuard permission={ACCESS.knowledge.manage}>
-                                                    <IconButton size="small" onClick={() => handleDelete(source.id)} sx={{ color: '#f48771' }}>
-                                                        <DeleteIcon />
-                                                    </IconButton>
+                                                    <Box>
+                                                        <IconButton size="small" aria-label="Manage access" title="Manage access" onClick={() => handleManageAccess(source)} sx={{ color: '#969696' }}>
+                                                            <LockIcon />
+                                                        </IconButton>
+                                                        <IconButton size="small" aria-label="Delete source" onClick={() => handleDelete(source.id)} sx={{ color: '#f48771' }}>
+                                                            <DeleteIcon />
+                                                        </IconButton>
+                                                    </Box>
                                                 </PermissionGuard>
                                             </Box>
                                             <Typography variant="body2" sx={{ color: '#969696', mt: 1, wordBreak: 'break-all' }}>

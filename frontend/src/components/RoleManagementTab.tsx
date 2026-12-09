@@ -17,7 +17,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getRoles, createRole, updateRole, deleteRole, getPermissions,
-    Role, Permission, CreateRoleRequest, UpdateRoleRequest
+    Role, Permission, UpdateRoleRequest
 } from '../api/users'
 
 const RoleManagementTab: React.FC = () => {
