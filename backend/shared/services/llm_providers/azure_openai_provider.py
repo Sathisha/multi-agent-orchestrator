@@ -20,10 +20,14 @@ from .base import (
 )
 
 
+# GA data-plane version with tools and tool_choice (2023-05-15 predates them).
+AZURE_OPENAI_API_VERSION = "2024-10-21"
+
+
 class AzureOpenAIConfig(LLMProviderConfig):
     """Azure OpenAI-specific configuration."""
     
-    api_version: str = "2023-12-01-preview"
+    api_version: str = AZURE_OPENAI_API_VERSION
     max_tokens_per_minute: int = 90000
     requests_per_minute: int = 3500
     

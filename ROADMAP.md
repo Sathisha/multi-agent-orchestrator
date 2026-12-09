@@ -20,7 +20,7 @@ The plan is: secure it, then shrink it, then modernise it.
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
-- Native tool calling for OpenAI, Azure OpenAI and Anthropic, behind `AGENT_RUNTIME_NATIVE_TOOLS`
+- Native tool calling for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama, on by default, with the prompt-based picker as fallback
 - Memory tab on the agent page: view, delete and clear an agent's memories
 
 ## 🔜 Next
@@ -38,7 +38,7 @@ The plan is: secure it, then shrink it, then modernise it.
 
 **Runtime**
 - One `AgentRuntime` for agents and chains, replacing the prompt-based tool picker
-- Native tool calling for Gemini and Ollama; structured output through each provider's JSON-schema mode
+- Structured output through each provider's JSON-schema mode
 - Per-step model choice, fallback model and token/cost budgets
 
 **Quality**

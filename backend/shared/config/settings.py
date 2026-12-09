@@ -196,12 +196,14 @@ class GuardrailsSettings(BaseSettings):
 class AgentRuntimeSettings(BaseSettings):
     """Agent runtime settings.
 
-    native_tools switches agent runs to the provider's own tool calling
-    (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Ollama). With the switch
-    off, runs keep the prompt-based tool selection.
+    native_tools runs agents on the provider's own tool calling (OpenAI, Azure
+    OpenAI, Anthropic, Google Gemini, Ollama). Other providers, and models that
+    reject tools (for example an Ollama model without tool support), use the
+    prompt-based tool selection. Set it to false to use prompt-based selection
+    everywhere.
     """
 
-    native_tools: bool = Field(default=False, description="Use native tool calling where the provider supports it")
+    native_tools: bool = Field(default=True, description="Use native tool calling where the provider supports it")
     max_steps: int = Field(default=5, ge=1, le=20, description="Model calls per run before tools are switched off")
     max_tool_calls: int = Field(default=10, ge=1, le=50, description="Tool executions per run")
 

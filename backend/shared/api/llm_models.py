@@ -11,6 +11,7 @@ from shared.schemas.llm_model import LLMModelCreate, LLMModelResponse, LLMModelU
 from shared.services.llm_model import LLMModelService
 from shared.services.ollama_service import OllamaService, get_ollama_service
 from shared.services.llm_providers.base import LLMError
+from shared.services.llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
 import logging
 
 logger = logging.getLogger(__name__)
@@ -144,7 +145,7 @@ async def run_test_bg_task(job_id: str, test_request: LLMModelTestRequest, db_se
                      creds = {
                          "api_key": llm_model.api_key,
                          "endpoint": llm_model.api_base,
-                         "api_version": "2023-05-15"
+                         "api_version": AZURE_OPENAI_API_VERSION
                      }
                 elif provider_enum == LLMProviderType.GOOGLE:
                      logger.info("[EXEC-BG] Configuring Google credentials...")

@@ -4,7 +4,7 @@ Adds the tool_approvals table and the tool.approve permission (granted to
 service_user and super_admin). Whether a tool needs approval is kept in
 tools.tool_metadata["requires_approval"], so the tools table is unchanged.
 
-Revision ID: a2b6c7d8e9f0
+Revision ID: b4d8e2f6a1c3
 Revises: f1a5b6c7d8e9
 Create Date: 2026-12-09 16:00:00
 
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
-revision = 'a2b6c7d8e9f0'
+revision = 'b4d8e2f6a1c3'
 down_revision = 'f1a5b6c7d8e9'
 branch_labels = None
 depends_on = None

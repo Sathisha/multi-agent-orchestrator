@@ -14,7 +14,7 @@ Only these are public: `POST /api/v1/auth/register` (when self-registration is o
 
 ## Roles and permissions
 
-Roles and permissions are seeded by the Alembic migrations `b7c1d2e3f4a5_seed_default_roles.py` and `a2b6c7d8e9f0_tool_approvals.py` (`tool.approve`).
+Roles and permissions are seeded by the Alembic migrations `b7c1d2e3f4a5_seed_default_roles.py` and `b4d8e2f6a1c3_tool_approvals.py` (`tool.approve`).
 
 | Permission | view_user | standard_user | service_user | super_admin |
 |---|:-:|:-:|:-:|:-:|

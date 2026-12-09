@@ -15,7 +15,7 @@ from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
 
 from shared.services.llm_providers.anthropic_provider import AnthropicConfig, AnthropicProvider
-from shared.services.llm_providers.base import LLMMessage, LLMRequest
+from shared.services.llm_providers.base import LLMMessage, LLMRequest, LLMToolsNotSupportedError
 from shared.services.llm_providers.openai_provider import OpenAIConfig, OpenAIProvider
 from shared.services.llm_providers.tools import (
     ToolCall,
@@ -358,17 +358,18 @@ async def test_ollama_sends_tool_results_back_by_name():
 
 
 @pytest.mark.asyncio
-async def test_ollama_model_without_tool_support_answers_without_tools():
+async def test_ollama_model_without_tool_support_raises_tools_not_supported():
     recorder = _OllamaRecorder({**OLLAMA_TOOL_RESPONSE, "message": {"role": "assistant", "content": "No tools here."}},
                                reject_tools=True)
     provider = _ollama_provider(recorder)
 
-    response = await provider.generate_response(
-        LLMRequest(messages=[LLMMessage(role="user", content="hi")], model="gemma:2b", tools=[WEATHER])
-    )
-
-    assert ["tools" in b for b in recorder.bodies] == [True, False]
-    assert response.content == "No tools here."
+    # Answering without the tools would silently drop the agent's tools; the
+    # executor falls back to prompt-based tool selection on this error instead.
+    with pytest.raises(LLMToolsNotSupportedError):
+        await provider.generate_response(
+            LLMRequest(messages=[LLMMessage(role="user", content="hi")], model="gemma:2b", tools=[WEATHER])
+        )
+    assert ["tools" in b for b in recorder.bodies] == [True]
 
 
 def _gemini_provider(response_json, bodies):
@@ -427,7 +428,8 @@ async def test_gemini_sends_function_responses_back():
     )
 
     contents = bodies[0]["contents"]
-    assert [c["role"] for c in contents] == ["user", "model", "tool"]
+    # Function responses go back in a user turn, after all of the model's calls.
+    assert [c["role"] for c in contents] == ["user", "model", "user"]
     assert contents[1]["parts"][0]["functionCall"] == {"id": "call_1", "name": "get_weather", "args": {"city": "Paris"}}
     assert contents[2]["parts"][1]["functionResponse"] == {
         "id": "call_2", "name": "get_weather", "response": {"output": "31C, sunny"}
