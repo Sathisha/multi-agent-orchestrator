@@ -293,8 +293,13 @@ services:
       - OLLAMA_KEEP_ALIVE=24h
       - OLLAMA_NUM_PARALLEL=4
       - OLLAMA_MAX_LOADED_MODELS=4
+      # Tells the entrypoint which guardrail model to pull (keep in step with the backend)
+      - GUARDRAILS_CLASSIFIER=${GUARDRAILS_CLASSIFIER:-llama_guard}
+      - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
     volumes:
       - ollama_data:/root/.ollama
+      # Same startup script as the published image: pulls the guardrail model first.
+      - ./infrastructure/docker/ollama/entrypoint.sh:/entrypoint.sh:ro
     networks:
       - ai-agent-network
     deploy:
@@ -314,20 +319,8 @@ services:
       retries: 5
       start_period: 30s
     restart: unless-stopped
-    # Auto-pull models on startup
-    entrypoint: |
-      /bin/bash -c "
-      /bin/ollama serve &
-      pid=$$!;
-      sleep 5;
-      echo 'Waiting for Ollama to be ready...';
-      while ! ollama list > /dev/null 2>&1; do sleep 1; done;
-      echo 'Pulling default models...';
-      ollama pull nomic-embed-text;
-      ollama pull llama3.2;
-      ollama pull llama-guard3:1b;
-      wait $$pid
-      "
+    # Pulls the guardrail model, then nomic-embed-text and llama3.2
+    entrypoint: ["/bin/bash", "/entrypoint.sh"]
 
   # Prometheus Monitoring
   prometheus:

@@ -57,7 +57,7 @@ Kong, Superset and Fluentd are optional and don't start unless you pass `--profi
 ## Configuration notes
 
 - **OpenAI embeddings instead of Ollama:** set `MEMORY_EMBEDDING_PROVIDER=openai`, `MEMORY_EMBEDDING_MODEL=text-embedding-3-small` and `OPENAI_API_KEY`. Do this before storing data; switching later makes existing memories unsearchable.
-- **Guardrails:** mandatory and fail closed. The default `GUARDRAILS_CLASSIFIER=llama_guard` uses the bundled Ollama; to use OpenAI moderation instead, set `GUARDRAILS_CLASSIFIER=openai_moderation` and `OPENAI_API_KEY` (or `GUARDRAILS_OPENAI_API_KEY`). `GUARDRAILS_PII_MODE` is `redact` (default), `block` or `allow`. See [docs/GUARDRAILS.md](../docs/GUARDRAILS.md).
+- **Guardrails:** mandatory and fail closed. The default `GUARDRAILS_CLASSIFIER=llama_guard` uses the bundled Ollama; to use OpenAI moderation instead, set `GUARDRAILS_CLASSIFIER=openai_moderation` and `OPENAI_API_KEY` (or `GUARDRAILS_OPENAI_API_KEY`). `GUARDRAILS_PII_MODE` is `redact` (default), `block` or `allow`. The prod compose file doesn't accept `GUARDRAILS_CLASSIFIER=none`. See [docs/GUARDRAILS.md](../docs/GUARDRAILS.md).
 - **No GPU:** remove the `deploy.resources.reservations.devices` blocks from the backend and Ollama services.
 - **User-written tools:** off by default. Set `TOOL_RUNNER_TOKEN` and `CUSTOM_TOOLS_ENABLED=true` (and on Linux, gVisor with `TOOL_SANDBOX_RUNTIME=runsc`). See [docs/CUSTOM_TOOL_SANDBOX.md](../docs/CUSTOM_TOOL_SANDBOX.md).
 
@@ -89,7 +89,7 @@ Back up `.env` too.
 ## Troubleshooting
 
 - **Services won't start:** `docker compose -f docker-compose.prod.yml logs`. Check that ports 3000 and 8001 are free (and 8000, 8002, 8088 with `--profile extras`).
-- **Every agent run is `blocked`:** the guardrail classifier isn't reachable. Pull `llama-guard3:1b` (above) and check the backend log.
+- **Every agent run is `blocked`:** the guardrail classifier isn't reachable. Check that `ollama list` (above) shows `llama-guard3:1b`; if it doesn't, run `docker compose -f docker-compose.prod.yml pull ollama && docker compose -f docker-compose.prod.yml up -d ollama` (the Ollama image published with v0.1.0 doesn't pull it), or pull it by hand with `docker compose -f docker-compose.prod.yml exec ollama ollama pull llama-guard3:1b`. Then check the backend log.
 - **Out of memory:** lower `OLLAMA_MAX_LOADED_MODELS` in the compose file, or use a cloud provider.
 - **Images fail to pull:** for private forks, `docker login ghcr.io` with a token that has `read:packages`, and set `GITHUB_REPOSITORY_OWNER`.
 
