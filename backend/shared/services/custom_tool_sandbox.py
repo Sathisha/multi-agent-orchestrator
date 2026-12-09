@@ -33,6 +33,7 @@ import logging
 import os
 import sys
 import tempfile
+import uuid
 import warnings
 from collections.abc import Iterable
 from functools import lru_cache
@@ -102,7 +103,25 @@ class CustomToolsDisabledError(Exception):
 
 
 class CustomToolRunError(Exception):
-    """Raised when tool code fails, times out or returns unreadable output."""
+    """Raised when tool code fails, times out or returns unreadable output.
+
+    ``reason`` is the exit reason recorded in the audit log (see EXIT_*).
+    """
+
+    def __init__(self, message: str, reason: str = "error"):
+        super().__init__(message)
+        self.reason = reason
+
+
+# Why a tool call ended, as recorded in the audit log. The runner reports the
+# same values (tool-runner/runner/sandbox.py), plus "runner_error".
+EXIT_SUCCESS = "success"
+EXIT_ERROR = "error"
+EXIT_TIMEOUT = "timeout"
+EXIT_OUTPUT_TOO_LARGE = "output_too_large"
+EXIT_CRASHED = "crashed"
+EXIT_REFUSED = "refused"
+EXIT_RUNNER_UNAVAILABLE = "runner_unavailable"
 
 
 def custom_tools_enabled() -> bool:
@@ -238,17 +257,21 @@ async def run_tool_code(
         except TimeoutError:
             _kill(proc)
             await proc.wait()
-            raise CustomToolRunError(f"Tool timed out after {timeout} seconds")
+            raise CustomToolRunError(
+                f"Tool timed out after {timeout} seconds", EXIT_TIMEOUT
+            )
 
     if len(stdout) > MAX_OUTPUT_BYTES:
-        raise CustomToolRunError("Tool output is too large")
+        raise CustomToolRunError("Tool output is too large", EXIT_OUTPUT_TOO_LARGE)
     try:
         result = json.loads(stdout.decode("utf-8", errors="replace"))
     except json.JSONDecodeError:
         tail = stderr.decode("utf-8", errors="replace")[-2000:]
         raise CustomToolRunError(
-            f"Tool process failed (exit code {proc.returncode}): {tail}"
+            f"Tool process failed (exit code {proc.returncode}): {tail}", EXIT_CRASHED
         )
+    if not isinstance(result, dict):
+        raise CustomToolRunError("Tool produced no result", EXIT_CRASHED)
     if result.get("status") != "success":
         raise CustomToolRunError(result.get("error") or "Tool failed")
     return result.get("result")
@@ -285,16 +308,26 @@ async def _run_in_runner(
     network: bool,
     transport: Any = None,
     allowed_hosts: list[str] | None = None,
+    report: dict[str, Any] | None = None,
 ) -> Any:
+    """Run one call on the tool runner. ``report`` (if given) receives the
+    runner's audit fields: call_id, exit_reason, duration_ms, code_sha256 and
+    egress (connections the egress proxy allowed or refused)."""
     import httpx  # local import: only needed for the runner backend
+
+    report = {} if report is None else report
+    call_id = uuid.uuid4().hex
+    report["call_id"] = call_id
 
     url = os.getenv(RUNNER_URL_ENV_VAR, "http://tool-runner:8080").rstrip("/")
     token = os.getenv(RUNNER_TOKEN_ENV_VAR, "")
     if not token:
         raise CustomToolRunError(
-            f"{RUNNER_TOKEN_ENV_VAR} is not set, so the tool runner cannot be called"
+            f"{RUNNER_TOKEN_ENV_VAR} is not set, so the tool runner cannot be called",
+            EXIT_RUNNER_UNAVAILABLE,
         )
     body = {
+        "call_id": call_id,
         "code": code,
         "entry_point": entry_point or "execute",
         "inputs": inputs,
@@ -317,19 +350,63 @@ async def _run_in_runner(
             )
     except httpx.HTTPError as e:
         raise CustomToolRunError(
-            f"Tool runner is unreachable: {type(e).__name__}"
+            f"Tool runner is unreachable: {type(e).__name__}", EXIT_RUNNER_UNAVAILABLE
         ) from e
     if response.status_code != 200:
         raise CustomToolRunError(
-            f"Tool runner refused the call (HTTP {response.status_code})"
+            f"Tool runner refused the call (HTTP {response.status_code})",
+            EXIT_RUNNER_UNAVAILABLE,
         )
     try:
         result = response.json()
     except ValueError as e:
-        raise CustomToolRunError("Tool runner returned an unreadable response") from e
+        raise CustomToolRunError(
+            "Tool runner returned an unreadable response", EXIT_RUNNER_UNAVAILABLE
+        ) from e
+    if not isinstance(result, dict):
+        raise CustomToolRunError(
+            "Tool runner returned an unreadable response", EXIT_RUNNER_UNAVAILABLE
+        )
+    _copy_runner_audit(result, report)
     if result.get("status") != "success":
-        raise CustomToolRunError(result.get("error") or "Tool failed")
+        raise CustomToolRunError(
+            result.get("error") or "Tool failed", report.get("exit_reason", EXIT_ERROR)
+        )
     return result.get("result")
+
+
+_MAX_EGRESS_EVENTS = 100
+
+
+def _copy_runner_audit(result: dict[str, Any], report: dict[str, Any]) -> None:
+    """Copy the runner's audit fields into ``report``, keeping only sane values."""
+    reason = result.get("exit_reason")
+    if isinstance(reason, str) and reason.isidentifier() and len(reason) <= 40:
+        report["exit_reason"] = reason
+    elif result.get("status") == "success":
+        report["exit_reason"] = EXIT_SUCCESS
+    duration = result.get("duration_ms")
+    if isinstance(duration, int) and not isinstance(duration, bool):
+        report["sandbox_duration_ms"] = duration
+    digest = result.get("code_sha256")
+    if isinstance(digest, str) and len(digest) == 64:
+        report["runner_code_sha256"] = digest
+    egress = []
+    for event in result.get("egress") or []:
+        if not isinstance(event, dict):
+            continue
+        port = event.get("port")
+        egress.append(
+            {
+                "host": str(event.get("host", ""))[:255],
+                "port": port if isinstance(port, int) and not isinstance(port, bool) else None,
+                "allowed": event.get("allowed") is True,
+                "reason": str(event.get("reason", ""))[:200],
+            }
+        )
+        if len(egress) >= _MAX_EGRESS_EVENTS:
+            break
+    report["egress"] = egress
 
 
 async def execute_tool_code(
@@ -340,28 +417,51 @@ async def execute_tool_code(
     entry_point: str = "execute",
     network: bool = False,
     allowed_hosts: list[str] | None = None,
+    report: dict[str, Any] | None = None,
 ) -> Any:
     """Run tool code on the configured backend.
 
     ``network`` and ``allowed_hosts`` only have an effect on the runner
     backend, where the egress proxy enforces them; the local backend cannot
     restrict network access.
+
+    ``report``, if given, is filled with what the audit log records about the
+    run: backend, exit_reason and, on the runner, call_id, egress and timings.
     """
+    report = {} if report is None else report
     if sandbox_backend() == "runner":
         if os.getenv(RUNNER_TOKEN_ENV_VAR) or not is_trusted_code(code):
-            return await _run_in_runner(
-                code,
-                inputs,
-                context,
-                timeout,
-                entry_point,
-                network,
-                allowed_hosts=allowed_hosts,
+            report["backend"] = "runner"
+            return await _reporting(
+                report,
+                _run_in_runner(
+                    code,
+                    inputs,
+                    context,
+                    timeout,
+                    entry_point,
+                    network,
+                    allowed_hosts=allowed_hosts,
+                    report=report,
+                ),
             )
         # Runner not configured: shipped tools keep working in a local child
         # process (as before the runner existed); user code still fails closed.
         _warn_runner_not_configured()
-    return await run_tool_code(code, inputs, context, timeout, entry_point)
+    report["backend"] = "local"
+    return await _reporting(
+        report, run_tool_code(code, inputs, context, timeout, entry_point)
+    )
+
+
+async def _reporting(report: dict[str, Any], run) -> Any:
+    try:
+        result = await run
+    except CustomToolRunError as e:
+        report.setdefault("exit_reason", e.reason)
+        raise
+    report.setdefault("exit_reason", EXIT_SUCCESS)
+    return result
 
 
 @lru_cache(maxsize=1)

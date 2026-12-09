@@ -3,7 +3,7 @@
 A tool call with network access gets proxy credentials that carry its
 allow-list, signed by the runner:
 
-    username = "v1." + base64url(json({"h": [patterns], "exp": unix_time}))
+    username = "v1." + base64url(json({"h": [patterns], "exp": unix_time, "c": call_id}))
     password = hex(HMAC-SHA256(key, username))
 
 The proxy checks the signature and expiry, so it needs no state and no channel
@@ -23,6 +23,8 @@ import time
 from dataclasses import dataclass
 
 TOKEN_PREFIX = "v1."
+# A tool call id: 32 lowercase hex characters (uuid4().hex).
+CALL_ID_RE = re.compile(r"[0-9a-f]{32}")
 MAX_HOSTS = 50
 ANY_PUBLIC_HOST = "*"
 DEFAULT_PORTS = frozenset({80, 443})
@@ -173,13 +175,21 @@ def _sign(key: bytes, username: str) -> str:
 
 
 def mint_credentials(
-    key: bytes, patterns: list[str], ttl_seconds: int, now: float | None = None
+    key: bytes,
+    patterns: list[str],
+    ttl_seconds: int,
+    now: float | None = None,
+    call_id: str | None = None,
 ) -> tuple[str, str]:
-    """Proxy username and password that allow `patterns` for `ttl_seconds`."""
+    """Proxy username and password that allow `patterns` for `ttl_seconds`.
+
+    ``call_id`` ties the proxy's egress events to one tool call (audit log).
+    """
     now = time.time() if now is None else now
-    body = json.dumps(
-        {"h": patterns, "exp": int(now + ttl_seconds)}, separators=(",", ":")
-    )
+    claims: dict = {"h": patterns, "exp": int(now + ttl_seconds)}
+    if call_id is not None:
+        claims["c"] = call_id
+    body = json.dumps(claims, separators=(",", ":"))
     username = TOKEN_PREFIX + _b64(body.encode())
     return username, _sign(key, username)
 
@@ -188,6 +198,21 @@ def verify_credentials(
     key: bytes, username: str, password: str, now: float | None = None
 ) -> list[HostRule]:
     """The allow-list carried by valid credentials; raises EgressDenied."""
+    return verify_grant(key, username, password, now).rules
+
+
+@dataclass(frozen=True)
+class Grant:
+    """What valid proxy credentials allow, and for which tool call."""
+
+    rules: list[HostRule]
+    call_id: str | None
+
+
+def verify_grant(
+    key: bytes, username: str, password: str, now: float | None = None
+) -> Grant:
+    """The allow-list and call id carried by valid credentials; raises EgressDenied."""
     if not username.startswith(TOKEN_PREFIX):
         raise EgressDenied("bad credentials")
     if not hmac.compare_digest(_sign(key, username), password):
@@ -196,8 +221,11 @@ def verify_credentials(
         body = json.loads(_unb64(username[len(TOKEN_PREFIX) :]))
         patterns = body["h"]
         exp = int(body["exp"])
-    except (ValueError, KeyError, TypeError):
+        call_id = body.get("c")
+    except (ValueError, KeyError, TypeError, AttributeError):
         raise EgressDenied("bad credentials")
     if (time.time() if now is None else now) > exp:
         raise EgressDenied("credentials expired")
-    return parse_rules(patterns)
+    if call_id is not None and not (isinstance(call_id, str) and CALL_ID_RE.fullmatch(call_id)):
+        raise EgressDenied("bad credentials")
+    return Grant(parse_rules(patterns), call_id)

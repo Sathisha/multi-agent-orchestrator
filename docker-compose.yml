@@ -222,8 +222,11 @@ services:
       - TOOL_EGRESS_PROXY_URL=http://tool-egress-proxy:3128
       # Signs each call's allow-list. Defaults to TOOL_RUNNER_TOKEN; set your own in .env if you like.
       - TOOL_EGRESS_PROXY_KEY=${TOOL_EGRESS_PROXY_KEY:-${TOOL_RUNNER_TOKEN:-}}
+      # Egress events per call, written by the egress proxy, read into the audit log.
+      - TOOL_EGRESS_EVENTS_DIR=/var/lib/tool-egress
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
+      - tool-egress-events:/var/lib/tool-egress
     depends_on:
       tool-sandbox-image:
         condition: service_completed_successfully
@@ -243,8 +246,11 @@ services:
     entrypoint: ["python3", "-m", "runner.egress_proxy"]
     environment:
       - TOOL_EGRESS_PROXY_KEY=${TOOL_EGRESS_PROXY_KEY:-${TOOL_RUNNER_TOKEN:-}}
+      - TOOL_EGRESS_EVENTS_DIR=/var/lib/tool-egress
       # Extra ranges to refuse, comma separated (for example the host's public IP).
       - TOOL_EGRESS_DENY_CIDRS=${TOOL_EGRESS_DENY_CIDRS:-}
+    volumes:
+      - tool-egress-events:/var/lib/tool-egress
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
@@ -367,6 +373,8 @@ services:
 
 volumes:
   postgres_data:
+  # Shared by tool-runner and tool-egress-proxy only.
+  tool-egress-events:
   valkey_data:
   prometheus_data:
   superset_data:

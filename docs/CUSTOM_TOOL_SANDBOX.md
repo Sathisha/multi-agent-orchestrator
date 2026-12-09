@@ -145,11 +145,55 @@ token, has no other secrets and only ever runs the configured image with fixed
 flags. For more defence, run Docker rootless or put a socket proxy that only
 allows `containers/create|start|attach|kill` in front of it.
 
+## Audit log
+
+Every tool run, of any tool type and on either backend, writes one row to
+`audit_logs` with `event_type = tool_executed`, `resource_type = tool` and
+`resource_id` = the tool id. Admins read them through the audit API, for
+example `GET /api/v1/audit/logs?event_types=tool_executed&resource_id=<tool id>`.
+
+| Field | Holds |
+|---|---|
+| `event_id` | The `execution_id` returned by `POST /tools/{id}/execute` |
+| `correlation_id` | The runner's `call_id` (in the runner and proxy logs), else `event_id` |
+| `user_id` | Who ran it (API caller, or the user an agent ran for) |
+| `outcome` / `error_code` | `success` / `failure`, and the exit reason when it failed |
+| `severity` | `high` when egress was blocked or the code was refused, `medium` on other failures, else `low` |
+| `error_message` | The error, with the tool's secrets already redacted, cut at 2,000 characters |
+| `details.code_sha256` | SHA-256 of the exact code that ran; `trusted_code` says if it is shipped code |
+| `details.caller` | `user_id` plus `source`, `agent_id`, `execution_id`, `chain_id`, `session_id` from the call context, when present |
+| `details.backend`, `call_id`, `duration_ms`, `sandbox_duration_ms`, `timeout_seconds` | Where and how long it ran |
+| `details.exit_reason` | `success`, `error` (the tool raised), `timeout`, `killed` (memory or process limit), `output_too_large`, `crashed`, `start_failed`, `refused`, `runner_unavailable`, `runner_error` |
+| `details.network`, `allowed_hosts` | The tool's network access for this call |
+| `details.egress` | Every connection the egress proxy allowed or refused for this call: host, port, allowed, reason. At most 100 |
+| `details.blocked_egress` | The refused ones, as `host:port` |
+
+Inputs, outputs, secrets and URL paths or queries are never recorded.
+
+How blocked egress reaches the record: the runner gives each call a
+`call_id` and puts it in the signed proxy credentials. The proxy appends one
+JSON line per allowed or refused connection to `<call_id>.jsonl` in the
+`tool-egress-events` volume (`TOOL_EGRESS_EVENTS_DIR`), which only the proxy
+and the runner mount. When the container exits, the runner reads and deletes
+the file and returns the events with the result. Files are capped at 32 KB,
+names must be a 32 character hex id, and the runner removes leftovers when it
+starts. Connections without valid credentials have no call to file them
+under and are only in the proxy's log.
+
+The runner also logs one line per call (`run call=... code_sha256=...
+exit_reason=... blocked=...`), so there is a second record outside the
+database. If the backend can't write the audit row, it logs an error and still
+returns the tool's result.
+
 ## Testing
 
 * `backend/tests/unit/test_custom_tool_sandbox.py`: policy, local runner,
   runner client and fallback rules.
 * `tool-runner/tests/test_runner.py`: command flags, request validation, auth.
+* `tool-runner/tests/test_audit.py`: call ids in credentials, egress event
+  files, the proxy recording events and exit reasons.
+* `backend/tests/unit/test_tool_audit.py`: one audit row per run, what it
+  holds, and that inputs, outputs and secrets stay out.
 * `tool-runner/tests/test_egress.py`: allow-list rules, address checks,
   signed credentials and the proxy against a local upstream.
 * `tool-runner/tests/test_egress_live.py`: real sandbox and proxy containers.
@@ -176,7 +220,5 @@ secrets: add a name and value, or remove one. Values are never shown again.
 
 ## Still to do
 
-1. **Audit log.** Record tool id, code hash, caller, duration, exit reason
-   and blocked egress for each run (the proxy already logs blocked egress).
-2. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
+1. **Warm pool.** Keep pre-started containers ready, if the ~0.3 s start-up
    cost per call matters.

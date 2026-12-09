@@ -27,12 +27,12 @@ import socketserver
 import threading
 from urllib.parse import urlsplit
 
+from . import egress_events
 from .egress import (
     EgressDenied,
-    HostRule,
     host_allowed,
     is_public_address,
-    verify_credentials,
+    verify_grant,
 )
 
 logger = logging.getLogger("tool_runner.egress_proxy")
@@ -118,11 +118,15 @@ class ProxyHandler(socketserver.BaseRequestHandler):
     def _handle(self) -> None:
         client = self.request
         client.settimeout(HEAD_TIMEOUT)
-        target = "?"
+        call_id = None
+        # Only host and port are logged or recorded, never a URL path or query
+        # (a tool's secrets can be in either).
+        host, port = "?", None
         try:
             head, rest = self._read_head(client)
             method, target, version, headers, raw_headers = self._parse(head)
-            rules = self._authorize(headers)
+            grant = self._authorize(headers)
+            rules, call_id = grant.rules, grant.call_id
             if method == "CONNECT":
                 host, port = _split_host_port(target, 443)
             else:
@@ -137,16 +141,24 @@ class ProxyHandler(socketserver.BaseRequestHandler):
             upstream = self._connect(host, port)
         except ProxyError as e:
             logger.warning(
-                "egress denied target=%s status=%d reason=%s",
-                target[:200], e.status, e.log_reason,
+                "egress denied call=%s host=%s port=%s status=%d reason=%s",
+                call_id or "-", host[:255], port or "-", e.status, e.log_reason,
             )  # fmt: skip
+            # Only calls with valid credentials have an id to file it under.
+            egress_events.record(
+                self.server.events_dir, call_id, host, port, False, e.log_reason
+            )
             self._reply(e.status, e.reason)
             return
         except (OSError, ValueError) as e:
-            logger.info("egress client error target=%s error=%s", target[:200], e)
+            logger.info("egress client error host=%s error=%s", host[:255], e)
             return
 
-        logger.info("egress allowed host=%s port=%d method=%s", host, port, method)
+        logger.info(
+            "egress allowed call=%s host=%s port=%d method=%s",
+            call_id or "-", host, port, method,
+        )  # fmt: skip
+        egress_events.record(self.server.events_dir, call_id, host, port, True)
         with upstream:
             if method == "CONNECT":
                 client.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
@@ -194,12 +206,12 @@ class ProxyHandler(socketserver.BaseRequestHandler):
             headers[name.lower()] = value.strip()
         return method.upper(), target, version, headers, raw
 
-    def _authorize(self, headers: dict[str, str]) -> list[HostRule]:
+    def _authorize(self, headers: dict[str, str]):
         if self.server.key is None:
             raise ProxyError(503, "Egress proxy has no key", "proxy not configured")
         user, password = _credentials(headers)
         try:
-            return verify_credentials(self.server.key, user, password)
+            return verify_grant(self.server.key, user, password)
         except EgressDenied as e:
             raise ProxyError(407, "Proxy authentication required", str(e))
 
@@ -268,8 +280,10 @@ class EgressProxyServer(socketserver.ThreadingTCPServer):
         deny: list | None = None,
         max_connections: int = 256,
         resolver=socket.getaddrinfo,
+        events_dir: str | None = None,
     ):
         super().__init__(address, ProxyHandler)
+        self.events_dir = events_dir
         self.key = key
         self.deny = deny or []
         self.slots = threading.BoundedSemaphore(max_connections)
@@ -299,6 +313,7 @@ def main() -> None:
         key,
         deny,
         int(os.getenv("TOOL_EGRESS_MAX_CONNECTIONS", "256")),
+        events_dir=os.getenv("TOOL_EGRESS_EVENTS_DIR") or None,
     )
     logger.info("egress proxy listening on :%d", port)
     server.serve_forever()

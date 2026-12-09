@@ -401,7 +401,7 @@ RESPONSE FORMAT:
                 user_id=user_id,
                 tool_id=tool.id,
                 inputs=parameters,
-                context={"source": "agent_execution"}
+                context={"source": "agent_execution", "agent_id": agent_id}
             )
             
             # Result is a dict, not a Pydantic model

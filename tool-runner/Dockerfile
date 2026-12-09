@@ -4,7 +4,13 @@
 # the internal one it shares with the backend.
 FROM docker:29-cli
 
-RUN apk add --no-cache python3
+RUN apk add --no-cache python3 \
+    # Egress events per call (egress_events.py). A named volume mounted here
+    # starts with this owner, so the proxy (UID 65534) can write and the
+    # runner (root) can read and delete.
+    && mkdir -p /var/lib/tool-egress \
+    && chown 65534:65534 /var/lib/tool-egress \
+    && chmod 0750 /var/lib/tool-egress
 
 WORKDIR /srv
 COPY runner/ /srv/runner/

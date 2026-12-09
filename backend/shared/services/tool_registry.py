@@ -19,13 +19,18 @@ from sqlalchemy.orm import selectinload
 
 from ..database import get_database_session
 from ..models.tool import Tool, ToolType, ToolStatus, ToolRequest, ToolResponse, ToolUpdateRequest
-from ..models.audit import AuditLog, AuditEventType
+from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
 from ..services.base import BaseService
 from ..services.validation import ValidationService
 from .custom_tool_sandbox import (
     CustomToolRunError,
     CustomToolsDisabledError,
+    EXIT_ERROR,
+    EXIT_REFUSED,
+    EXIT_SUCCESS,
+    code_hash,
     ensure_execution_allowed,
+    is_trusted_code,
     execute_tool_code,
     redact_secrets,
     redact_secrets_in,
@@ -47,7 +52,16 @@ class ToolValidationError(Exception):
 
 class ToolExecutionError(Exception):
     """Exception raised when tool execution fails."""
-    pass
+
+    def __init__(self, message: str = "", exit_reason: str = EXIT_ERROR):
+        super().__init__(message)
+        self.exit_reason = exit_reason
+
+
+# Context keys copied into the audit record to say who called a tool. Inputs,
+# outputs and the rest of the context are never recorded.
+_AUDIT_CONTEXT_KEYS = ("source", "agent_id", "execution_id", "chain_id", "session_id")
+_AUDIT_ERROR_CHARS = 2000
 
 
 class ToolRegistryService(BaseService):
@@ -280,6 +294,7 @@ class ToolRegistryService(BaseService):
             
             execution_id = str(uuid4())
             start_time = time.time()
+            run_report: Dict[str, Any] = {}
             
             try:
                 with tool_span(tool.name, tool.id, getattr(tool.tool_type, "value", tool.tool_type)):
@@ -287,7 +302,9 @@ class ToolRegistryService(BaseService):
                         self.validation_service.validate_json_schema(inputs, tool.input_schema)
 
                     if tool.tool_type == ToolType.CUSTOM:
-                        outputs = await self._execute_custom_tool(tool, inputs, context, timeout_override)
+                        outputs = await self._execute_custom_tool(
+                            tool, inputs, context, timeout_override, run_report
+                        )
                     elif tool.tool_type == ToolType.MCP_SERVER:
                         outputs = await self._execute_mcp_tool(session, tool, inputs)
                     else:
@@ -303,9 +320,8 @@ class ToolRegistryService(BaseService):
                 else:
                     tool.average_execution_time = execution_time
                 
-                await session.commit()
-                
-                return {
+                run_report.setdefault("exit_reason", EXIT_SUCCESS)
+                response = {
                     "tool_id": str(tool_id),
                     "execution_id": execution_id,
                     "status": "success",
@@ -314,23 +330,38 @@ class ToolRegistryService(BaseService):
                     "started_at": datetime.fromtimestamp(start_time).isoformat(),
                     "completed_at": datetime.utcnow().isoformat()
                 }
+                error = None
                 
             except Exception as e:
                 execution_time = int((time.time() - start_time) * 1000)
-                if tool.tool_type == ToolType.MCP_SERVER:
-                    try:
-                        await session.commit()  # keep the server's error counters
-                    except Exception:
-                        await session.rollback()
-                return {
+                run_report.setdefault(
+                    "exit_reason", getattr(e, "exit_reason", None) or EXIT_ERROR
+                )
+                error = str(e)
+                response = {
                     "tool_id": str(tool_id),
                     "execution_id": execution_id,
                     "status": "error",
-                    "error": str(e),
+                    "error": error,
                     "execution_time": execution_time,
                     "started_at": datetime.fromtimestamp(start_time).isoformat(),
                     "completed_at": datetime.utcnow().isoformat()
                 }
+
+            session.add(tool_audit_record(
+                tool, user_id, context, execution_id, execution_time, run_report, error
+            ))
+            try:
+                await session.commit()
+            except Exception:
+                # The tool already ran; say loudly that its record is missing.
+                # The tool runner keeps its own log line per call as well.
+                logger.exception(
+                    f"Could not write the audit record for tool {tool.id} "
+                    f"(execution {execution_id})"
+                )
+                await session.rollback()
+            return response
     
     async def get_tool_templates(self) -> List[Dict[str, Any]]:
         """Get available tool templates for development."""
@@ -406,9 +437,12 @@ class ToolRegistryService(BaseService):
         
         return ValidationResult(is_valid=len(errors) == 0, errors=errors)
 
-    async def _execute_custom_tool(self, tool, inputs, context, timeout_override):
+    async def _execute_custom_tool(
+        self, tool, inputs, context, timeout_override, report: Optional[Dict[str, Any]] = None
+    ):
+        report = {} if report is None else report
         if not tool.code:
-            raise ToolExecutionError("Tool has no code")
+            raise ToolExecutionError("Tool has no code", EXIT_REFUSED)
 
         # User-supplied code is refused unless the operator opted in; code that
         # ships with the repo (built-in and sample tools) always runs. Where it
@@ -417,13 +451,17 @@ class ToolRegistryService(BaseService):
             ensure_execution_allowed(tool.code, tool.name)
         except CustomToolsDisabledError as e:
             logger.warning(f"Blocked custom tool execution: {tool.name} ({tool.id})")
-            raise ToolExecutionError(str(e)) from e
+            raise ToolExecutionError(str(e), EXIT_REFUSED) from e
 
         timeout = resolve_timeout(timeout_override, getattr(tool, "timeout_seconds", None))
         # The tool's own secrets, for this call only. Replaces anything the
         # caller put under "secrets", so a caller cannot inject or read them.
         secrets = tool.decrypted_secrets() if hasattr(tool, "decrypted_secrets") else {}
         context = {**(context or {}), "secrets": secrets}
+        metadata = getattr(tool, "tool_config_metadata", None)
+        network = tool_needs_network(tool.code, metadata)
+        allowed_hosts = tool_allowed_hosts(tool.code, metadata) if network else []
+        report.update(timeout=timeout, network=network, allowed_hosts=allowed_hosts)
         try:
             result = await execute_tool_code(
                 tool.code,
@@ -431,15 +469,12 @@ class ToolRegistryService(BaseService):
                 context,
                 timeout=timeout,
                 entry_point=getattr(tool, "entry_point", None) or "execute",
-                network=tool_needs_network(
-                    tool.code, getattr(tool, "tool_config_metadata", None)
-                ),
-                allowed_hosts=tool_allowed_hosts(
-                    tool.code, getattr(tool, "tool_config_metadata", None)
-                ),
+                network=network,
+                allowed_hosts=allowed_hosts,
+                report=report,
             )
         except CustomToolRunError as e:
-            raise ToolExecutionError(redact_secrets(str(e), secrets)) from e
+            raise ToolExecutionError(redact_secrets(str(e), secrets), e.reason) from e
         return redact_secrets_in(result, secrets)
 
     async def _execute_mcp_tool(self, session: AsyncSession, tool: Tool, inputs: Dict[str, Any]) -> Dict[str, Any]:
@@ -452,3 +487,85 @@ class ValidationResult:
     def __init__(self, is_valid: bool, errors: List[str]):
         self.is_valid = is_valid
         self.errors = errors
+
+
+def tool_audit_record(
+    tool,
+    user_id: Optional[str],
+    context: Optional[Dict[str, Any]],
+    execution_id: str,
+    duration_ms: int,
+    report: Dict[str, Any],
+    error: Optional[str],
+) -> AuditLog:
+    """One audit_logs row (event tool_executed) for a tool run.
+
+    Records which code ran (tool id and SHA-256 of the code), who asked, how
+    long it took, why it ended and every connection the egress proxy allowed
+    or refused. Never records inputs, outputs or secrets; ``error`` has
+    already been through ``redact_secrets``.
+    """
+    code = getattr(tool, "code", None)
+    exit_reason = report.get("exit_reason") or (EXIT_ERROR if error else EXIT_SUCCESS)
+    egress = report.get("egress") or []
+    blocked = [f"{e.get('host')}:{e.get('port')}" for e in egress if not e.get("allowed")]
+    caller = {"user_id": str(user_id) if user_id else None}
+    for key in _AUDIT_CONTEXT_KEYS:
+        value = (context or {}).get(key)
+        if value is not None:
+            caller[key] = str(value)[:100]
+
+    if blocked or exit_reason == EXIT_REFUSED:
+        severity = AuditSeverity.HIGH
+    elif error:
+        severity = AuditSeverity.MEDIUM
+    else:
+        severity = AuditSeverity.LOW
+
+    details = {
+        "tool_id": str(tool.id),
+        "tool_name": tool.name,
+        "tool_type": getattr(tool.tool_type, "value", str(tool.tool_type)),
+        "code_sha256": code_hash(code) if code else None,
+        "trusted_code": is_trusted_code(code) if code else None,
+        "caller": caller,
+        "backend": report.get("backend"),
+        "call_id": report.get("call_id"),
+        "exit_reason": exit_reason,
+        "duration_ms": duration_ms,
+        "sandbox_duration_ms": report.get("sandbox_duration_ms"),
+        "timeout_seconds": report.get("timeout"),
+        "network": report.get("network", False),
+        "allowed_hosts": report.get("allowed_hosts", []),
+        "egress": egress,
+        "blocked_egress": blocked,
+    }
+    message = f"Tool {tool.name}: {exit_reason}"
+    if blocked:
+        message += f", blocked egress to {', '.join(blocked[:5])}"
+
+    user_uuid = None
+    if user_id:
+        try:
+            user_uuid = UUID(str(user_id))
+        except ValueError:
+            user_uuid = None
+
+    return AuditLog(
+        event_type=AuditEventType.TOOL_EXECUTED.value,
+        event_id=execution_id,
+        correlation_id=report.get("call_id") or execution_id,
+        user_id=user_uuid,
+        source_service="tool_registry",
+        resource_type="tool",
+        resource_id=str(tool.id),
+        resource_name=tool.name,
+        action="execute",
+        outcome=(AuditOutcome.FAILURE if error else AuditOutcome.SUCCESS).value,
+        severity=severity.value,
+        message=message,
+        details=details,
+        error_code=None if exit_reason == EXIT_SUCCESS else exit_reason,
+        error_message=error[:_AUDIT_ERROR_CHARS] if error else None,
+        compliance_tags=["tool_sandbox"],
+    )

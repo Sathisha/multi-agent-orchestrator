@@ -165,9 +165,21 @@ class TestBackends:
 
     async def test_local_backend_runs_in_process(self, monkeypatch):
         monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "local")
-        assert await sandbox.execute_tool_code(USER_CODE, {"a": 1}, timeout=10) == {
-            "echo": {"a": 1}
-        }
+        report = {}
+        assert await sandbox.execute_tool_code(
+            USER_CODE, {"a": 1}, timeout=10, report=report
+        ) == {"echo": {"a": 1}}
+        assert report == {"backend": "local", "exit_reason": "success"}
+
+    async def test_local_backend_reports_exit_reason(self, monkeypatch):
+        monkeypatch.setenv(sandbox.BACKEND_ENV_VAR, "local")
+        report = {}
+        with pytest.raises(sandbox.CustomToolRunError):
+            await sandbox.execute_tool_code(
+                "def execute(i, c=None):\n    raise ValueError('x')\n", {},
+                timeout=10, report=report,
+            )
+        assert report == {"backend": "local", "exit_reason": "error"}
 
     def test_network_only_for_shipped_tools_or_opt_in(self):
         from shared.services import builtin_tools
@@ -207,6 +219,7 @@ class TestRunnerClient:
         assert result == 42
         assert seen["url"] == "http://runner:8080/run"
         assert seen["auth"] == "Bearer " + "t" * 40
+        assert len(seen["body"].pop("call_id")) == 32
         assert seen["body"] == {
             "code": USER_CODE,
             "entry_point": "execute",
@@ -216,6 +229,54 @@ class TestRunnerClient:
             "network": False,
             "allowed_hosts": [],
         }
+
+    async def test_audit_fields_come_back_in_report(self, monkeypatch):
+        import json
+
+        import httpx
+
+        def handler(request: httpx.Request) -> httpx.Response:
+            call_id = json.loads(request.content)["call_id"]
+            return httpx.Response(200, json={
+                "status": "error", "error": "Tool timed out after 5 seconds",
+                "exit_reason": "timeout", "call_id": call_id, "duration_ms": 5012,
+                "code_sha256": "a" * 64,
+                "egress": [
+                    {"host": "evil.com", "port": 443, "allowed": False, "reason": "x"},
+                    "junk",
+                    {"host": "a.com", "port": True, "allowed": "yes"},
+                ],
+            })
+
+        monkeypatch.setenv(sandbox.RUNNER_TOKEN_ENV_VAR, "t" * 40)
+        report = {}
+        with pytest.raises(sandbox.CustomToolRunError) as e:
+            await sandbox._run_in_runner(
+                USER_CODE, {}, None, 5, "execute", True, self._transport(handler),
+                allowed_hosts=["a.com"], report=report,
+            )
+        assert e.value.reason == "timeout"
+        assert len(report.pop("call_id")) == 32
+        assert report == {
+            "exit_reason": "timeout",
+            "sandbox_duration_ms": 5012,
+            "runner_code_sha256": "a" * 64,
+            "egress": [
+                {"host": "evil.com", "port": 443, "allowed": False, "reason": "x"},
+                {"host": "a.com", "port": None, "allowed": False, "reason": ""},
+            ],
+        }
+
+    async def test_runner_failures_have_a_reason(self, monkeypatch):
+        import httpx
+
+        monkeypatch.setenv(sandbox.RUNNER_TOKEN_ENV_VAR, "t" * 40)
+        transport = self._transport(lambda r: httpx.Response(503, json={}))
+        with pytest.raises(sandbox.CustomToolRunError) as e:
+            await sandbox._run_in_runner(
+                USER_CODE, {}, None, 5, "execute", False, transport
+            )
+        assert e.value.reason == "runner_unavailable"
 
     async def test_missing_token_fails_closed(self, monkeypatch):
         monkeypatch.delenv(sandbox.RUNNER_TOKEN_ENV_VAR, raising=False)
