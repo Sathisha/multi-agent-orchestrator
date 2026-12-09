@@ -161,11 +161,14 @@ def build_run_command(
     container_name: str,
     network: bool,
     env: dict[str, str] | None = None,
+    warm: bool = False,
 ) -> list[str]:
     """The `docker run` command for one tool call.
 
     ``env`` (proxy settings) is only used with ``network``. The egress network
-    is internal, so the proxy is the only way out.
+    is internal, so the proxy is the only way out. ``warm`` starts a warm pool
+    container: same flags, but the harness waits for its one call (see
+    warm_pool.py), which brings its proxy settings in the payload.
     """
     cmd = [
         cfg.docker_bin, "run", "--rm", "-i",
@@ -193,9 +196,13 @@ def build_run_command(
             cmd += ["--env", f"{key}={value}"]
     for key, value in cfg.extra_labels.items():
         cmd += ["--label", f"{key}={value}"]
+    if warm:
+        cmd += ["--label", "tool-runner-pool=warm"]
     if cfg.runtime:
         cmd += ["--runtime", cfg.runtime]
     cmd += [cfg.image, "python", "-I", HARNESS_PATH]
+    if warm:
+        cmd.append("--warm")
     return cmd
 
 
@@ -232,6 +239,7 @@ def run_tool(
     network: bool = False,
     allowed_hosts: list[str] | None = None,
     call_id: str | None = None,
+    pool: Any = None,
 ) -> ToolRun:
     """Run one tool call in a fresh container.
 
@@ -239,6 +247,9 @@ def run_tool(
     any public host), through the egress proxy. Every connection the proxy
     allowed or refused for this call comes back in ``ToolRun.egress`` (or
     ``SandboxError.egress``) when ``cfg.events_dir`` is set.
+
+    With a ``pool`` (warm_pool.WarmPool), the call uses an already started
+    container when one is ready, else starts one as usual.
     """
     if call_id is None or not CALL_ID_RE.fullmatch(call_id):
         call_id = new_call_id()
@@ -256,7 +267,7 @@ def run_tool(
         env = proxy_env(cfg, hosts, timeout + STARTUP_GRACE_SECONDS, call_id)
     try:
         result = _run_container(cfg, call_id, code, inputs, context, entry_point,
-                                timeout, network, env)  # fmt: skip
+                                timeout, network, env, pool)  # fmt: skip
     except SandboxError as e:
         if network:
             e.egress = egress_events.collect(cfg.events_dir, call_id)
@@ -275,25 +286,31 @@ def _run_container(
     timeout: int,
     network: bool,
     env: dict[str, str] | None,
+    pool: Any = None,
 ) -> Any:
-    name = f"tool-{call_id[:16]}-{uuid.uuid4().hex[:8]}"
-    payload = json.dumps(
-        {
-            "code": code,
-            "entry_point": entry_point or "execute",
-            "inputs": inputs,
-            "context": context or {},
-            "timeout": timeout,
-        },
-        default=str,
-    ).encode()
-
-    proc = subprocess.Popen(
-        build_run_command(cfg, name, network, env),
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    )
+    body = {
+        "code": code,
+        "entry_point": entry_point or "execute",
+        "inputs": inputs,
+        "context": context or {},
+        "timeout": timeout,
+    }
+    warm = pool.take(network) if pool is not None else None
+    if warm is not None:
+        # Already started, on the right network, has run nothing. The proxy
+        # settings for this call go in the payload instead of --env.
+        proc, name = warm.proc, warm.name
+        if network:
+            body["env"] = env or {}
+    else:
+        name = f"tool-{call_id[:16]}-{uuid.uuid4().hex[:8]}"
+        proc = subprocess.Popen(
+            build_run_command(cfg, name, network, env),
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+        )
+    payload = json.dumps(body, default=str).encode()
     out: list[bytes] = []
     err: list[bytes] = []
     readers = [

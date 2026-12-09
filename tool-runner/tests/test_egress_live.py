@@ -190,3 +190,26 @@ def test_refused_host_is_in_the_calls_audit_record(cfg):
         {"host": "not-allowed.example.org", "port": 443, "allowed": False,
          "reason": "not in the tool's allowed hosts"}  # fmt: skip
     ]
+
+
+def test_warm_network_container_gets_this_calls_credentials(cfg):
+    from runner.warm_pool import WarmPool
+
+    pool = WarmPool(cfg, size=0, network_size=1)
+    try:
+        pool.fill()
+        code = (
+            "import os, requests\n"
+            "def execute(i, c=None):\n"
+            "    try:\n"
+            "        requests.get('https://not-allowed.example.org/', timeout=10)\n"
+            "    except Exception as e:\n"
+            "        return [type(e).__name__, 'HTTPS_PROXY' in os.environ]\n"
+        )
+        run = run_tool(cfg, code, {}, {}, network=True,
+                       allowed_hosts=["example.com"], pool=pool)  # fmt: skip
+        assert pool.hits == 1
+        assert run.result == ["ProxyError", True]
+        assert [e["host"] for e in run.egress] == ["not-allowed.example.org"]
+    finally:
+        pool.stop()

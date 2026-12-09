@@ -15,8 +15,10 @@ Every request except /health needs ``Authorization: Bearer <TOOL_RUNNER_TOKEN>``
 
 from __future__ import annotations
 
+import functools
 import hashlib
 import hmac
+import subprocess
 import json
 import logging
 import os
@@ -36,6 +38,7 @@ from .sandbox import (
     new_call_id,
     run_tool,
 )
+from .warm_pool import WarmPool
 
 logger = logging.getLogger("tool_runner")
 
@@ -203,6 +206,35 @@ def make_handler(
     return Handler
 
 
+def warm_pool_from_env(cfg: SandboxConfig, env: dict[str, str] | None = None) -> WarmPool:
+    """TOOL_SANDBOX_WARM_POOL ready containers without network, and
+    TOOL_SANDBOX_WARM_POOL_NETWORK (default: the same) for tools with network
+    access. 0 turns the pool off."""
+    env = os.environ if env is None else env
+    size = int(env.get("TOOL_SANDBOX_WARM_POOL", "0") or 0)
+    network_size = int(env.get("TOOL_SANDBOX_WARM_POOL_NETWORK", str(size)) or 0)
+    max_age = float(env.get("TOOL_SANDBOX_WARM_MAX_AGE", "600") or 600)
+    if not (0 <= size <= 32 and 0 <= network_size <= 32 and max_age >= 10):
+        raise ValueError(
+            "TOOL_SANDBOX_WARM_POOL(_NETWORK) must be 0-32 and "
+            "TOOL_SANDBOX_WARM_MAX_AGE at least 10"
+        )
+    return WarmPool(cfg, size, network_size, max_age=max_age)
+
+
+def _kill_leftover_warm_containers(cfg: SandboxConfig) -> None:
+    """Warm containers a previous runner started (normally they exit when
+    their stdin closes)."""
+    found = subprocess.run(
+        [cfg.docker_bin, "ps", "-q", "--filter", "label=tool-runner-pool=warm"],
+        capture_output=True, text=True, timeout=30, check=False,
+    )  # fmt: skip
+    ids = found.stdout.split()
+    if ids:
+        subprocess.run([cfg.docker_bin, "kill", *ids], capture_output=True,
+                       timeout=30, check=False)  # fmt: skip
+
+
 def main() -> None:
     logging.basicConfig(
         level=os.getenv("LOG_LEVEL", "INFO"),
@@ -219,12 +251,21 @@ def main() -> None:
     cfg = SandboxConfig.from_env()
     # Event files a previous runner left behind (it stopped mid-call).
     egress_events.sweep(cfg.events_dir, max_age=0)
+    pool = warm_pool_from_env(cfg)
+    runner = run_tool
+    if pool.enabled:
+        _kill_leftover_warm_containers(cfg)
+        pool.start()
+        runner = functools.partial(run_tool, pool=pool)
     slots = threading.Semaphore(int(os.getenv("TOOL_RUNNER_MAX_CONCURRENCY", "4")))
     port = int(os.getenv("TOOL_RUNNER_PORT", "8080"))
-    server = ThreadingHTTPServer(("0.0.0.0", port), make_handler(token, cfg, slots))
+    server = ThreadingHTTPServer(
+        ("0.0.0.0", port), make_handler(token, cfg, slots, runner)
+    )
     logger.info(
-        "tool-runner listening on :%d image=%s runtime=%s",
+        "tool-runner listening on :%d image=%s runtime=%s warm_pool=%s",
         port, cfg.image, cfg.runtime or "default",
+        f"{pool.sizes[False]}+{pool.sizes[True]}" if pool.enabled else "off",
     )  # fmt: skip
     server.serve_forever()
 
