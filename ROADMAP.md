@@ -21,6 +21,7 @@ The plan is: secure it, then shrink it, then modernise it.
 
 **Modernisation**
 - Native tool calling for OpenAI, Azure OpenAI and Anthropic, behind `AGENT_RUNTIME_NATIVE_TOOLS`
+- Memory tab on the agent page: view, delete and clear an agent's memories
 
 ## 🔜 Next
 
@@ -49,7 +50,6 @@ The plan is: secure it, then shrink it, then modernise it.
 - MCP on the current spec (2026-07-28): standard client over Streamable HTTP and stdio, and an MCP server that exposes agents and workflows as tools
 - Human-in-the-loop steps: pause a workflow for approval, with notifications and timeouts
 - Durable, replayable runs; OpenTelemetry traces per run with tokens, cost and guardrail decisions
-- Memory management UI
 - Per-template evaluation sets run in CI against each configured model
 - A 5-minute quickstart and more worked workflow examples
 

@@ -5,7 +5,7 @@ import json
 import logging
 import re
 
-from fastapi import APIRouter, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from .dependencies import requires_permission
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
@@ -122,17 +122,29 @@ class AgentMemoryRequest(BaseModel):
 class AgentMemoryResponse(BaseModel):
     id: UUID
     agent_id: UUID
-    session_id: Optional[str]
+    session_id: Optional[str] = None
     memory_type: str
     content: str
-    metadata: Optional[Dict[str, Any]]
+    # The ORM attribute is memory_metadata (SQLAlchemy reserves "metadata").
+    metadata: Optional[Dict[str, Any]] = Field(None, validation_alias="memory_metadata")
     importance_score: Optional[float] = None
     access_count: int = 0
     last_accessed_at: Optional[datetime] = None
     created_at: datetime
-    
+
     class Config:
         from_attributes = True
+
+
+class AgentMemoryListResponse(BaseModel):
+    items: List[AgentMemoryResponse]
+    total: int
+    limit: int
+    offset: int
+
+
+class AgentMemoryClearResponse(BaseModel):
+    deleted: int
 
 
 class AgentStatisticsResponse(BaseModel):
@@ -441,17 +453,25 @@ async def list_executions(
 
 
 # Agent memory endpoints
+def _vector_store_error(e: Exception) -> HTTPException:
+    logging.getLogger(__name__).error(f"Memory vector store error: {e}")
+    return HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="The memory vector store is unavailable; nothing was deleted",
+    )
+
+
 @router.post("/{agent_id}/memories", response_model=AgentMemoryResponse)
 @requires_permission("agent.execute")
 async def create_memory(
     agent_id: UUID,
     request: AgentMemoryRequest,
     session: AsyncSession = Depends(get_async_db),
-    current_user: Dict[str, Any] = Depends(lambda: {"user_id": "00000000-0000-0000-0000-000000000000"})
+    current_user = Depends(get_current_user)
 ):
     """Create agent memory"""
     service = AgentMemoryService(session)
-    
+
     try:
         memory = await service.create_memory(
             agent_id=str(agent_id),
@@ -460,34 +480,69 @@ async def create_memory(
             session_id=request.session_id,
             metadata=request.metadata,
             importance_score=request.importance_score,
-            created_by=current_user["user_id"]
+            created_by=current_user.id
         )
         return memory
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.get("/{agent_id}/memories", response_model=List[AgentMemoryResponse])
+@router.get("/{agent_id}/memories", response_model=AgentMemoryListResponse)
 async def list_memories(
     agent_id: UUID,
     session_id: Optional[str] = None,
     memory_type: Optional[str] = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_async_db)
 ):
-    """List agent memories"""
+    """List an agent's memories, newest first"""
     service = AgentMemoryService(session)
-    
-    memories = await service.get_agent_memories(
+
+    items = await service.get_agent_memories(
         agent_id=str(agent_id),
         session_id=session_id,
         memory_type=memory_type,
         limit=limit,
         offset=offset
     )
-    
-    return memories
+    total = await service.count_agent_memories(
+        agent_id=str(agent_id), session_id=session_id, memory_type=memory_type
+    )
+    return AgentMemoryListResponse(
+        items=[AgentMemoryResponse.model_validate(m) for m in items],
+        total=total, limit=limit, offset=offset,
+    )
+
+
+@router.delete("/{agent_id}/memories", response_model=AgentMemoryClearResponse)
+async def clear_memories(
+    agent_id: UUID,
+    session: AsyncSession = Depends(get_async_db)
+):
+    """Delete all of an agent's memories (database rows and vectors)"""
+    service = AgentMemoryService(session)
+    try:
+        deleted = await service.clear_agent_memories(str(agent_id))
+    except Exception as e:
+        raise _vector_store_error(e)
+    return AgentMemoryClearResponse(deleted=deleted)
+
+
+@router.delete("/{agent_id}/memories/{memory_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_memory(
+    agent_id: UUID,
+    memory_id: UUID,
+    session: AsyncSession = Depends(get_async_db)
+):
+    """Delete one of an agent's memories"""
+    service = AgentMemoryService(session)
+    try:
+        found = await service.delete_memory(str(agent_id), str(memory_id))
+    except Exception as e:
+        raise _vector_store_error(e)
+    if not found:
+        raise HTTPException(status_code=404, detail="Memory not found")
 
 
 @router.get("/memories/{memory_id}", response_model=AgentMemoryResponse)
@@ -497,11 +552,11 @@ async def get_memory(
 ):
     """Get and access a specific memory"""
     service = AgentMemoryService(session)
-    
+
     memory = await service.access_memory(str(memory_id))
     if not memory:
         raise HTTPException(status_code=404, detail="Memory not found")
-    
+
     return memory
 
 

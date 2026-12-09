@@ -2460,7 +2460,7 @@
           "agents"
         ],
         "summary": "List Memories",
-        "description": "List agent memories",
+        "description": "List an agent's memories, newest first",
         "operationId": "list_memories_api_v1_agents__agent_id__memories_get",
         "security": [
           {
@@ -2516,7 +2516,9 @@
             "required": false,
             "schema": {
               "type": "integer",
-              "default": 100,
+              "maximum": 200,
+              "minimum": 1,
+              "default": 50,
               "title": "Limit"
             }
           },
@@ -2526,6 +2528,7 @@
             "required": false,
             "schema": {
               "type": "integer",
+              "minimum": 0,
               "default": 0,
               "title": "Offset"
             }
@@ -2537,14 +2540,109 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "type": "array",
-                  "items": {
-                    "$ref": "#/components/schemas/AgentMemoryResponse"
-                  },
-                  "title": "Response List Memories Api V1 Agents  Agent Id  Memories Get"
+                  "$ref": "#/components/schemas/AgentMemoryListResponse"
                 }
               }
             }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Clear Memories",
+        "description": "Delete all of an agent's memories (database rows and vectors)",
+        "operationId": "clear_memories_api_v1_agents__agent_id__memories_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentMemoryClearResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}/memories/{memory_id}": {
+      "delete": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Delete Memory",
+        "description": "Delete one of an agent's memories",
+        "operationId": "delete_memory_api_v1_agents__agent_id__memories__memory_id__delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          },
+          {
+            "name": "memory_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Memory Id"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
           },
           "422": {
             "description": "Validation Error",
@@ -9262,6 +9360,50 @@
         ],
         "title": "AgentExecutionResponse"
       },
+      "AgentMemoryClearResponse": {
+        "properties": {
+          "deleted": {
+            "type": "integer",
+            "title": "Deleted"
+          }
+        },
+        "type": "object",
+        "required": [
+          "deleted"
+        ],
+        "title": "AgentMemoryClearResponse"
+      },
+      "AgentMemoryListResponse": {
+        "properties": {
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/AgentMemoryResponse"
+            },
+            "type": "array",
+            "title": "Items"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "limit": {
+            "type": "integer",
+            "title": "Limit"
+          },
+          "offset": {
+            "type": "integer",
+            "title": "Offset"
+          }
+        },
+        "type": "object",
+        "required": [
+          "items",
+          "total",
+          "limit",
+          "offset"
+        ],
+        "title": "AgentMemoryListResponse"
+      },
       "AgentMemoryRequest": {
         "properties": {
           "content": {
@@ -9396,10 +9538,8 @@
         "required": [
           "id",
           "agent_id",
-          "session_id",
           "memory_type",
           "content",
-          "metadata",
           "created_at"
         ],
         "title": "AgentMemoryResponse"

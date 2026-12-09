@@ -414,10 +414,23 @@ class AgentExecutionService(BaseService):
 
 
 class AgentMemoryService(BaseService):
-    """Service for managing agent memories"""
-    
-    def __init__(self, session: AsyncSession):
+    """Service for managing agent memories.
+
+    Memories live in two places: a row in agent_memories (PostgreSQL) and,
+    for memories stored during runs, a vector in the agent's Chroma
+    collection. Deleting removes the vectors first, so a failure leaves
+    nothing half-deleted that could still be recalled.
+    """
+
+    def __init__(self, session: AsyncSession, vector_store=None):
         super().__init__(session, AgentMemory)
+        self._vector_store = vector_store
+
+    def _store(self):
+        if self._vector_store is None:
+            from .memory_manager import get_memory_store
+            self._vector_store = get_memory_store()
+        return self._vector_store
 
     async def create_memory(
         self,
@@ -427,7 +440,6 @@ class AgentMemoryService(BaseService):
         session_id: Optional[str] = None,
         metadata: Optional[Dict[str, Any]] = None,
         importance_score: Optional[float] = None,
-        expires_at: Optional[datetime] = None,
         created_by: Optional[str] = None
     ) -> AgentMemory:
         """Create a new agent memory"""
@@ -446,7 +458,6 @@ class AgentMemoryService(BaseService):
             memory_metadata=metadata or {},
             importance_score=importance_score,
             access_count=0,
-            expires_at=expires_at,
             created_by=created_by
         )
 
@@ -454,6 +465,14 @@ class AgentMemoryService(BaseService):
         await self.session.commit()
         await self.session.refresh(memory)
         return memory
+
+    def _filtered(self, stmt, agent_id: str, session_id: Optional[str], memory_type: Optional[str]):
+        stmt = stmt.where(AgentMemory.agent_id == agent_id)
+        if session_id:
+            stmt = stmt.where(AgentMemory.session_id == session_id)
+        if memory_type:
+            stmt = stmt.where(AgentMemory.memory_type == memory_type)
+        return stmt
 
     async def get_agent_memories(
         self,
@@ -463,25 +482,20 @@ class AgentMemoryService(BaseService):
         limit: int = 100,
         offset: int = 0
     ) -> List[AgentMemory]:
-        """Get memories for an agent"""
-        stmt = select(AgentMemory).where(AgentMemory.agent_id == agent_id)
-
-        if session_id:
-            stmt = stmt.where(AgentMemory.session_id == session_id)
-        if memory_type:
-            stmt = stmt.where(AgentMemory.memory_type == memory_type)
-
-        # Filter out expired memories
-        stmt = stmt.where(
-            or_(
-                AgentMemory.expires_at.is_(None),
-                AgentMemory.expires_at > datetime.utcnow()
-            )
-        )
-
+        """Get memories for an agent, newest first"""
+        stmt = self._filtered(select(AgentMemory), agent_id, session_id, memory_type)
         stmt = stmt.order_by(AgentMemory.created_at.desc()).limit(limit).offset(offset)
         result = await self.session.execute(stmt)
         return list(result.scalars().all())
+
+    async def count_agent_memories(
+        self,
+        agent_id: str,
+        session_id: Optional[str] = None,
+        memory_type: Optional[str] = None,
+    ) -> int:
+        stmt = self._filtered(select(func.count(AgentMemory.id)), agent_id, session_id, memory_type)
+        return (await self.session.execute(stmt)).scalar_one()
 
     async def access_memory(self, memory_id: str) -> Optional[AgentMemory]:
         """Access a memory and increment access count"""
@@ -496,14 +510,34 @@ class AgentMemoryService(BaseService):
         await self.session.refresh(memory)
         return memory
 
-    async def cleanup_expired_memories(self) -> int:
-        """Clean up expired memories"""
+    async def delete_memory(self, agent_id: str, memory_id: str) -> bool:
+        """Delete one of the agent's memories. False if it doesn't exist."""
         from sqlalchemy import delete
-        
-        stmt = delete(AgentMemory).where(
-            AgentMemory.expires_at <= datetime.utcnow()
+
+        exists = await self.session.execute(
+            select(AgentMemory.id).where(
+                AgentMemory.id == memory_id, AgentMemory.agent_id == agent_id
+            )
         )
-        
-        result = await self.session.execute(stmt)
+        if exists.first() is None:
+            return False
+
+        self._store().delete_agent_vectors(str(agent_id), [str(memory_id)])
+        await self.session.execute(
+            delete(AgentMemory).where(
+                AgentMemory.id == memory_id, AgentMemory.agent_id == agent_id
+            )
+        )
         await self.session.commit()
-        return result.rowcount
+        return True
+
+    async def clear_agent_memories(self, agent_id: str) -> int:
+        """Delete all of the agent's memories. Returns how many rows went."""
+        from sqlalchemy import delete
+
+        self._store().delete_agent_vectors(str(agent_id))
+        result = await self.session.execute(
+            delete(AgentMemory).where(AgentMemory.agent_id == agent_id)
+        )
+        await self.session.commit()
+        return result.rowcount or 0
