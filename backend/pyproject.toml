@@ -13,7 +13,7 @@ dependencies = [
     "uvicorn[standard]>=0.32",
     "python-multipart>=0.0.18",
     # Database and ORM
-    "sqlalchemy>=2.0.36,<2.1",
+    "sqlalchemy>=2.0.36,<2.2",
     "alembic>=1.14",
     "psycopg2-binary>=2.9.10",
     "asyncpg>=0.30",
