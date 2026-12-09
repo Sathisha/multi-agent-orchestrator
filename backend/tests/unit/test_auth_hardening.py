@@ -18,7 +18,7 @@ from shared.api import auth as auth_api
 from shared.api import dependencies as auth_deps
 from shared.core import encryption
 from shared.database.connection import get_async_db
-from shared.models.tool import SECRET_MASK, MCPServerResponse, merge_masked_secrets
+from shared.models.tool import SECRET_MASK, MCPServerResponse, open_secrets_deep, seal_secrets
 from shared.services.rbac import RBACService
 
 # Routes any logged-in user may call (no permission needed). The auth router's
@@ -28,6 +28,7 @@ NO_PERMISSION_MODULES = {"shared.api.auth", "shared.api.api_keys"}
 NO_PERMISSION_ROUTES = {
     ("GET", "/auth/roles/"),
     ("GET", "/auth/roles/{role_id}"),
+    ("GET", "/mcp-oauth/client-metadata.json"),  # public, holds no data
 }
 
 
@@ -258,10 +259,11 @@ def test_mcp_response_masks_secrets():
 
 def test_masked_value_in_update_keeps_stored_secret():
     stored = {"type": "api_key", "api_key": "mcp-secret"}
-    assert merge_masked_secrets(stored, {"type": "api_key", "api_key": SECRET_MASK}) == stored
-    assert merge_masked_secrets(stored, {"type": "api_key", "api_key": "new"})["api_key"] == "new"
+    public = frozenset({"type"})
+    assert open_secrets_deep(seal_secrets(stored, {"type": "api_key", "api_key": SECRET_MASK}, public)) == stored
+    assert open_secrets_deep(seal_secrets(stored, {"type": "api_key", "api_key": "new"}, public))["api_key"] == "new"
     # A masked value for a key that was never stored is dropped, not saved.
-    assert merge_masked_secrets({}, {"TOKEN": SECRET_MASK}) == {}
+    assert seal_secrets({}, {"TOKEN": SECRET_MASK}) == {}
 
 
 # --- Current user's permissions (used by the frontend to hide pages) ---------

@@ -109,7 +109,7 @@ The key is stored encrypted and is never returned. `GET /llm-models/discover-oll
 ### Tools and MCP servers
 
 - Tools: `GET/POST /tools`, `GET/PUT/DELETE /tools/{id}`, `POST /tools/{id}/execute`, `GET /tools/discover/`. See [docs/TOOLS.md](docs/TOOLS.md).
-- MCP servers: `GET/POST /mcp-servers/`, `/mcp-servers/{id}/connect`, `/mcp-servers/{id}/introspect`. Secrets are masked in responses.
+- MCP servers: `GET/POST /mcp-servers/`, `PUT/DELETE /mcp-servers/{id}`, `/mcp-servers/{id}/introspect`; OAuth with `POST /mcp-servers/{id}/oauth/authorize`, `POST /mcp-servers/oauth/callback` and `DELETE /mcp-servers/{id}/oauth`. Secrets are masked in responses. See [docs/MCP_SERVERS.md](docs/MCP_SERVERS.md).
 
 ### Knowledge base
 

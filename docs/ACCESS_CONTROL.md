@@ -10,7 +10,7 @@ Self-registration is off (`SECURITY_ALLOW_SELF_REGISTRATION=false`): an admin cr
 
 ## Every route needs a login
 
-Only these are public: `POST /api/v1/auth/register` (when self-registration is on), `login` and `refresh`, plus `GET /health`, `GET /` and the Prometheus `GET /metrics` on the app itself. Every other route is mounted on a protected router (`backend/shared/api/__init__.py`) and returns 401 without a valid token. New routers added there are protected by default.
+Only these are public: `POST /api/v1/auth/register` (when self-registration is on), `login` and `refresh`, `GET /api/v1/mcp-oauth/client-metadata.json` (the OAuth client document MCP authorization servers fetch; 404 unless configured), plus `GET /health`, `GET /` and the Prometheus `GET /metrics` on the app itself. Every other route is mounted on a protected router (`backend/shared/api/__init__.py`) and returns 401 without a valid token. New routers added there are protected by default.
 
 ## Roles and permissions
 
@@ -50,5 +50,5 @@ Users create API keys at `/api/v1/api-keys/` (or **Use as API** on a workflow). 
 ## Secrets at rest
 
 - LLM provider API keys are encrypted with Fernet (`SECURITY_ENCRYPTION_KEY`) and never returned by the API.
-- MCP server secrets are masked in API responses.
+- MCP server secrets (`auth_config` secrets, `env_vars`) and OAuth tokens are encrypted with the same key and masked or left out of API responses.
 - Passwords are hashed.

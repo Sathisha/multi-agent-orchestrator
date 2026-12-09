@@ -24,6 +24,8 @@ PUBLIC_ROUTES = {
     ("POST", "/auth/register"),
     ("POST", "/auth/login"),
     ("POST", "/auth/refresh"),
+    # MCP authorization servers fetch this (OAuth Client ID Metadata Document).
+    ("GET", "/mcp-oauth/client-metadata.json"),
 }
 
 

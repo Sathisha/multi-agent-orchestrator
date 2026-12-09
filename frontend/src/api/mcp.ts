@@ -2,14 +2,17 @@ import { api, type Schemas } from './typed';
 import { executeTool as executeRegistryTool } from './tools';
 
 // Types come from the backend's OpenAPI spec (see ./typed.ts). Secrets in env_vars and
-// auth_config come back masked.
-export type MCPProtocol = 'stdio' | 'websocket' | 'http' | 'sse' | 'streamable-http';
+// auth_config come back masked as SECRET_MASK; sending the mask back keeps the stored value.
+export const SECRET_MASK = '********';
+
+export type MCPTransport = 'streamable-http' | 'sse' | 'stdio' | 'websocket';
+export type MCPAuthType = 'none' | 'bearer' | 'api_key' | 'basic' | 'oauth';
 
 export interface MCPResource {
     uri: string;
     name: string;
-    description?: string;
-    mimeType?: string;
+    description?: string | null;
+    mime_type?: string | null;
 }
 
 export interface MCPArgument {
@@ -20,15 +23,18 @@ export interface MCPArgument {
 
 export interface MCPPrompt {
     name: string;
-    description?: string;
+    description?: string | null;
     arguments?: MCPArgument[];
 }
 
-/** A server as the API returns it, with resources and prompts given their MCP shapes. */
+/** A server as the API returns it, with resources and prompts given their stored shapes. */
 export type MCPServer = Omit<Schemas['MCPServerResponse'], 'resources' | 'prompts'> & {
     resources?: MCPResource[];
     prompts?: MCPPrompt[];
 };
+export type MCPServerStatus = Schemas['MCPServerStatus'];
+export type MCPOAuthStatus = Schemas['MCPOAuthStatus'];
+export type MCPOAuthCallback = Schemas['MCPOAuthCallbackRequest'];
 
 /** A tool discovered on an MCP server (stored in the tool registry). */
 export interface Tool {
@@ -39,7 +45,7 @@ export interface Tool {
 }
 
 export type CreateMCPServerRequest = Schemas['MCPServerRequest'];
-export type UpdateMCPServerRequest = Partial<Schemas['MCPServerRequest']>;
+export type UpdateMCPServerRequest = Schemas['MCPServerUpdateRequest'];
 
 const asServer = (server: Schemas['MCPServerResponse']): MCPServer => server as MCPServer;
 
@@ -53,20 +59,29 @@ export const mcpApi = {
     createServer: async (data: CreateMCPServerRequest): Promise<MCPServer> =>
         asServer(await api.post('/api/v1/mcp-servers/', { body: data })),
 
-    // The backend takes the full server config on update.
-    updateServer: async (id: string, data: CreateMCPServerRequest): Promise<MCPServer> =>
+    /** Partial update: omitted fields keep their value. */
+    updateServer: async (id: string, data: UpdateMCPServerRequest): Promise<MCPServer> =>
         asServer(await api.put('/api/v1/mcp-servers/{server_id}', { path: { server_id: id }, body: data })),
 
     deleteServer: async (id: string): Promise<void> => {
         await api.delete('/api/v1/mcp-servers/{server_id}', { path: { server_id: id } });
     },
 
-    // Connect and introspect (discovers tools, resources and prompts).
-    connectServer: (id: string): Promise<unknown> =>
-        api.post('/api/v1/mcp-servers/{server_id}/connect', { path: { server_id: id } }),
-
+    /** Connect and re-discover tools, resources and prompts. */
     introspectServer: async (id: string): Promise<MCPServer> =>
         asServer(await api.post('/api/v1/mcp-servers/{server_id}/introspect', { path: { server_id: id } })),
+
+    /** Start an OAuth authorization: returns the URL to send the browser to. */
+    startAuthorization: (id: string): Promise<Schemas['MCPOAuthAuthorizeResponse']> =>
+        api.post('/api/v1/mcp-servers/{server_id}/oauth/authorize', { path: { server_id: id } }),
+
+    /** Finish an authorization with the query parameters the authorization server sent back. */
+    completeAuthorization: async (callback: MCPOAuthCallback): Promise<MCPServer> =>
+        asServer(await api.post('/api/v1/mcp-servers/oauth/callback', { body: callback })),
+
+    /** Forget the server's OAuth tokens and client registration. */
+    revokeAuthorization: async (id: string): Promise<MCPServer> =>
+        asServer(await api.delete('/api/v1/mcp-servers/{server_id}/oauth', { path: { server_id: id } })),
 
     /** The server's tools as stored in the tool registry (no call to the server). */
     listTools: async (serverId: string): Promise<Tool[]> => {
@@ -79,20 +94,9 @@ export const mcpApi = {
         }));
     },
 
-    /** Re-discover the server's tools, then list them. Needs system.configure. */
-    refreshTools: async (serverId: string): Promise<{ tools: Tool[] }> => {
-        await api.post('/api/v1/mcp-servers/{server_id}/introspect', { path: { server_id: serverId } });
-        return { tools: await mcpApi.listTools(serverId) };
-    },
-
-    /** Run one of the server's tools through the tool registry, like an agent would. */
-    executeTool: async (serverId: string, toolName: string, args: Record<string, any>): Promise<unknown> => {
-        const tool = (await mcpApi.listTools(serverId)).find(t => t.name === toolName);
-        if (!tool) {
-            throw new Error(`Tool "${toolName}" is not registered for this server; refresh the server first`);
-        }
-        return executeRegistryTool(tool.id, args);
-    },
+    /** Run a registry tool that belongs to an MCP server, like an agent would. */
+    executeTool: (toolId: string, args: Record<string, any>): Promise<unknown> =>
+        executeRegistryTool(toolId, args),
 
     readResource: (serverId: string, uri: string): Promise<any> =>
         api.post('/api/v1/mcp-servers/{server_id}/resources/read', { path: { server_id: serverId }, query: { uri } }),

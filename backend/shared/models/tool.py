@@ -10,6 +10,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID as PG_UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from shared.models.base import BaseEntity
+from shared.models.mcp_oauth import MCPOAuthStatus
 from shared.models.tool_egress import normalize_allowed_hosts
 
 # Per-tool secrets (API keys and the like). Names become keys in the tool's
@@ -295,6 +296,8 @@ class MCPServerStatus(str, Enum):
     DISCONNECTED = "disconnected"
     ERROR = "error"
     MAINTENANCE = "maintenance"
+    # OAuth server without a usable grant: someone has to authorize it.
+    AUTHORIZATION_REQUIRED = "authorization_required"
 
 class MCPServer(BaseEntity):
     __tablename__ = "mcp_servers"
@@ -332,19 +335,67 @@ class MCPServer(BaseEntity):
 # Returned in place of stored secrets. Sending it back in an update keeps
 # the stored value.
 SECRET_MASK = "********"
-# auth_config keys that are not secret and are returned as stored.
-AUTH_CONFIG_PUBLIC_KEYS = {"type", "key_name", "header_name", "username"}
+# auth_config keys that are not secret and are returned (and stored) as is.
+AUTH_CONFIG_PUBLIC_KEYS = {
+    "type", "key_name", "header_name", "username",
+    "client_id", "scope", "token_endpoint_auth_method",
+}
+MCP_AUTH_TYPES = {"none", "bearer", "api_key", "basic", "oauth"}
 
 
-def merge_masked_secrets(stored: Optional[Dict[str, Any]], incoming: Optional[Dict[str, Any]]) -> Dict[str, Any]:
-    """Apply an update to a secret-holding dict, keeping stored values for
-    keys the client sent back as SECRET_MASK."""
+def _seal_value(value: Any) -> Any:
+    from shared.core.encryption import encrypt_always, is_encrypted
+
+    if isinstance(value, str) and value and not is_encrypted(value):
+        return encrypt_always(value)
+    if isinstance(value, dict):
+        return {k: _seal_value(v) for k, v in value.items()}
+    return value
+
+
+def seal_secrets(
+    stored: Optional[Dict[str, Any]],
+    incoming: Optional[Dict[str, Any]],
+    public_keys: frozenset = frozenset(),
+) -> Dict[str, Any]:
+    """Merge an update into a stored auth_config or env_vars dict and encrypt
+    the secret values (SECURITY_ENCRYPTION_KEY) for storage.
+
+    Values sent as SECRET_MASK keep the stored value. New values are always
+    encrypted, so a typed ``enc:v1:...`` string is stored as text and never
+    decrypted as someone else's secret. Keys in ``public_keys`` stay plain.
+    """
+    from shared.core.encryption import encrypt_always
+
     stored = stored or {}
-    return {
-        key: (stored.get(key) if val == SECRET_MASK else val)
-        for key, val in (incoming or {}).items()
-        if not (val == SECRET_MASK and key not in stored)
-    }
+    sealed: Dict[str, Any] = {}
+    for key, value in (incoming or {}).items():
+        if key in public_keys:
+            sealed[key] = value
+        elif value == SECRET_MASK:
+            if key in stored:
+                sealed[key] = _seal_value(stored[key])  # legacy plaintext gets encrypted too
+        elif isinstance(value, str):
+            sealed[key] = encrypt_always(value) if value else value
+        elif isinstance(value, dict):
+            sealed[key] = {k: (encrypt_always(v) if isinstance(v, str) and v else v) for k, v in value.items()}
+        else:
+            sealed[key] = value
+    return sealed
+
+
+def open_secrets_deep(values: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    """Decrypt a sealed dict (nested dicts too), for comparisons."""
+    from shared.core.encryption import decrypt_secret
+
+    def _open(value):
+        if isinstance(value, str):
+            return decrypt_secret(value)
+        if isinstance(value, dict):
+            return {k: _open(v) for k, v in value.items()}
+        return value
+
+    return {k: _open(v) for k, v in (values or {}).items()}
 
 
 class MCPServerRequest(BaseModel):
@@ -352,9 +403,26 @@ class MCPServerRequest(BaseModel):
     description: Optional[str] = None
     base_url: str
     version: Optional[str] = "1.0.0"
+    # {"type": "none" | "bearer" | "api_key" | "basic" | "oauth", ...}; see
+    # shared/services/mcp_client.py. For "oauth": optional client_id,
+    # client_secret (pre-registered client) and scope.
     auth_config: Optional[Dict[str, Any]] = {}
     env_vars: Optional[Dict[str, str]] = {}
     protocol: Optional[str] = "streamable-http"
+
+    @field_validator("auth_config", mode="after")
+    @classmethod
+    def _check_auth_type(cls, value: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+        auth_type = ((value or {}).get("type") or "none").lower()
+        if auth_type not in MCP_AUTH_TYPES:
+            raise ValueError(f"auth_config.type must be one of: {', '.join(sorted(MCP_AUTH_TYPES))}")
+        return value
+
+class MCPServerUpdateRequest(MCPServerRequest):
+    """PUT body: every field optional; omitted fields keep their value."""
+
+    name: Optional[str] = None
+    base_url: Optional[str] = None
 
 class MCPServerResponse(BaseModel):
     id: UUID
@@ -386,8 +454,11 @@ class MCPServerResponse(BaseModel):
         }
     
     last_connected_at: Optional[datetime]
+    last_error: Optional[str] = None
     error_count: int
     tool_count: Optional[int] = 0
+    # Filled for auth_config type "oauth"; never contains tokens.
+    oauth: Optional[MCPOAuthStatus] = None
     created_at: Optional[datetime] = None
     updated_at: Optional[datetime] = None
 

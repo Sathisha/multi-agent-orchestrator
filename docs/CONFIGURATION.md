@@ -92,6 +92,9 @@ Details in [MCP_SERVERS.md](MCP_SERVERS.md).
 | `MCP_STDIO_ENABLED` | `false` | Allow MCP servers that run as local commands on the backend host |
 | `MCP_TIMEOUT_SECONDS` | `30` | Connect and per-request timeout for MCP servers |
 | `MCP_SERVER_ENABLED` | `false` | Serve this platform's agents and workflows as MCP tools at `/mcp` (API key required) |
+| `MCP_OAUTH_REDIRECT_URL` | `http://localhost:3000/mcp/oauth/callback` | Where OAuth authorization servers send the browser back after a user authorizes an MCP server: the frontend's `/mcp/oauth/callback` page as users reach it. Set it to your public URL in production. |
+| `MCP_OAUTH_CLIENT_METADATA_URL` | unset | Public HTTPS URL of `/api/v1/mcp-oauth/client-metadata.json`, used as the OAuth client ID with authorization servers that support Client ID Metadata Documents. Unset means dynamic client registration. |
+| `MCP_OAUTH_CLIENT_NAME` | `Multi-Agent Orchestrator` | Client name shown on OAuth consent screens |
 
 ## Tracing
 

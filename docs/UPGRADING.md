@@ -36,6 +36,7 @@ The backend runs the Alembic migrations on start (`ENABLE_MIGRATIONS=true`). The
 - seed the four roles and eleven permissions (replacing the old role seed scripts);
 - **drop the `tenants` and `tenant_users` tables** left over from the removed multi-tenancy (nothing reads them; this can't be undone without the backup);
 - widen and encrypt `llm_models.api_key`;
+- encrypt the secrets already stored on MCP servers (`auth_config` secrets and `env_vars`) and add the `mcp_server_oauth` table;
 - give every active user without a role the default `standard_user` role.
 
 **Agent memories are kept.** Their Chroma collections were named `tenant_<t>_agent_<agent_id>` and are now `agent_<agent_id>`. Nothing needs doing: each agent's collection is renamed the first time the agent uses memory. To rename them all at once (for example before your next ChromaDB backup), run
@@ -81,6 +82,7 @@ Pull the images even if you only change `.env`: the Ollama image published with 
 | **`PUT /api/v1/tools/{id}` is a partial update**: only the fields you send change. Tool responses now include `code`, `entry_point`, `timeout_seconds`, `mcp_server_id` and `mcp_tool_name`. `POST /tools/{id}/execute` no longer needs `tool_id` in the body. | Nothing; full bodies still work. |
 | **`GET /api/v1/agents/{id}/memories` returns `{items, total, limit, offset}`** instead of a bare list (it failed with a 500 before), and `limit` is capped at 200. New: `DELETE /agents/{id}/memories/{memory_id}` and `DELETE /agents/{id}/memories`. The old unmounted `/memory/*` routes are gone. | Read `items`. See [MEMORY.md](MEMORY.md). |
 | **The agent page's "Context Memory Enabled" switch now works.** It used to be saved but ignored, so every agent stored memories. | Agents saved with the switch off stop storing and recalling memories. Turn it back on, or set `config.memory_enabled: true`, to keep the old behaviour. |
+| **OAuth for remote MCP servers** (MCP authorization spec), and rebuilt MCP Servers screens. `PUT /api/v1/mcp-servers/{id}` is now a partial update; responses add `oauth` and `last_error`; status can be `authorization_required`. `POST /mcp-servers/{id}/introspect` answers 409 when a server needs authorization and 502 when it can't be reached. | In production set `MCP_OAUTH_REDIRECT_URL` to `https://<your host>/mcp/oauth/callback`. See [MCP_SERVERS.md](MCP_SERVERS.md#oauth). |
 | **Role and permission responses** under `/auth/roles` and `/auth/permissions` now include `display_name`, `is_system_role`, `permission_level`, `resource` and `action`; user responses include `status`. | Nothing. |
 
 ### What changes for developers

@@ -7,6 +7,7 @@ from shared.models.agent import Agent, AgentConfig
 from shared.models.chain import Chain, ChainNode, ChainEdge, ChainExecution, ChainExecutionLog
 from shared.models.workflow import Workflow, WorkflowExecution
 from shared.models.tool import Tool, MCPServer
+from shared.models.mcp_oauth import MCPServerOAuth
 from shared.models.audit import AuditLog
 from shared.models.llm_model import LLMModel
 from shared.models.api_key import APIKey
