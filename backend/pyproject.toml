@@ -45,7 +45,7 @@ dependencies = [
     # LLM providers
     "openai>=1.99,<2",
     "anthropic>=0.60,<1",
-    "google-genai>=1.30,<2",
+    "google-genai>=1.30,<4",
     # Memory, RAG and tools
     "numpy>=1.26",
     "chromadb>=1.0.15,<2",
