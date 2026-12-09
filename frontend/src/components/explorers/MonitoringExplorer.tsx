@@ -14,7 +14,6 @@ import {
 import {
   ExpandMore as ExpandMoreIcon,
   ChevronRight as ChevronRightIcon,
-  Monitor as MonitoringIcon,
   Refresh as RefreshIcon,
   Folder as FolderIcon,
   FolderOpen as FolderOpenIcon,

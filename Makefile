@@ -6,7 +6,14 @@
 # ============================================================================
 GITHUB_REPOSITORY_OWNER ?= sathisha
 
-.PHONY: help build deploy stop clean test logs shell docker-publish diagrams lock audit sbom soup api-docs api-client
+# Docker Compose v2 plugin. Override with `make COMPOSE=docker-compose ...` for v1.
+COMPOSE ?= docker compose
+
+# Recipes here must work in both cmd.exe (GNU make on Windows) and sh: no
+# PowerShell, no `if exist`, no single-quoted arguments.
+
+.PHONY: help build deploy stop clean pull update test test-quick test-unit test-tools test-e2e lint \
+	logs shell setup-tools docker-publish diagrams api-docs api-client api-docs-serve lock audit sbom soup
 
 # ============================================================================
 # HELP
@@ -23,9 +30,11 @@ help:
 	@echo ""
 	@echo "🧪 Testing:"
 	@echo "  test             - Run all tests with coverage"
-	@echo "  test-quick       - Run quick tests (no slow tests)"
+	@echo "  test-quick       - Run quick tests (no slow or live-model tests)"
+	@echo "  test-unit        - Run backend unit tests locally (no Docker needed)"
 	@echo "  test-tools       - Run tool integration tests"
 	@echo "  test-e2e         - Run end-to-end tests"
+	@echo "  lint             - Run ruff (backend) and ESLint (frontend)"
 	@echo ""
 	@echo "📚 Documentation:"
 	@echo "  diagrams         - Generate PlantUML diagrams"
@@ -54,13 +63,13 @@ help:
 # Build all Docker images locally
 build:
 	@echo "🔨 Building all Docker images..."
-	@docker-compose build
+	@$(COMPOSE) build
 	@echo "✅ Build complete!"
 
 # Deploy application
 deploy:
 	@echo "🚀 Starting all services..."
-	@docker-compose up -d
+	@$(COMPOSE) up -d
 	@echo "✅ Deployment complete!"
 	@echo ""
 	@echo "📍 Access points:"
@@ -74,26 +83,26 @@ deploy:
 # Stop all services
 stop:
 	@echo "🛑 Stopping all services..."
-	@docker-compose down
+	@$(COMPOSE) down
 
 # Clean up everything
 clean:
 	@echo "🧹 Cleaning up..."
-	@docker-compose down -v
+	@$(COMPOSE) down -v
 	@docker system prune -f
-	@if exist logs powershell -Command "Remove-Item -Path logs\* -Include *.log -Recurse -Force -ErrorAction SilentlyContinue"
+	@uv run --no-project python -c "import pathlib; [f.unlink() for f in pathlib.Path('logs').rglob('*.log')]"
 	@echo "✅ Cleanup complete!"
 
 # Pull latest images from GHCR
 pull:
 	@echo "🚀 Pulling latest images from GHCR..."
-	@docker-compose pull
+	@$(COMPOSE) pull
 	@echo "✅ Images pulled!"
 
 # Update to latest images and restart
 update: pull
 	@echo "🔄 Updating to latest images..."
-	@docker-compose up -d
+	@$(COMPOSE) up -d
 	@echo "✅ Update complete!"
 
 # ============================================================================
@@ -103,7 +112,7 @@ update: pull
 # Run all tests with coverage
 test:
 	@echo "🧪 Running full test suite..."
-	@docker-compose exec -T backend bash -c "export PYTHONPATH=/app:/app/backend && mkdir -p reports htmlcov && pytest tests/ -v --cov=shared --cov-report=html --cov-report=term-missing --junit-xml=reports/junit.xml"
+	@$(COMPOSE) exec -T backend bash -c "export PYTHONPATH=/app:/app/backend && mkdir -p reports htmlcov && pytest tests/ -v --cov=shared --cov-report=html --cov-report=term-missing --junit-xml=reports/junit.xml"
 	@echo ""
 	@echo "✅ Tests completed!"
 	@echo "📊 Coverage: htmlcov/index.html"
@@ -112,19 +121,28 @@ test:
 # Quick tests (skip slow tests)
 test-quick:
 	@echo "🧪 Running quick tests..."
-	@docker-compose exec -T backend pytest tests/ -v -m 'not slow' --cov=shared --cov-report=term-missing
+	@$(COMPOSE) exec -T backend pytest tests/ -v -m "not slow and not llm" --cov=shared --cov-report=term-missing
 	@echo "✅ Quick tests completed!"
+
+# Backend unit tests on the host (needs uv; no Docker, database or models)
+test-unit:
+	cd backend && uv run --frozen pytest tests/unit -q
+
+# Lint backend (ruff) and frontend (ESLint)
+lint:
+	cd backend && uv run --frozen ruff check .
+	cd frontend && npm run lint
 
 # Run tool-specific tests
 test-tools:
 	@echo "🧪 Running tool integration tests..."
-	@docker-compose exec -T backend bash -c "export PYTHONPATH=/app:/app/backend && pytest tests/integration/test_tool_execution.py tests/integration/test_agent_with_tools.py -v"
+	@$(COMPOSE) exec -T backend bash -c "export PYTHONPATH=/app:/app/backend && pytest tests/integration/test_tool_execution.py tests/integration/test_agent_with_tools.py -v"
 	@echo "✅ Tool tests completed!"
 
 # Run end-to-end tests
 test-e2e:
 	@echo "🧪 Running end-to-end tests..."
-	@docker-compose exec -T backend bash -c "export PYTHONPATH=/app:/app/backend && pytest tests/e2e/ -v"
+	@$(COMPOSE) exec -T backend bash -c "export PYTHONPATH=/app:/app/backend && pytest tests/e2e/ -v"
 	@echo "✅ E2E tests completed!"
 
 # ============================================================================
@@ -134,7 +152,7 @@ test-e2e:
 # Generate PlantUML diagrams
 diagrams:
 	@echo "📊 Generating PlantUML diagrams..."
-	@docker run --rm -v "$(shell cd)\\docs\\diagrams:/data" plantuml/plantuml:latest -tpng "/data/*.puml"
+	docker run --rm -v "$(CURDIR)/docs/diagrams:/data" plantuml/plantuml:latest -tpng "/data/*.puml"
 	@echo "✅ Diagrams generated in docs/diagrams/"
 
 # ============================================================================
@@ -162,7 +180,7 @@ api-docs-serve:
 # ============================================================================
 
 # Manually trigger Docker image build and push to GHCR
-# Note: Normally triggered by GitHub Actions on push to main
+# Note: normally done by GitHub Actions on every push to master (docker-publish.yml)
 docker-publish:
 	@echo "📦 Building Docker images for publishing..."
 	@docker build -t ghcr.io/$(GITHUB_REPOSITORY_OWNER)/multi-agent-orchestrator-backend:latest ./backend
@@ -178,15 +196,15 @@ docker-publish:
 
 # View backend logs
 logs:
-	@docker-compose logs -f backend
+	@$(COMPOSE) logs -f backend
 
 # Open shell in backend container
 shell:
-	@docker-compose exec backend /bin/bash
+	@$(COMPOSE) exec backend /bin/bash
 # Register built-in tools (web search, Wikipedia, etc.)
 setup-tools:
 	@echo "🔧 Registering built-in tools..."
-	@docker-compose exec -T backend bash -c "export PYTHONPATH=/app && python scripts/register_builtin_tools.py"
+	@$(COMPOSE) exec -T backend bash -c "export PYTHONPATH=/app && python scripts/register_builtin_tools.py"
 	@echo "✅ Tools registered! Use 'curl http://localhost:8001/api/v1/tools' to see them"
 
 # ============================================================================

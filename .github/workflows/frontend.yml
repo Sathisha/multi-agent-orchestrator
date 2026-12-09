@@ -1,4 +1,4 @@
-# Frontend checks, and the typed API client contract:
+# Frontend checks (ESLint, tsc, vitest, build), and the typed API client contract:
 # docs/api/openapi.json (exported from the backend) and frontend/src/api/generated/schema.ts
 # (generated from it) must both match the code. Fix a failure with `make api-client`.
 name: Frontend
@@ -51,7 +51,7 @@ jobs:
           fi
 
   checks:
-    name: Type check, tests and build
+    name: Lint, type check, tests and build
     runs-on: ubuntu-latest
     timeout-minutes: 15
     defaults:
@@ -65,6 +65,7 @@ jobs:
           node-version: 22
 
       - run: npm ci --no-audit --no-fund
+      - run: npm run lint
       - run: npx tsc --noEmit
       - run: npm test
       - run: npx vite build

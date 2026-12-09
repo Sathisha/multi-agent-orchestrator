@@ -22,7 +22,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | cyclonedx-bom | 9.0.2 | dev | Apache-2.0 | CycloneDX SBOM generation | low | 2026-12-06 |  |
 | email-validator | 2.4.0 | runtime | Unlicense | EmailStr validation | medium | 2026-12-06 |  |
 | fastapi | 0.165.2 | runtime | MIT | HTTP API framework | high | 2026-12-06 |  |
-| flake8 | 7.5.0 | dev | MIT | Linter | low | 2026-12-06 |  |
 | google-genai | 1.75.0 | runtime | Apache-2.0 | Google Gemini SDK | medium | 2026-12-06 |  |
 | httpx | 0.29.0 | runtime | BSD-3-Clause | HTTP client for LLM providers and tools | high | 2026-12-06 |  |
 | hypothesis | 6.170.29 | dev | MPL-2.0 | Property-based tests | low | 2026-12-06 |  |
@@ -53,12 +52,13 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | pytz | 2026.6 | runtime | MIT | Time zones for the datetime tool | low | 2026-12-06 |  |
 | redis | 8.2.0 | runtime | MIT | Redis client for cache and sessions | medium | 2026-12-06 |  |
 | requests | 2.34.2 | runtime | Apache-2.0 | HTTP client for built-in web tools | high | 2026-12-06 |  |
+| ruff | 0.17.6 | dev | MIT | Linter (CI) | low | 2026-12-07 |  |
 | sentence-transformers | 6.3.0 | extra: local-embeddings | not installed (see SBOM) | Local embeddings (optional extra, pulls in PyTorch) | medium | 2026-12-06 |  |
 | sqlalchemy | 2.0.59 | runtime | MIT | ORM and SQL toolkit | medium | 2026-12-06 |  |
 | structlog | 26.1.0 | runtime | MIT OR Apache-2.0 | Structured logging | low | 2026-12-06 |  |
 | uvicorn | 0.55.0 | runtime | BSD-3-Clause | ASGI server | high | 2026-12-06 |  |
 
-<details><summary>170 transitive Python packages</summary>
+<details><summary>167 transitive Python packages</summary>
 
 | Name | Version | Licence |
 |---|---|---|
@@ -130,7 +130,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | mako | 1.4.3 | MIT |
 | markdown-it-py | 4.3.0 | MIT License |
 | markupsafe | 3.0.4 | BSD-3-Clause |
-| mccabe | 0.7.0 | Expat license |
 | mcp-types | 2.3.0 | MIT |
 | mdurl | 0.1.2 | MIT License |
 | mmh3 | 5.3.2 | MIT License |
@@ -177,10 +176,8 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | pyasn1 | 0.6.5 | BSD-2-Clause |
 | pyasn1-modules | 0.4.2 | BSD |
 | pybase64 | 1.5.2 | BSD-2-Clause |
-| pycodestyle | 2.15.0 | MIT |
 | pycparser | 3.12 | BSD-3-Clause |
 | pydantic-core | 2.50.5 | MIT |
-| pyflakes | 4.1.0 | MIT |
 | pygments | 2.21.0 | BSD-2-Clause |
 | pyparsing | 3.3.3 | MIT |
 | pypika | 0.51.1 | Apache License Version 2.0 |
@@ -241,6 +238,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 |---|---|---|---|---|---|---|---|
 | @emotion/react | 11.14.0 | runtime | MIT | CSS-in-JS for MUI | low | 2026-12-06 |  |
 | @emotion/styled | 11.14.1 | runtime | MIT | CSS-in-JS for MUI | low | 2026-12-06 |  |
+| @eslint/js | 9.39.5 | dev | MIT | Core lint rules | low | 2026-12-07 |  |
 | @monaco-editor/react | 4.7.0 | runtime | MIT | Code editor for tools and prompts | medium | 2026-12-06 | dompurify forced to >=3.5.1 via overrides |
 | @mui/icons-material | 5.18.0 | runtime | MIT | Icons | low | 2026-12-06 |  |
 | @mui/material | 5.18.0 | runtime | MIT | UI components | low | 2026-12-06 |  |
@@ -251,8 +249,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | @types/node | 22.20.7 | runtime | MIT | Type definitions | low | 2026-12-06 |  |
 | @types/react | 18.3.32 | runtime | MIT | Type definitions | low | 2026-12-06 |  |
 | @types/react-dom | 18.3.7 | runtime | MIT | Type definitions | low | 2026-12-06 |  |
-| @typescript-eslint/eslint-plugin | 8.74.0 | dev | MIT | Lint rules | low | 2026-12-06 |  |
-| @typescript-eslint/parser | 8.74.0 | dev | MIT | Lint parser | low | 2026-12-06 |  |
 | @vitejs/plugin-react | 6.3.1 | dev | MIT | Vite React plugin | low | 2026-12-06 |  |
 | @vitest/ui | 5.1.2 | dev | MIT | Test UI | low | 2026-12-06 |  |
 | allotment | 1.20.6 | runtime | MIT | Resizable split panes | low | 2026-12-06 |  |
@@ -260,6 +256,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | eslint | 9.39.5 | dev | MIT | Linter | low | 2026-12-06 |  |
 | eslint-plugin-react | 7.37.5 | dev | MIT | Lint rules | low | 2026-12-06 |  |
 | eslint-plugin-react-hooks | 7.1.1 | dev | MIT | Lint rules | low | 2026-12-06 |  |
+| globals | 17.15.0 | dev | MIT | Lint globals | low | 2026-12-07 |  |
 | jsdom | 31.0.1 | dev | MIT | DOM for tests | low | 2026-12-06 |  |
 | jwt-decode | 4.0.0 | runtime | MIT | Reads JWT claims client-side (no verification) | medium | 2026-12-06 |  |
 | openapi-typescript | 7.13.0 | dev | MIT | Generates TypeScript API types from the backend OpenAPI spec | low | 2026-12-07 |  |
@@ -270,12 +267,13 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | reactflow | 11.11.4 | runtime | MIT | Chain graph editor | low | 2026-12-06 |  |
 | recharts | 2.15.4 | runtime | MIT | Charts | low | 2026-12-06 |  |
 | typescript | 5.9.3 | runtime | Apache-2.0 | Type checking and build | low | 2026-12-06 |  |
+| typescript-eslint | 8.74.0 | dev | MIT | TypeScript lint parser and rules | low | 2026-12-07 |  |
 | vite | 8.4.1 | dev | MIT | Dev server and bundler | low | 2026-12-06 |  |
 | vite-tsconfig-paths | 6.1.1 | dev | MIT | Path aliases | low | 2026-12-06 |  |
 | vitest | 5.1.2 | dev | MIT | Test runner | low | 2026-12-06 |  |
 | web-vitals | 3.5.2 | runtime | Apache-2.0 | Performance metrics | low | 2026-12-06 |  |
 
-<details><summary>597 transitive npm packages</summary>
+<details><summary>598 transitive npm packages</summary>
 
 | Name | Version | Licence | Notes |
 |---|---|---|---|
@@ -319,8 +317,8 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | @eslint/config-helpers | 0.4.2 | Apache-2.0 |  |
 | @eslint/core | 0.17.0 | Apache-2.0 |  |
 | @eslint/eslintrc | 3.3.7 | MIT |  |
+| globals | 14.0.0 | MIT |  |
 | ignore | 5.3.2 | MIT |  |
-| @eslint/js | 9.39.5 | MIT |  |
 | @eslint/object-schema | 2.1.7 | Apache-2.0 |  |
 | @eslint/plugin-kit | 0.4.1 | Apache-2.0 |  |
 | @exodus/bytes | 1.16.0 | MIT |  |
@@ -425,6 +423,8 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | @types/react-transition-group | 4.4.12 | MIT |  |
 | @types/trusted-types | 2.0.7 | MIT |  |
 | @types/unist | 3.0.3 | MIT |  |
+| @typescript-eslint/eslint-plugin | 8.74.0 | MIT |  |
+| @typescript-eslint/parser | 8.74.0 | MIT |  |
 | @typescript-eslint/project-service | 8.74.0 | MIT |  |
 | @typescript-eslint/scope-manager | 8.74.0 | MIT |  |
 | @typescript-eslint/tsconfig-utils | 8.74.0 | MIT |  |
@@ -586,7 +586,6 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | get-proto | 1.0.1 | MIT |  |
 | get-symbol-description | 1.1.0 | MIT |  |
 | glob-parent | 6.0.2 | ISC |  |
-| globals | 14.0.0 | MIT |  |
 | globalthis | 1.0.4 | MIT |  |
 | globrex | 0.1.2 | MIT |  |
 | gopd | 1.2.0 | MIT |  |

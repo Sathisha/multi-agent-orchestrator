@@ -184,7 +184,7 @@ fetch(url, {
             <DialogContent>
                 <Typography variant="body2" color="text.secondary" paragraph>
                     Integrate this workflow into your applications using the API endpoint below.
-                    You'll need an API Key for authentication.
+                    You&apos;ll need an API Key for authentication.
                 </Typography>
 
                 {/* API Endpoint Section */}
@@ -229,7 +229,7 @@ fetch(url, {
                                         </IconButton>
                                     </Box>
                                     <Typography variant="caption" display="block" sx={{ mt: 1, color: 'text.secondary' }}>
-                                        Save this key now! You won't be able to see it again.
+                                        Save this key now! You won&apos;t be able to see it again.
                                     </Typography>
                                 </Alert>
                             ) : (

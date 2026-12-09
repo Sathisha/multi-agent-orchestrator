@@ -3,7 +3,7 @@ import {
     Box, Typography, Button, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent,
     DialogActions, TextField, CircularProgress, IconButton, Menu, MenuItem, Chip,
     InputAdornment, ToggleButtonGroup, ToggleButton, Tooltip, Paper, Divider,
-    FormControl, InputLabel, Select, Checkbox, ListItemText, Avatar, Alert
+    FormControl, InputLabel, Select, Checkbox, ListItemText, Avatar
 } from '@mui/material'
 import {
     Add as AddIcon,
@@ -23,8 +23,8 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getUsers, createUser, deleteUser, updateUser,
-    getRoles, CreateUserRequest, UpdateUserRequest,
-    User, UserDetail, Role
+    getRoles, UpdateUserRequest,
+    User, Role
 } from '../api/users'
 
 const DEFAULT_ROLES = [
@@ -43,7 +43,6 @@ const UserManagementWorkspace: React.FC = () => {
     const [searchQuery, setSearchQuery] = useState('')
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
     const [filterStatus, setFilterStatus] = useState<string[]>(['active', 'inactive'])
-    const [filterRoles, setFilterRoles] = useState<string[]>([])
     const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
 
     // Form state for create
@@ -61,7 +60,7 @@ const UserManagementWorkspace: React.FC = () => {
     const [editUserRoles, setEditUserRoles] = useState<string[]>([])
 
     // Queries
-    const { data: roles, isLoading: rolesLoading } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: roles } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
     const availableRoles = (roles && roles.length > 0) ? roles : (DEFAULT_ROLES as unknown as Role[])
     const { data: users, isLoading, refetch } = useQuery({ queryKey: ['users'], queryFn: getUsers })
 

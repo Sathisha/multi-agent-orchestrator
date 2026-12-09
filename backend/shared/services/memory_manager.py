@@ -623,40 +623,8 @@ class MemoryManager:
         
         Returns the number of memories cleaned up.
         """
-        # Get expired memories
-        # Get expired memories - NO OP since no expires_at
+        # Memories have no expiry column yet, so there is nothing to clean up.
         return 0
-        # stmt = select(AgentMemory).where(...)
-        
-        result = await session.execute(stmt)
-        expired_memories = list(result.scalars().all())
-        
-        if not expired_memories:
-            return 0
-        
-        # Group by agent for vector database cleanup
-        memories_by_agent = {}
-        for memory in expired_memories:
-            if memory.agent_id not in memories_by_agent:
-                memories_by_agent[memory.agent_id] = []
-            memories_by_agent[memory.agent_id].append(memory.id)
-        
-        # Remove from vector databases
-        for agent_id, memory_ids in memories_by_agent.items():
-            try:
-                collection = await self._get_or_create_collection(agent_id)
-                collection.delete(ids=memory_ids)
-            except Exception as e:
-                self.logger.warning(f"Failed to delete expired memories from vector database: {e}")
-        
-        # Remove from SQL database
-        for memory in expired_memories:
-            await session.delete(memory)
-        
-        await session.commit()
-        
-        self.logger.info(f"Cleaned up {len(expired_memories)} expired memories")
-        return len(expired_memories)
     
     async def get_memory_statistics(
         self,
