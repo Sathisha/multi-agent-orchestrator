@@ -35,6 +35,7 @@ import Editor from '@monaco-editor/react'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { isBlockedStatus } from '../utils/guardrails'
 import PermissionGuard from '../components/PermissionGuard'
+import AgentMemoryPanel from '../components/agents/AgentMemoryPanel'
 import { ACCESS } from '../auth/permissions'
 import { usePermissions } from '../hooks/usePermissions'
 
@@ -59,6 +60,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const queryClient = useQueryClient()
     const { hasPermission } = usePermissions()
     const canExecute = hasPermission(ACCESS.agents.execute)
+    const canManage = hasPermission(ACCESS.agents.manage)
     const chatEndRef = useRef<HTMLDivElement>(null)
 
     const [activeTab, setActiveTab] = useState(0)
@@ -590,6 +592,7 @@ const AgentDetailWorkspace: React.FC = () => {
                     <Tab icon={<SettingsIcon sx={{ fontSize: 18 }} />} iconPosition="start" label="Configuration" />
                     <Tab icon={<Security sx={{ fontSize: 18 }} />} iconPosition="start" label="Access Control" />
                     <Tab icon={<MenuBook sx={{ fontSize: 18 }} />} iconPosition="start" label="Knowledge Base" />
+                    <Tab icon={<Psychology sx={{ fontSize: 18 }} />} iconPosition="start" label="Memory" />
                 </Tabs>
             </Box>
 
@@ -1344,6 +1347,17 @@ const AgentDetailWorkspace: React.FC = () => {
                         </CardContent>
                     </Card>
                 </Box>
+            </TabPanel>
+
+            {/* Memory Tab */}
+            <TabPanel value={activeTab} index={6}>
+                {agentId && (
+                    <AgentMemoryPanel
+                        agentId={agentId}
+                        canManage={canManage}
+                        memoryEnabled={capabilities.context_memory_enabled}
+                    />
+                )}
             </TabPanel>
 
             {/* Snackbar for notifications */}

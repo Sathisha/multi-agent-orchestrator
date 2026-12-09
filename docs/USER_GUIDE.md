@@ -83,6 +83,9 @@ Agents are the autonomous workers that execute tasks.
 7. **Tools**: Select tools the agent can use (e.g., `web_search`, `calculator`). Built-in tools always work; tools you write yourself only run when an admin has enabled custom tools (see [TOOLS.md](TOOLS.md)).
 8. Click **Create Agent**.
 
+### 🧠 Memory
+Agents remember earlier conversations in the same session. Open an agent and choose the **Memory** tab to see what it has stored. Users who can manage agents can delete a single memory or **Clear all**. To stop an agent storing memories, turn off **Context Memory Enabled** on the **Configuration** tab. See [MEMORY.md](MEMORY.md).
+
 ### 🛡️ Guardrails
 Every run is checked: your message before the model sees it, any documents, memories and tool results it retrieves, and the answer before it is shown. If something is unsafe the run stops with a **Blocked** notice saying which check stopped it. Guardrails can't be turned off, but an agent can relax PII handling or add blocked topics. See [GUARDRAILS.md](GUARDRAILS.md).
 

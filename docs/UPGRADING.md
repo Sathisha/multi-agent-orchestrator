@@ -38,6 +38,15 @@ The backend runs the Alembic migrations on start (`ENABLE_MIGRATIONS=true`). The
 - widen and encrypt `llm_models.api_key`;
 - give every active user without a role the default `standard_user` role.
 
+**Agent memories are kept.** Their Chroma collections were named `tenant_<t>_agent_<agent_id>` and are now `agent_<agent_id>`. Nothing needs doing: each agent's collection is renamed the first time the agent uses memory. To rename them all at once (for example before your next ChromaDB backup), run
+
+```bash
+docker compose exec backend python scripts/migrate_memory_collections.py --dry-run   # shows what would change
+docker compose exec backend python scripts/migrate_memory_collections.py
+```
+
+It needs no embedding model and is safe to run twice. If an agent has more than one legacy collection, the `tenant_default_...` one is used and the others are listed and left in place; delete them once you've checked they aren't needed.
+
 On first start Ollama also pulls `llama-guard3:1b` (about 1.6 GB). Agent runs are blocked until it is available.
 
 For the production package, pull the new images and recreate:
@@ -69,6 +78,8 @@ Pull the images even if you only change `.env`: the Ollama image published with 
 | **Native tool calling** is available for OpenAI, Azure OpenAI and Anthropic. | Opt in with `AGENT_RUNTIME_NATIVE_TOOLS=true`. Off by default. |
 | **`POST /api/v1/auth/refresh` takes a JSON body** `{"refresh_token": "..."}` instead of a `?refresh_token=` query parameter, so tokens stay out of URLs and logs. | Send the token in the body. |
 | **`PUT /api/v1/tools/{id}` is a partial update**: only the fields you send change. Tool responses now include `code`, `entry_point`, `timeout_seconds`, `mcp_server_id` and `mcp_tool_name`. `POST /tools/{id}/execute` no longer needs `tool_id` in the body. | Nothing; full bodies still work. |
+| **`GET /api/v1/agents/{id}/memories` returns `{items, total, limit, offset}`** instead of a bare list (it failed with a 500 before), and `limit` is capped at 200. New: `DELETE /agents/{id}/memories/{memory_id}` and `DELETE /agents/{id}/memories`. The old unmounted `/memory/*` routes are gone. | Read `items`. See [MEMORY.md](MEMORY.md). |
+| **The agent page's "Context Memory Enabled" switch now works.** It used to be saved but ignored, so every agent stored memories. | Agents saved with the switch off stop storing and recalling memories. Turn it back on, or set `config.memory_enabled: true`, to keep the old behaviour. |
 | **Role and permission responses** under `/auth/roles` and `/auth/permissions` now include `display_name`, `is_system_role`, `permission_level`, `resource` and `action`; user responses include `status`. | Nothing. |
 
 ### What changes for developers

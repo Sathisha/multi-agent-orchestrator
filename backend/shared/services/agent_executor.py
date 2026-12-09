@@ -179,6 +179,22 @@ class AgentLifecycleManager:
 lifecycle_manager = AgentLifecycleManager()
 
 
+def memory_enabled_for(config: Dict[str, Any]) -> bool:
+    """Whether a run recalls and stores memories.
+
+    `memory_enabled` in the config wins; otherwise the agent page's
+    "Context Memory Enabled" switch (capabilities.context_memory_enabled);
+    on by default.
+    """
+    config = config or {}
+    if "memory_enabled" in config:
+        return bool(config["memory_enabled"])
+    capabilities = config.get("capabilities")
+    if isinstance(capabilities, dict) and "context_memory_enabled" in capabilities:
+        return bool(capabilities["context_memory_enabled"])
+    return True
+
+
 class AgentExecutorService(BaseService):
     """Service for executing agents with lifecycle management."""
     
@@ -473,7 +489,7 @@ class AgentExecutorService(BaseService):
 
             # Guardrails, Memory... (Simplified logic for brevity but preserving key flows)
             memory_context = []
-            memory_enabled = context.config.get("memory_enabled", True)
+            memory_enabled = memory_enabled_for(context.config)
             logger.debug(f"[EXEC-LOGIC] Memory enabled: {memory_enabled}")
             
             if memory_enabled:
@@ -725,7 +741,7 @@ class AgentExecutorService(BaseService):
             response_content = output_decision.text
             
             # Store memory
-            if context.config.get("memory_enabled", True) and context.session_id and self.memory_service is not None:
+            if memory_enabled and context.session_id and self.memory_service is not None:
                 logger.debug(f"[EXEC-LOGIC] Storing memory for execution {context.execution_id}")
                 await self.memory_service.store_memory(
                     agent_id=context.agent_id,

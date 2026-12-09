@@ -119,42 +119,108 @@ class MemoryManager:
             
             if self.config.embedding_provider == "openai":
                 self.logger.info(f"Initializing OpenAI embedding provider: {self.config.embedding_model}")
-                self._embedding_provider = OpenAIEmbeddingProvider(
+                provider = OpenAIEmbeddingProvider(
                     api_key=self.config.openai_api_key,
                     model=self.config.embedding_model
                 )
             elif self.config.embedding_provider == "ollama":
                 self.logger.info(f"Initializing Ollama embedding provider: {self.config.embedding_model} at {self.config.ollama_base_url}")
-                self._embedding_provider = OllamaEmbeddingProvider(
+                provider = OllamaEmbeddingProvider(
                     base_url=self.config.ollama_base_url,
                     model=self.config.embedding_model
                 )
             else:  # local
                 self.logger.info(f"Initializing local embedding model: {self.config.embedding_model}")
-                self._embedding_provider = LocalEmbeddingProvider(
+                provider = LocalEmbeddingProvider(
                     model_name=self.config.embedding_model
                 )
             
-            await self._embedding_provider.initialize()
+            await provider.initialize()
+            self._embedding_provider = provider
             
-            # Initialize Chroma vector database
-            self.logger.info(f"Initializing Chroma database at: {self.config.vector_db_path}")
-            os.makedirs(self.config.vector_db_path, exist_ok=True)
-            
-            self._chroma_client = chromadb.PersistentClient(
-                path=self.config.vector_db_path,
-                settings=Settings(
-                    anonymized_telemetry=False,
-                    allow_reset=True
-                )
-            )
-            
+            self.ensure_vector_store()
+
             self.logger.info("Memory management system initialized successfully")
             
         except Exception as e:
             self.logger.error(f"Failed to initialize memory management system: {e}")
             raise
     
+    def ensure_vector_store(self) -> None:
+        """Open the Chroma database if it isn't open yet (no embedding model needed)."""
+        if self._chroma_client is not None:
+            return
+        self.logger.info(f"Initializing Chroma database at: {self.config.vector_db_path}")
+        os.makedirs(self.config.vector_db_path, exist_ok=True)
+        self._chroma_client = chromadb.PersistentClient(
+            path=self.config.vector_db_path,
+            settings=Settings(
+                anonymized_telemetry=False,
+                allow_reset=True
+            )
+        )
+
+    def _collection_names(self) -> List[str]:
+        """Names of all Chroma collections. Errors propagate."""
+        existing = self._chroma_client.list_collections()
+        return [c if isinstance(c, str) else getattr(c, "name", "") for c in existing]
+
+    def _agent_collection_names(self, agent_id: str) -> List[str]:
+        """The agent's collection and any legacy tenant_<t>_agent_<a> ones that exist."""
+        current = self._get_collection_name(agent_id)
+        suffix = f"_agent_{agent_id}"
+        return [
+            n for n in self._collection_names()
+            if n == current or (n.startswith("tenant_") and n.endswith(suffix))
+        ]
+
+    def delete_agent_vectors(self, agent_id: str, memory_ids: Optional[List[str]] = None) -> None:
+        """Remove an agent's memory vectors from Chroma.
+
+        With memory_ids, only those entries go; without, the agent's whole
+        collection (and any legacy tenant-named one) is dropped. Errors
+        propagate so callers can stop before touching the database.
+        """
+        self.ensure_vector_store()
+        for name in self._agent_collection_names(agent_id):
+            if memory_ids is None:
+                self._chroma_client.delete_collection(name)
+                self._collections.pop(name, None)
+            elif memory_ids:
+                self._chroma_client.get_collection(name).delete(ids=list(memory_ids))
+
+    def migrate_legacy_collections(self, dry_run: bool = False) -> Dict[str, Any]:
+        """Rename every tenant_<t>_agent_<a> collection to agent_<a>.
+
+        Uses the same rules as the rename on first use: if an agent has
+        several legacy collections, tenant "default" wins and the others are
+        left in place; an existing agent_<a> collection is never replaced.
+        Returns {"renamed": [[old, new], ...], "skipped": [name, ...]}.
+        """
+        self.ensure_vector_store()
+        names = set(self._collection_names())
+        by_agent: Dict[str, List[str]] = {}
+        for name in names:
+            if name.startswith("tenant_") and "_agent_" in name:
+                agent_id = name.rsplit("_agent_", 1)[1]
+                if agent_id:
+                    by_agent.setdefault(agent_id, []).append(name)
+
+        renamed: List[List[str]] = []
+        skipped: List[str] = []
+        for agent_id, legacy in sorted(by_agent.items()):
+            target = self._get_collection_name(agent_id)
+            legacy.sort(key=lambda n: (n != f"tenant_default_agent_{agent_id}", n))
+            if target in names:
+                skipped.extend(legacy)
+                continue
+            if not dry_run:
+                self._chroma_client.get_collection(legacy[0]).modify(name=target)
+                self._collections.pop(legacy[0], None)
+            renamed.append([legacy[0], target])
+            skipped.extend(legacy[1:])
+        return {"renamed": renamed, "skipped": skipped}
+
     def _get_collection_name(self, agent_id: str) -> str:
         """Chroma collection name for an agent's memories."""
         return f"agent_{agent_id}"
@@ -776,24 +842,38 @@ class MemoryManagerService(BaseService):
 _memory_manager: Optional[MemoryManager] = None
 
 
-async def get_memory_manager() -> MemoryManager:
-    """Get the global memory manager instance."""
-    global _memory_manager
-    
-    if _memory_manager is None:
-        # Load settings and create config
-        from ..config.settings import get_settings
-        settings = get_settings()
-        
-        config = MemoryConfig(
-            embedding_provider=settings.memory.embedding_provider,
-            embedding_model=settings.memory.embedding_model,
-            openai_api_key=settings.memory.openai_api_key,
-            ollama_base_url=settings.memory.ollama_base_url,
-            vector_db_path=settings.memory.vector_db_path
-        )
+def _memory_config_from_settings() -> MemoryConfig:
+    from ..config.settings import get_settings
+    settings = get_settings()
+    return MemoryConfig(
+        embedding_provider=settings.memory.embedding_provider,
+        embedding_model=settings.memory.embedding_model,
+        openai_api_key=settings.memory.openai_api_key,
+        ollama_base_url=settings.memory.ollama_base_url,
+        vector_db_path=settings.memory.vector_db_path
+    )
 
-        _memory_manager = MemoryManager(config)
+
+def get_memory_store() -> MemoryManager:
+    """The global memory manager with only its vector store open.
+
+    For reading or deleting stored memories, which needs no embedding model.
+    """
+    global _memory_manager
+
+    if _memory_manager is None:
+        _memory_manager = MemoryManager(_memory_config_from_settings())
+    _memory_manager.ensure_vector_store()
+    return _memory_manager
+
+
+async def get_memory_manager() -> MemoryManager:
+    """Get the global memory manager instance, with its embedding model ready."""
+    global _memory_manager
+
+    if _memory_manager is None:
+        _memory_manager = MemoryManager(_memory_config_from_settings())
+    if _memory_manager._embedding_provider is None:
         await _memory_manager.initialize()
 
     return _memory_manager

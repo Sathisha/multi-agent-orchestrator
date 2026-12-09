@@ -752,7 +752,7 @@ export interface paths {
         };
         /**
          * List Memories
-         * @description List agent memories
+         * @description List an agent's memories, newest first
          */
         get: operations["list_memories_api_v1_agents__agent_id__memories_get"];
         put?: never;
@@ -761,7 +761,31 @@ export interface paths {
          * @description Create agent memory
          */
         post: operations["create_memory_api_v1_agents__agent_id__memories_post"];
-        delete?: never;
+        /**
+         * Clear Memories
+         * @description Delete all of an agent's memories (database rows and vectors)
+         */
+        delete: operations["clear_memories_api_v1_agents__agent_id__memories_delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/memories/{memory_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Memory
+         * @description Delete one of an agent's memories
+         */
+        delete: operations["delete_memory_api_v1_agents__agent_id__memories__memory_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -2957,6 +2981,22 @@ export interface components {
             /** Completed At */
             completed_at?: string | null;
         };
+        /** AgentMemoryClearResponse */
+        AgentMemoryClearResponse: {
+            /** Deleted */
+            deleted: number;
+        };
+        /** AgentMemoryListResponse */
+        AgentMemoryListResponse: {
+            /** Items */
+            items: components["schemas"]["AgentMemoryResponse"][];
+            /** Total */
+            total: number;
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+        };
         /** AgentMemoryRequest */
         AgentMemoryRequest: {
             /** Content */
@@ -2986,13 +3026,13 @@ export interface components {
              */
             agent_id: string;
             /** Session Id */
-            session_id: string | null;
+            session_id?: string | null;
             /** Memory Type */
             memory_type: string;
             /** Content */
             content: string;
             /** Metadata */
-            metadata: Record<string, any> | null;
+            metadata?: Record<string, any> | null;
             /** Importance Score */
             importance_score?: number | null;
             /**
@@ -6868,7 +6908,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AgentMemoryResponse"][];
+                    "application/json": components["schemas"]["AgentMemoryListResponse"];
                 };
             };
             /** @description Validation Error */
@@ -6905,6 +6945,67 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["AgentMemoryResponse"];
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    clear_memories_api_v1_agents__agent_id__memories_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AgentMemoryClearResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_memory_api_v1_agents__agent_id__memories__memory_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+                memory_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

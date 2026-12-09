@@ -551,7 +551,7 @@ class GuardrailsService(BaseService):
     
     def __init__(self, session: AsyncSession):
         super().__init__(session, AuditLog)
-        self.engine = GuardrailsEngine(self.session) # Use a single engine since no tenant
+        self.engine = GuardrailsEngine(self.session)
     
     async def validate_agent_input(
         self,
