@@ -15,7 +15,8 @@ import {
     Error as ErrorIcon,
     Cancel as CancelIcon,
     Refresh as RefreshIcon,
-    GppBad as BlockedIcon
+    GppBad as BlockedIcon,
+    HourglassTop as WaitingIcon
 } from '@mui/icons-material'
 import { ChainExecutionListItem } from '../../types/chain'
 
@@ -32,6 +33,7 @@ const getStatusIcon = (status: string) => {
         case 'completed': return <CheckIcon fontSize="small" color="success" />
         case 'failed': return <ErrorIcon fontSize="small" color="error" />
         case 'blocked': return <BlockedIcon fontSize="small" color="warning" />
+        case 'awaiting_approval': return <WaitingIcon fontSize="small" color="info" />
         case 'cancelled': return <CancelIcon fontSize="small" color="disabled" />
         case 'running': return <CircularProgress size={16} />
         default: return <PlayIcon fontSize="small" color="action" />
@@ -96,7 +98,7 @@ const ExecutionHistory: React.FC<ExecutionHistoryProps> = ({
                                             <Chip
                                                 label={exec.status}
                                                 size="small"
-                                                color={exec.status === 'completed' ? 'success' : exec.status === 'failed' ? 'error' : exec.status === 'blocked' ? 'warning' : 'default'}
+                                                color={exec.status === 'completed' ? 'success' : exec.status === 'failed' ? 'error' : exec.status === 'blocked' ? 'warning' : exec.status === 'awaiting_approval' ? 'info' : 'default'}
                                                 sx={{ height: 20, fontSize: '0.6rem' }}
                                             />
                                             {exec.duration_seconds != null && (

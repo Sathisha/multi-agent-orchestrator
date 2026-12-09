@@ -46,6 +46,11 @@ def mcp_tool_registry_name(server_name: str, tool_name: str) -> str:
     return f"{server_name}_{tool_name}"
 
 
+def mcp_tool_is_read_only(annotations: Optional[Dict[str, Any]]) -> bool:
+    """The MCP readOnlyHint annotation (false when absent, as in the spec)."""
+    return isinstance(annotations, dict) and annotations.get("readOnlyHint") is True
+
+
 async def sync_discovered_tools(session: AsyncSession, server: MCPServer, discovered: List[Dict[str, Any]]) -> None:
     """Create, update or retire the Tool rows for a server's tools."""
     result = await session.execute(select(Tool).where(Tool.mcp_server_id == server.id))
@@ -67,6 +72,9 @@ async def sync_discovered_tools(session: AsyncSession, server: MCPServer, discov
                 created_by=server.created_by,
                 updated_by=server.updated_by,
             )
+            # New MCP tools need a person's approval unless the server says
+            # they only read. Later syncs keep whatever an admin chose.
+            tool.requires_approval = not mcp_tool_is_read_only(info.get("annotations"))
             session.add(tool)
         tool.description = info.get("description") or info.get("title") or ""
         tool.input_schema = info.get("input_schema") or {"type": "object", "properties": {}}

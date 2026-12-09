@@ -85,6 +85,9 @@ services:
       - AGENT_RUNTIME_NATIVE_TOOLS=${AGENT_RUNTIME_NATIVE_TOOLS:-false}
       - AGENT_RUNTIME_MAX_STEPS=${AGENT_RUNTIME_MAX_STEPS:-5}
       - AGENT_RUNTIME_MAX_TOOL_CALLS=${AGENT_RUNTIME_MAX_TOOL_CALLS:-10}
+      # Tool approvals: calls to tools marked "needs approval" wait for a person (docs/CONFIGURATION.md)
+      - TOOL_APPROVAL_TIMEOUT_HOURS=${TOOL_APPROVAL_TIMEOUT_HOURS:-24}
+      - TOOL_APPROVAL_ALLOW_SELF_APPROVAL=${TOOL_APPROVAL_ALLOW_SELF_APPROVAL:-true}
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       # First admin account. With no password set, a random one is generated and printed once in the backend log.
       - SEED_ADMIN_EMAIL=${SEED_ADMIN_EMAIL:-admin@example.com}

@@ -1,0 +1,211 @@
+import React, { useState } from 'react'
+import {
+    Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
+    Paper, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField,
+    Tooltip, Typography,
+} from '@mui/material'
+import { Check as ApproveIcon, Close as RejectIcon, Refresh as RefreshIcon } from '@mui/icons-material'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { approveToolCall, listToolApprovals, rejectToolCall, ToolApproval, ToolApprovalStatus } from '../api/toolApprovals'
+import { formatArguments } from '../utils/approvals'
+
+export const APPROVALS_QUERY_KEY = ['toolApprovals']
+const POLL_MS = 10000
+
+const STATUS_COLOR: Record<string, 'default' | 'info' | 'success' | 'error' | 'warning'> = {
+    pending: 'info',
+    approved: 'success',
+    rejected: 'error',
+    expired: 'warning',
+}
+
+function errorText(error: unknown): string {
+    const detail = (error as { response?: { data?: { detail?: unknown } } })?.response?.data?.detail
+    return typeof detail === 'string' ? detail : 'Request failed'
+}
+
+const when = (value?: string | null) => (value ? new Date(value).toLocaleString() : '')
+
+interface Decision {
+    approval: ToolApproval
+    approve: boolean
+}
+
+/** Tool calls that wait for a person, and the decisions made on earlier ones. */
+const ApprovalsWorkspace: React.FC = () => {
+    const queryClient = useQueryClient()
+    const [tab, setTab] = useState<'pending' | 'all'>('pending')
+    const [decision, setDecision] = useState<Decision | null>(null)
+    const [reason, setReason] = useState('')
+    const [message, setMessage] = useState<{ severity: 'success' | 'error', text: string } | null>(null)
+
+    const status: ToolApprovalStatus | undefined = tab === 'pending' ? 'pending' : undefined
+    const { data, isLoading, isError, error, refetch, isFetching } = useQuery({
+        queryKey: [...APPROVALS_QUERY_KEY, tab],
+        queryFn: () => listToolApprovals(status, 100),
+        refetchInterval: POLL_MS,
+    })
+
+    const decide = useMutation({
+        mutationFn: ({ approval, approve }: Decision) =>
+            (approve ? approveToolCall : rejectToolCall)(approval.id, reason.trim() || undefined),
+        onSuccess: (result) => {
+            setMessage({
+                severity: 'success',
+                text: `${result.tool_name} ${result.status}. The run continues in the background.`,
+            })
+            setDecision(null)
+            setReason('')
+            queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEY })
+        },
+        onError: (e) => {
+            setDecision(null)
+            setMessage({ severity: 'error', text: errorText(e) })
+            queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEY })
+        },
+    })
+
+    const items = data?.items ?? []
+
+    return (
+        <Box sx={{ p: 3, height: '100%', overflow: 'auto' }}>
+            <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
+                <Typography variant="h5" sx={{ color: '#cccccc' }}>Tool approvals</Typography>
+                <Tooltip title="Refresh">
+                    <span>
+                        <Button size="small" startIcon={<RefreshIcon />} onClick={() => refetch()} disabled={isFetching}>
+                            Refresh
+                        </Button>
+                    </span>
+                </Tooltip>
+            </Box>
+            <Typography variant="body2" sx={{ color: '#969696', mb: 2 }}>
+                Agents stop and wait here before they run a tool marked &ldquo;Needs approval&rdquo;. Approving runs the call
+                once; rejecting tells the agent it was not run. Either way the run then finishes on its own.
+            </Typography>
+
+            <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
+                <Tab value="pending" label={`Waiting${tab === 'pending' && data ? ` (${data.total})` : ''}`} />
+                <Tab value="all" label="All" />
+            </Tabs>
+
+            {message && (
+                <Alert severity={message.severity} onClose={() => setMessage(null)} sx={{ mb: 2 }}>
+                    {message.text}
+                </Alert>
+            )}
+            {isError && <Alert severity="error" sx={{ mb: 2 }}>{errorText(error)}</Alert>}
+
+            {isLoading ? (
+                <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}><CircularProgress /></Box>
+            ) : items.length === 0 ? (
+                <Typography sx={{ color: '#969696' }}>
+                    {tab === 'pending' ? 'Nothing is waiting for approval.' : 'No tool calls have needed approval yet.'}
+                </Typography>
+            ) : (
+                <TableContainer component={Paper} sx={{ backgroundColor: '#252526' }}>
+                    <Table size="small">
+                        <TableHead>
+                            <TableRow>
+                                <TableCell>Tool</TableCell>
+                                <TableCell>Arguments</TableCell>
+                                <TableCell>Agent</TableCell>
+                                <TableCell>Requested</TableCell>
+                                <TableCell>Status</TableCell>
+                                <TableCell align="right">Decision</TableCell>
+                            </TableRow>
+                        </TableHead>
+                        <TableBody>
+                            {items.map((a) => (
+                                <TableRow key={a.id} data-testid="approval-row">
+                                    <TableCell><Chip size="small" label={a.tool_name} /></TableCell>
+                                    <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', maxWidth: 360, wordBreak: 'break-all' }}>
+                                        <Tooltip title={<pre style={{ margin: 0 }}>{JSON.stringify(a.arguments, null, 2)}</pre>}>
+                                            <span>{formatArguments(a.arguments)}</span>
+                                        </Tooltip>
+                                    </TableCell>
+                                    <TableCell>
+                                        {a.agent_name || '—'}
+                                        {a.chain_node_id && (
+                                            <Typography variant="caption" component="div" sx={{ color: '#969696' }}>
+                                                workflow node {a.chain_node_id}
+                                            </Typography>
+                                        )}
+                                    </TableCell>
+                                    <TableCell>
+                                        {when(a.created_at)}
+                                        <Typography variant="caption" component="div" sx={{ color: '#969696' }}>
+                                            {a.requested_by_email || 'unknown user'}
+                                            {a.status === 'pending' && a.expires_at ? ` · expires ${when(a.expires_at)}` : ''}
+                                        </Typography>
+                                    </TableCell>
+                                    <TableCell>
+                                        <Chip size="small" label={a.status} color={STATUS_COLOR[a.status] || 'default'} />
+                                        {a.decided_at && a.status !== 'pending' && (
+                                            <Typography variant="caption" component="div" sx={{ color: '#969696' }}>
+                                                {a.decided_by_email ? `${a.decided_by_email}, ` : ''}{when(a.decided_at)}
+                                                {a.decision_reason ? ` · ${a.decision_reason}` : ''}
+                                            </Typography>
+                                        )}
+                                    </TableCell>
+                                    <TableCell align="right">
+                                        {a.status === 'pending' && (
+                                            <Box sx={{ display: 'flex', gap: 1, justifyContent: 'flex-end' }}>
+                                                <Button size="small" variant="contained" color="success" startIcon={<ApproveIcon />}
+                                                    onClick={() => setDecision({ approval: a, approve: true })}>
+                                                    Approve
+                                                </Button>
+                                                <Button size="small" variant="outlined" color="error" startIcon={<RejectIcon />}
+                                                    onClick={() => setDecision({ approval: a, approve: false })}>
+                                                    Reject
+                                                </Button>
+                                            </Box>
+                                        )}
+                                    </TableCell>
+                                </TableRow>
+                            ))}
+                        </TableBody>
+                    </Table>
+                </TableContainer>
+            )}
+
+            <Dialog open={!!decision} onClose={() => !decide.isPending && setDecision(null)} fullWidth maxWidth="sm">
+                <DialogTitle>
+                    {decision?.approve ? 'Approve' : 'Reject'} {decision?.approval.tool_name}?
+                </DialogTitle>
+                <DialogContent>
+                    <Typography variant="body2" sx={{ mb: 1 }}>
+                        {decision?.approve
+                            ? 'The tool runs once with these arguments, then the agent carries on.'
+                            : 'The tool does not run. The agent is told it was rejected, with your reason.'}
+                    </Typography>
+                    <Box component="pre" sx={{ fontSize: '0.75rem', p: 1, backgroundColor: 'rgba(0,0,0,0.2)', overflow: 'auto', maxHeight: 200 }}>
+                        {JSON.stringify(decision?.approval.arguments ?? {}, null, 2)}
+                    </Box>
+                    <TextField
+                        fullWidth
+                        size="small"
+                        label="Reason (optional)"
+                        value={reason}
+                        onChange={(e) => setReason(e.target.value)}
+                        inputProps={{ maxLength: 2000 }}
+                        sx={{ mt: 1 }}
+                    />
+                </DialogContent>
+                <DialogActions>
+                    <Button onClick={() => setDecision(null)} disabled={decide.isPending}>Cancel</Button>
+                    <Button
+                        variant="contained"
+                        color={decision?.approve ? 'success' : 'error'}
+                        disabled={decide.isPending}
+                        onClick={() => decision && decide.mutate(decision)}
+                    >
+                        {decision?.approve ? 'Approve' : 'Reject'}
+                    </Button>
+                </DialogActions>
+            </Dialog>
+        </Box>
+    )
+}
+
+export default ApprovalsWorkspace

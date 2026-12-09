@@ -43,6 +43,8 @@ class AuditEventType(str, Enum):
     TOOL_UPDATED = "tool_updated"
     TOOL_DELETED = "tool_deleted"
     TOOL_EXECUTED = "tool_executed"
+    TOOL_APPROVAL_REQUESTED = "tool_approval_requested"
+    TOOL_APPROVAL_DECIDED = "tool_approval_decided"
     # MCP
     MCP_SERVER_CONNECTED = "mcp_server_connected"
     MCP_SERVER_DISCONNECTED = "mcp_server_disconnected"

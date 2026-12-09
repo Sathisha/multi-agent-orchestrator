@@ -1,5 +1,3 @@
-import ast
-import json
 import logging
 import uuid
 from datetime import datetime
@@ -13,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from shared.database.connection import get_async_db
 from shared.models.chat import ChatSession, ChatMessage, MessageRole
-from shared.models.chain import Chain
+from shared.models.chain import Chain, ChainExecutionStatus
 from shared.schemas.chat import (
     ChatSessionCreate, ChatSessionResponse, 
     ChatMessageCreate, ChatMessageResponse
@@ -21,6 +19,7 @@ from shared.schemas.chat import (
 from shared.api.auth import get_current_user
 from shared.models.user import User
 from shared.services.chain_orchestrator import ChainOrchestratorService, ChainExecutionError, ChainNodeBlockedError
+from shared.services.chat_response import awaiting_approval_message, response_text_from_output
 from shared.api.v1.endpoints.chains import get_chain_orchestrator_service
 
 logger = logging.getLogger(__name__)
@@ -166,76 +165,28 @@ async def send_message(
             input_data=chain_input,
             execution_name=f"Chat Execution {user_msg.id}",
             timeout_seconds=300,
-            model_override=model_override
+            model_override=model_override,
+            user_id=current_user.id,
         )
         
         # Check execution status
         await session.refresh(execution)
         
-        output_data = execution.output_data or {}
-        logger.info(f"DEBUG: output_data type: {type(output_data)}")
-        logger.info(f"DEBUG: output_data full: {output_data}")
+        if execution.status == ChainExecutionStatus.AWAITING_APPROVAL:
+            waiting = awaiting_approval_message(execution)
+            msg = ChatMessage(
+                session_id=session_id,
+                role=MessageRole.ASSISTANT,
+                content=waiting["content"],
+                execution_id=execution.id,
+                message_metadata=waiting["message_metadata"],
+            )
+            session.add(msg)
+            await session.commit()
+            await session.refresh(msg)
+            return msg
 
-        # Heuristic to find the response text
-        response_text = None
-        if isinstance(output_data, dict):
-            # 0. SACP Top-level 'message' check (Standard Agent Communication Protocol)
-            if "message" in output_data and isinstance(output_data["message"], str):
-                 response_text = output_data["message"]
-
-            # 1. Try nested data fields if top-level SACP message not found
-            if not response_text:
-                data_dict = output_data.get("data")
-                if isinstance(data_dict, dict):
-                    # Prioritize 'message' (final human readable answer)
-                    if "message" in data_dict and isinstance(data_dict["message"], str):
-                        response_text = data_dict["message"]
-                    # Then 'result' (structured outcome)
-                    elif "result" in data_dict and isinstance(data_dict["result"], str):
-                        response_text = data_dict["result"]
-                    # Fallback to 'raw_output' (if parsing failed or no structured answer)
-                    elif "raw_output" in data_dict and isinstance(data_dict["raw_output"], str):
-                        response_text = data_dict["raw_output"]
-
-            # 2. Try top-level common fields if nested lookup failed
-            if not response_text:
-                # Prefer 'output', 'response', 'text', 'answer', 'content'
-                for key in ['output', 'response', 'text', 'answer', 'content']:
-                    if key in output_data and isinstance(output_data[key], str):
-                        val = output_data[key]
-                        # Check if the string itself resembles a dict/json
-                        # Fix precedence: check startswith AND (contains keywords)
-                        if isinstance(val, str) and val.strip().startswith("{") and ("result" in val or "message" in val or "thought" in val):
-                            try:
-                                # Try to clean potential python dict string (single quotes) or json (double quotes)
-                                # Use literal_eval for python-style dicts (common in logs/repr)
-                                parsed = ast.literal_eval(val) if "'" in val else json.loads(val)
-                                
-                                if isinstance(parsed, dict):
-                                    # Extract message > result > raw content
-                                    if "message" in parsed and isinstance(parsed["message"], str) and parsed["message"].strip():
-                                        response_text = parsed["message"]
-                                        break
-                                    if "result" in parsed and isinstance(parsed["result"], str) and parsed["result"].strip():
-                                        response_text = parsed["result"]
-                                        break
-                                    # If only thought is present, maybe show it? Or look for other fields.
-                                    # For now, if we found a dict but no message/result, we might want to keep looking or use the raw string.
-                            except Exception:
-                                pass # Not parseable, treat as plain text
-                        
-                        response_text = val
-                        break
-            
-            # 3. Fallback strategies
-            if not response_text:
-                # If only one key, take it
-                if len(output_data) == 1:
-                    response_text = str(list(output_data.values())[0])
-                else:
-                    response_text = str(output_data) # Fallback to JSON string
-        else:
-            response_text = str(output_data)
+        response_text = response_text_from_output(execution.output_data or {})
 
         assistant_msg = ChatMessage(
             session_id=session_id,

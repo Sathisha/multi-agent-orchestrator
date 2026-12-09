@@ -3,12 +3,16 @@ import { Alert, Box, Button, Card, CardContent, Chip, FormControlLabel, Switch, 
 import { accessProblems, parseHosts, SecretChanges, secretNameProblem } from '../../utils/toolAccess'
 
 export interface AccessDraft {
+    requiresApproval: boolean
     networkAccess: boolean
     hostsText: string
     secretChanges: SecretChanges
 }
 
-export const draftFromTool = (tool: { network_access?: boolean; allowed_hosts?: string[] }): AccessDraft => ({
+export const draftFromTool = (
+    tool: { requires_approval?: boolean; network_access?: boolean; allowed_hosts?: string[] },
+): AccessDraft => ({
+    requiresApproval: !!tool.requires_approval,
     networkAccess: !!tool.network_access,
     hostsText: (tool.allowed_hosts || []).join('\n'),
     secretChanges: {},
@@ -20,6 +24,7 @@ export const accessRequest = (draft: AccessDraft) => {
     return {
         problems: accessProblems(draft.networkAccess, hosts),
         fields: {
+            requires_approval: draft.requiresApproval,
             network_access: draft.networkAccess,
             allowed_hosts: hosts,
             ...(Object.keys(draft.secretChanges).length ? { secrets: draft.secretChanges } : {}),
@@ -28,16 +33,22 @@ export const accessRequest = (draft: AccessDraft) => {
 }
 
 interface Props {
-    tool: { network_access?: boolean; allowed_hosts?: string[]; secret_names?: string[] }
+    tool: { requires_approval?: boolean; network_access?: boolean; allowed_hosts?: string[]; secret_names?: string[] }
     editing: boolean
     draft: AccessDraft
     onChange: (draft: AccessDraft) => void
 }
 
+const approvalText = (on: boolean) =>
+    on ? 'Yes: each call an agent makes waits for approval' : 'No: agents call it directly'
+
 const label = { color: '#969696' }
 const text = { color: '#cccccc' }
 
-/** Network access, allowed hosts and secrets of a custom tool (see docs/CUSTOM_TOOL_SANDBOX.md). */
+/**
+ * Whether calls need a person's approval, and the network access, allowed hosts and
+ * secrets of a custom tool (see docs/CUSTOM_TOOL_SANDBOX.md and docs/CONFIGURATION.md).
+ */
 const ToolAccessSettings: React.FC<Props> = ({ tool, editing, draft, onChange }) => {
     const [newName, setNewName] = useState('')
     const [newValue, setNewValue] = useState('')
@@ -58,9 +69,26 @@ const ToolAccessSettings: React.FC<Props> = ({ tool, editing, draft, onChange })
         <Card sx={{ backgroundColor: '#252526', border: '1px solid #2d2d30', mb: 2 }}>
             <CardContent>
                 <Typography variant="h6" sx={{ ...text, mb: 2 }}>
-                    Network and secrets
+                    Approval, network and secrets
                 </Typography>
                 <Box sx={{ display: 'grid', gridTemplateColumns: '200px 1fr', gap: 2, alignItems: 'start' }}>
+                    <Typography sx={label}>Needs approval:</Typography>
+                    {editing ? (
+                        <FormControlLabel
+                            sx={text}
+                            control={
+                                <Switch
+                                    checked={draft.requiresApproval}
+                                    onChange={(e) => onChange({ ...draft, requiresApproval: e.target.checked })}
+                                    inputProps={{ 'aria-label': 'Needs approval' }}
+                                />
+                            }
+                            label={approvalText(draft.requiresApproval)}
+                        />
+                    ) : (
+                        <Typography sx={text}>{approvalText(!!tool.requires_approval)}</Typography>
+                    )}
+
                     <Typography sx={label}>Network access:</Typography>
                     {editing ? (
                         <FormControlLabel

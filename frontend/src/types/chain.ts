@@ -28,6 +28,7 @@ export enum ChainExecutionStatus {
     CANCELLED = 'cancelled',
     PAUSED = 'paused',
     BLOCKED = 'blocked', // stopped by guardrails at an agent node
+    AWAITING_APPROVAL = 'awaiting_approval', // an agent node waits for a tool approval
 }
 
 // ============================================================================

@@ -15,7 +15,7 @@ interface AgentNodeData {
     errorMessage?: string
 }
 
-export type NodeRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'skipped'
+export type NodeRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'awaiting_approval' | 'skipped'
 
 const getStatusColor = (status?: string) => {
     switch (status) {
@@ -23,6 +23,7 @@ const getStatusColor = (status?: string) => {
         case 'completed': return '#4caf50'
         case 'failed': return '#f44336'
         case 'blocked': return '#ff9800'
+        case 'awaiting_approval': return '#29b6f6'
         case 'skipped': return '#9e9e9e'
         default: return '#007acc'
     }
@@ -55,6 +56,8 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
     } else if (data.status === 'blocked') {
         backgroundColor = '#ef6c00'
         borderColor = '#e65100'
+    } else if (data.status === 'awaiting_approval') {
+        borderColor = '#29b6f6'
     } else if (data.status === 'running') {
         borderColor = '#2196f3'
     }

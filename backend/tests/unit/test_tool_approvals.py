@@ -1,0 +1,401 @@
+"""Human approval for side-effecting tools: pause, decide, resume."""
+
+import json
+import uuid
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, MagicMock, patch
+
+import pytest
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from shared.config.settings import get_settings
+from shared.models.agent import Agent, AgentExecution, AgentStatus, AgentType
+from shared.models.audit import AuditLog
+from shared.models.chain import Chain, ChainEdge, ChainExecution, ChainNode, ChainNodeType, ChainStatus
+from shared.models.chat import ChatMessage, ChatSession
+from shared.models.tool_approval import ToolApproval, arguments_hash
+from shared.services.agent_runtime import AgentRuntime, ToolApprovalRequired
+from shared.services.llm_providers.base import LLMMessage, LLMResponse, LLMUsage
+from shared.services.llm_providers.tools import ToolCall, ToolDefinition
+from shared.services.tool_approval import (
+    ApprovalConflict,
+    ApprovalForbidden,
+    ToolApprovalService,
+    ToolGate,
+    resume_run,
+)
+
+DELETE = ToolDefinition(
+    name="delete_file",
+    description="Delete a file",
+    input_schema={"type": "object", "properties": {"path": {"type": "string"}}},
+)
+
+
+def _response(content="", calls=None, tokens=10):
+    return LLMResponse(
+        content=content,
+        model="test-model",
+        usage=LLMUsage(prompt_tokens=tokens - 2, completion_tokens=2, total_tokens=tokens),
+        finish_reason="tool_calls" if calls else "stop",
+        response_time_ms=1,
+        provider="openai",
+        tool_calls=calls or [],
+    )
+
+
+def _delete_call(call_id="c1", path="/tmp/x"):
+    return ToolCall(id=call_id, name="delete_file", arguments={"path": path})
+
+
+class ScriptedModel:
+    def __init__(self, *responses):
+        self.responses = list(responses)
+        self.requests = []
+
+    async def __call__(self, messages, tools, tool_choice):
+        self.requests.append(list(messages))
+        return self.responses.pop(0)
+
+
+async def _allow(text, call):
+    return text
+
+
+# ------------------------------------------------------------------ runtime
+
+
+async def test_loop_pauses_and_resumes_from_checkpoint():
+    model = ScriptedModel(_response(calls=[_delete_call()], tokens=10))
+    gated = AsyncMock(side_effect=ToolApprovalRequired("delete_file", {"path": "/tmp/x"}))
+    messages = [LLMMessage(role="system", content="sys"), LLMMessage(role="user", content="delete it")]
+
+    paused = await AgentRuntime().run_tool_loop(messages, [DELETE], model, gated, _allow)
+
+    assert paused.response is None and paused.paused is not None
+    assert paused.paused.request.tool_name == "delete_file"
+    checkpoint = json.loads(json.dumps(paused.paused.checkpoint))  # stored as JSON
+    assert checkpoint["pending_calls"][0]["id"] == "c1"
+
+    model2 = ScriptedModel(_response("Deleted.", tokens=15))
+    run_tool = AsyncMock(return_value={"status": "success", "output": "ok"})
+    done = await AgentRuntime().run_tool_loop(None, [DELETE], model2, run_tool, _allow, resume=checkpoint)
+
+    run_tool.assert_awaited_once_with("delete_file", {"path": "/tmp/x"})
+    assert done.response.content == "Deleted."
+    assert done.usage.total_tokens == 25  # usage carried across the pause
+    sent = model2.requests[0]
+    assert [m.role for m in sent] == ["system", "user", "assistant", "tool"]
+    assert sent[-1].tool_call_id == "c1"
+    assert done.tool_executions[0]["tool"] == "delete_file"
+
+
+async def test_later_calls_in_the_same_turn_wait_for_the_first():
+    model = ScriptedModel(_response(calls=[_delete_call("c1", "/a"), _delete_call("c2", "/b")]))
+    gated = AsyncMock(side_effect=ToolApprovalRequired("delete_file", {"path": "/a"}))
+
+    paused = await AgentRuntime().run_tool_loop([], [DELETE], model, gated, _allow)
+
+    assert [c["id"] for c in paused.paused.checkpoint["pending_calls"]] == ["c1", "c2"]
+
+
+# ------------------------------------------------------------------ gate
+
+
+def _approval(status, **kw):
+    return SimpleNamespace(
+        id=uuid.uuid4(), status=status, decided_by=uuid.uuid4(), decision_reason=kw.get("reason"),
+        executed_at=None, result=None,
+    )
+
+
+async def test_gate_without_decision_asks_for_approval():
+    gate = ToolGate(MagicMock(), {})
+    tool = SimpleNamespace(id=uuid.uuid4(), name="delete_file")
+    with pytest.raises(ToolApprovalRequired) as exc:
+        await gate.run(tool, {"path": "/a"}, AsyncMock())
+    assert exc.value.tool_id == str(tool.id)
+
+
+async def test_gate_runs_an_approved_call_once():
+    session = MagicMock(commit=AsyncMock())
+    approval = _approval("approved")
+    gate = ToolGate(session, {("delete_file", arguments_hash({"path": "/a"})): approval})
+    execute = AsyncMock(return_value={"status": "success", "output": "gone"})
+    tool = SimpleNamespace(id=uuid.uuid4(), name="delete_file")
+
+    first = await gate.run(tool, {"path": "/a"}, execute)
+    second = await gate.run(tool, {"path": "/a"}, execute)  # a replayed run
+
+    assert first == second == {"status": "success", "output": "gone"}
+    execute.assert_awaited_once()
+    assert execute.call_args.args[0]["approval_id"] == str(approval.id)
+    assert approval.executed_at is not None
+
+
+async def test_gate_answers_a_rejected_call_without_running_it():
+    approval = _approval("rejected", reason="wrong file")
+    gate = ToolGate(MagicMock(), {("delete_file", arguments_hash({"path": "/a"})): approval})
+    execute = AsyncMock()
+
+    result = await gate.run(SimpleNamespace(id=None, name="delete_file"), {"path": "/a"}, execute)
+
+    execute.assert_not_called()
+    assert result["status"] == "error" and "wrong file" in result["error"]
+
+
+async def test_tool_needing_approval_never_runs_without_a_gate():
+    from shared.services.tool_executor import ToolExecutorService
+
+    service = ToolExecutorService(MagicMock())
+    tool = SimpleNamespace(id=uuid.uuid4(), name="delete_file", requires_approval=True)
+    service.tool_registry = MagicMock(list_tools=AsyncMock(return_value=[tool]), execute_tool=AsyncMock())
+
+    result = await service.execute_tool_by_name("delete_file", {"path": "/a"}, "u1")
+
+    assert result["status"] == "error" and "approval" in result["error"]
+    service.tool_registry.execute_tool.assert_not_called()
+
+
+def test_mcp_tools_need_approval_unless_read_only():
+    from shared.services.mcp_gateway import mcp_tool_is_read_only
+
+    assert mcp_tool_is_read_only({"readOnlyHint": True})
+    assert not mcp_tool_is_read_only({"destructiveHint": False})
+    assert not mcp_tool_is_read_only(None)
+
+
+def test_tool_flag_round_trips_through_metadata():
+    from shared.models.tool import Tool, ToolRequest, ToolResponse
+
+    tool = Tool(**ToolRequest(name="t", requires_approval=True).model_dump(exclude={"secrets"}))
+    assert tool.requires_approval is True
+    assert tool.tool_config_metadata["requires_approval"] is True
+
+
+# ------------------------------------------------------------------ end to end (SQLite)
+
+
+class FakeRegistry:
+    """Stands in for ToolRegistryService: one tool that needs approval."""
+
+    calls = []
+
+    def __init__(self, *args, **kwargs):
+        self.tool = SimpleNamespace(
+            id=TOOL_ID, name="delete_file", description="Delete a file", requires_approval=True,
+            input_schema=DELETE.input_schema, tool_type="custom",
+        )
+
+    async def list_tools(self, **kwargs):
+        return [self.tool]
+
+    async def get_tool(self, tool_id):
+        return self.tool
+
+    async def execute_tool(self, user_id, tool_id, inputs, context=None, timeout_override=None):
+        FakeRegistry.calls.append({"inputs": inputs, "context": context})
+        return {"status": "success", "outputs": {"deleted": inputs["path"]}}
+
+
+TOOL_ID = uuid.uuid4()
+
+
+class FakeLLM:
+    """Model that deletes a file, then answers with what the tool said."""
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    async def generate(self, messages, agent_config, tools=None, tool_choice=None, credentials=None):
+        tool_messages = [m for m in messages if m.role == "tool"]
+        if not tool_messages:
+            return _response(calls=[_delete_call()])
+        return _response(f"Result: {tool_messages[-1].content}")
+
+    async def generate_response(self, *args, **kwargs):
+        return _response("plain")
+
+
+@pytest.fixture
+def factory(async_engine):
+    def make():
+        return AsyncSession(async_engine, expire_on_commit=False)
+    return make
+
+
+@pytest.fixture
+def approval_env(monkeypatch, factory):
+    settings = get_settings()
+    monkeypatch.setattr(settings.agent_runtime, "native_tools", True)
+    monkeypatch.setattr(settings.tool_approval, "allow_self_approval", True)
+    FakeRegistry.calls = []
+    with patch("shared.services.tool_executor.ToolRegistryService", FakeRegistry), \
+         patch("shared.services.agent_executor.LLMService", FakeLLM), \
+         patch("shared.services.agent_executor.AgentExecutorService._create_memory_service",
+               AsyncMock(return_value=None)), \
+         patch("shared.services.tool_approval._session_factory", return_value=factory):
+        yield settings
+
+
+async def _agent(session):
+    from shared.models.tool import Tool
+
+    if await session.get(Tool, TOOL_ID) is None:
+        session.add(Tool(id=TOOL_ID, name=f"delete_file_{TOOL_ID.hex[:6]}", requires_approval=True))
+    agent = Agent(
+        name="Janitor", type=AgentType.CONVERSATIONAL, status=AgentStatus.ACTIVE,
+        config={"llm_provider": "openai", "model_name": "gpt-4o", "memory_enabled": False},
+        system_prompt="You tidy up.", available_tools=["delete_file"],
+    )
+    session.add(agent)
+    await session.commit()
+    return agent
+
+
+async def test_agent_run_pauses_then_continues_after_approval(approval_env, factory):
+    from shared.services.agent_executor import AgentExecutorService, ExecutionStatus
+
+    async with factory() as session:
+        agent = await _agent(session)
+        user = SimpleNamespace(id=uuid.uuid4())
+        result = await AgentExecutorService(session).execute_agent(
+            str(agent.id), {"message": "delete /tmp/x"}, user_id=str(user.id)
+        )
+
+    assert result.status == ExecutionStatus.AWAITING_APPROVAL
+    assert result.output_data["approval"]["tool_name"] == "delete_file"
+    assert FakeRegistry.calls == []  # nothing ran yet
+
+    approval_id = uuid.UUID(result.output_data["approval"]["id"])
+    async with factory() as session:
+        row = await session.get(AgentExecution, uuid.UUID(result.execution_id))
+        assert row.status == "awaiting_approval"
+        await ToolApprovalService(session).decide(approval_id, user, approve=True, reason="ok")
+    await resume_run(approval_id)
+    await resume_run(approval_id)  # a second resume is a no-op
+
+    assert len(FakeRegistry.calls) == 1
+    assert FakeRegistry.calls[0]["context"]["approval_id"] == str(approval_id)
+    async with factory() as session:
+        row = await session.get(AgentExecution, uuid.UUID(result.execution_id))
+        assert row.status == "completed"
+        assert "deleted" in row.output_data["content"]
+        approval = await session.get(ToolApproval, approval_id)
+        assert approval.resumed_at is not None and approval.executed_at is not None
+        events = (await session.execute(
+            select(AuditLog.event_type).where(AuditLog.source_service == "tool_approval")
+        )).scalars().all()
+        assert sorted(events) == ["tool_approval_decided", "tool_approval_requested"]
+
+
+async def test_rejected_call_does_not_run(approval_env, factory):
+    from shared.services.agent_executor import AgentExecutorService
+
+    async with factory() as session:
+        agent = await _agent(session)
+        result = await AgentExecutorService(session).execute_agent(str(agent.id), {"message": "delete"})
+    approval_id = uuid.UUID(result.output_data["approval"]["id"])
+    async with factory() as session:
+        await ToolApprovalService(session).decide(
+            approval_id, SimpleNamespace(id=uuid.uuid4()), approve=False, reason="keep it"
+        )
+    await resume_run(approval_id)
+
+    assert FakeRegistry.calls == []
+    async with factory() as session:
+        row = await session.get(AgentExecution, uuid.UUID(result.execution_id))
+        assert row.status == "completed"
+        assert "keep it" in row.output_data["content"]
+
+
+async def test_decisions_are_final_and_self_approval_can_be_off(approval_env, factory, monkeypatch):
+    from shared.services.agent_executor import AgentExecutorService
+
+    requester = SimpleNamespace(id=uuid.uuid4())
+    async with factory() as session:
+        agent = await _agent(session)
+        result = await AgentExecutorService(session).execute_agent(
+            str(agent.id), {"message": "delete"}, user_id=str(requester.id)
+        )
+    approval_id = uuid.UUID(result.output_data["approval"]["id"])
+
+    monkeypatch.setattr(approval_env.tool_approval, "allow_self_approval", False)
+    async with factory() as session:
+        with pytest.raises(ApprovalForbidden):
+            await ToolApprovalService(session).decide(approval_id, requester, approve=True)
+        await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+        with pytest.raises(ApprovalConflict):
+            await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=False)
+
+
+async def test_overdue_calls_expire(approval_env, factory):
+    from shared.services.agent_executor import AgentExecutorService
+
+    async with factory() as session:
+        agent = await _agent(session)
+        result = await AgentExecutorService(session).execute_agent(str(agent.id), {"message": "delete"})
+    approval_id = uuid.UUID(result.output_data["approval"]["id"])
+    async with factory() as session:
+        approval = await session.get(ToolApproval, approval_id)
+        approval.expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        await session.commit()
+        assert await ToolApprovalService(session).expire_overdue() == [approval_id]
+    await resume_run(approval_id)
+
+    assert FakeRegistry.calls == []
+    async with factory() as session:
+        row = await session.get(AgentExecution, uuid.UUID(result.execution_id))
+        assert row.status == "completed" and "in time" in row.output_data["content"]
+
+
+async def test_chain_pauses_and_posts_the_answer_to_chat(approval_env, factory):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+    from shared.services.chat_response import awaiting_approval_message
+
+    async with factory() as session:
+        agent = await _agent(session)
+        chain = Chain(name="Tidy", status=ChainStatus.ACTIVE)
+        session.add(chain)
+        await session.flush()
+        for node_id, node_type, agent_id in (
+            ("start", ChainNodeType.START, None), ("tidy", ChainNodeType.AGENT, agent.id), ("end", ChainNodeType.END, None)
+        ):
+            session.add(ChainNode(chain_id=chain.id, node_id=node_id, node_type=node_type, label=node_id, agent_id=agent_id))
+        session.add(ChainEdge(chain_id=chain.id, edge_id="e1", source_node_id="start", target_node_id="tidy"))
+        session.add(ChainEdge(chain_id=chain.id, edge_id="e2", source_node_id="tidy", target_node_id="end"))
+        await session.commit()
+
+        orchestrator = ChainOrchestratorService(session_maker=factory)
+        execution = await orchestrator.execute_chain(session, chain.id, {"message": "delete /tmp/x"})
+        assert execution.status == "awaiting_approval"
+        assert execution.node_results["tidy"]["awaiting_approval"] is True
+
+        chat = ChatSession(user_id=uuid.uuid4(), chain_id=chain.id)
+        session.add(chat)
+        await session.flush()
+        waiting = awaiting_approval_message(execution)
+        assert "delete_file" in waiting["content"]
+        session.add(ChatMessage(session_id=chat.id, role="assistant", execution_id=execution.id, **waiting))
+        await session.commit()
+        approval_id = uuid.UUID(execution.node_results["tidy"]["approval"]["id"])
+        chain_execution_id, chat_id = execution.id, chat.id
+
+    async with factory() as session:
+        approval = await session.get(ToolApproval, approval_id)
+        assert approval.chain_execution_id == chain_execution_id and approval.chain_node_id == "tidy"
+        await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+    await resume_run(approval_id)
+
+    assert len(FakeRegistry.calls) == 1
+    async with factory() as session:
+        execution = await session.get(ChainExecution, chain_execution_id)
+        assert execution.status == "completed"
+        assert "deleted" in json.dumps(execution.output_data)
+        messages = (await session.execute(
+            select(ChatMessage).where(ChatMessage.session_id == chat_id).order_by(ChatMessage.created_at)
+        )).scalars().all()
+        assert len(messages) == 2
+        assert "deleted" in messages[-1].content

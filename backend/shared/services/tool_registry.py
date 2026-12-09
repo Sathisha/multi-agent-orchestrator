@@ -60,7 +60,10 @@ class ToolExecutionError(Exception):
 
 # Context keys copied into the audit record to say who called a tool. Inputs,
 # outputs and the rest of the context are never recorded.
-_AUDIT_CONTEXT_KEYS = ("source", "agent_id", "execution_id", "chain_id", "session_id")
+_AUDIT_CONTEXT_KEYS = (
+    "source", "agent_id", "execution_id", "chain_id", "chain_execution_id", "session_id",
+    "approval_id", "approved_by",
+)
 _AUDIT_ERROR_CHARS = 2000
 
 

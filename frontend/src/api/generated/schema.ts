@@ -2621,6 +2621,83 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/tool-approvals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Tool Approvals
+         * @description Tool calls waiting for, or past, a decision. Newest first.
+         */
+        get: operations["list_tool_approvals_api_v1_tool_approvals_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tool-approvals/{approval_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get Tool Approval */
+        get: operations["get_tool_approval_api_v1_tool_approvals__approval_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tool-approvals/{approval_id}/approve": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Approve Tool Call
+         * @description Run the call and let the paused run continue.
+         */
+        post: operations["approve_tool_call_api_v1_tool_approvals__approval_id__approve_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/tool-approvals/{approval_id}/reject": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reject Tool Call
+         * @description Don't run the call; the run continues and the model is told it was rejected.
+         */
+        post: operations["reject_tool_call_api_v1_tool_approvals__approval_id__reject_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/metrics": {
         parameters: {
             query?: never;
@@ -3181,7 +3258,7 @@ export interface components {
          * AuditEventType
          * @enum {string}
          */
-        AuditEventType: "user_login" | "user_login_failed" | "user_logout" | "user_created" | "agent_created" | "agent_updated" | "agent_deleted" | "agent_executed" | "agent_execution_failed" | "workflow_created" | "workflow_updated" | "workflow_deleted" | "workflow_executed" | "workflow_execution_failed" | "tool_created" | "tool_updated" | "tool_deleted" | "tool_executed" | "mcp_server_connected" | "mcp_server_disconnected" | "mcp_call_made" | "data_accessed" | "data_exported" | "data_imported" | "access_denied" | "security_violation" | "guardrail_triggered" | "guardrail_checked" | "suspicious_activity" | "role_created" | "role_updated" | "role_deleted" | "role_assigned" | "permission_granted" | "system_started" | "configuration_changed";
+        AuditEventType: "user_login" | "user_login_failed" | "user_logout" | "user_created" | "agent_created" | "agent_updated" | "agent_deleted" | "agent_executed" | "agent_execution_failed" | "workflow_created" | "workflow_updated" | "workflow_deleted" | "workflow_executed" | "workflow_execution_failed" | "tool_created" | "tool_updated" | "tool_deleted" | "tool_executed" | "tool_approval_requested" | "tool_approval_decided" | "mcp_server_connected" | "mcp_server_disconnected" | "mcp_call_made" | "data_accessed" | "data_exported" | "data_imported" | "access_denied" | "security_violation" | "guardrail_triggered" | "guardrail_checked" | "suspicious_activity" | "role_created" | "role_updated" | "role_deleted" | "role_assigned" | "permission_granted" | "system_started" | "configuration_changed";
         /** AuditLogCreateRequest */
         AuditLogCreateRequest: {
             event_type: components["schemas"]["AuditEventType"];
@@ -3657,7 +3734,7 @@ export interface components {
          * @description Execution status values.
          * @enum {string}
          */
-        ChainExecutionStatus: "pending" | "running" | "completed" | "failed" | "cancelled" | "paused" | "blocked";
+        ChainExecutionStatus: "pending" | "running" | "completed" | "failed" | "cancelled" | "paused" | "blocked" | "awaiting_approval";
         /**
          * ChainExecutionStatusResponse
          * @description Quick status response for execution.
@@ -3677,11 +3754,16 @@ export interface components {
             active_edges?: string[];
             /**
              * Node States
-             * @description Status of each node (pending, running, completed, failed, blocked, skipped)
+             * @description Status of each node (pending, running, completed, failed, blocked, awaiting_approval, skipped)
              */
             node_states?: {
                 [key: string]: string;
             } | null;
+            /**
+             * Pending Approvals
+             * @description Tool calls the run waits for when status is awaiting_approval (id, tool_name, arguments, expires_at)
+             */
+            pending_approvals?: Record<string, any>[];
             /**
              * Progress Percentage
              * @default 0
@@ -4145,7 +4227,7 @@ export interface components {
          * @description Agent execution status values.
          * @enum {string}
          */
-        ExecutionStatus: "pending" | "running" | "completed" | "failed" | "cancelled" | "timeout" | "blocked";
+        ExecutionStatus: "pending" | "running" | "completed" | "failed" | "cancelled" | "timeout" | "blocked" | "awaiting_approval";
         /**
          * ExecutionStatusResponse
          * @description Response model for execution status.
@@ -4903,6 +4985,77 @@ export interface components {
              */
             expires_in: number;
         };
+        /**
+         * ToolApprovalDecision
+         * @description Body of approve and reject.
+         */
+        ToolApprovalDecision: {
+            /** Reason */
+            reason?: string | null;
+        };
+        /** ToolApprovalListResponse */
+        ToolApprovalListResponse: {
+            /** Items */
+            items: components["schemas"]["ToolApprovalResponse"][];
+            /** Total */
+            total: number;
+        };
+        /** ToolApprovalResponse */
+        ToolApprovalResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            status: components["schemas"]["ToolApprovalStatus"];
+            /** Tool Id */
+            tool_id?: string | null;
+            /** Tool Name */
+            tool_name: string;
+            /**
+             * Arguments
+             * @default {}
+             */
+            arguments?: Record<string, any>;
+            /** Agent Id */
+            agent_id?: string | null;
+            /** Agent Name */
+            agent_name?: string | null;
+            /** Agent Execution Id */
+            agent_execution_id: string;
+            /** Chain Execution Id */
+            chain_execution_id?: string | null;
+            /** Chain Node Id */
+            chain_node_id?: string | null;
+            /** Requested By */
+            requested_by?: string | null;
+            /** Requested By Email */
+            requested_by_email?: string | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Expires At */
+            expires_at?: string | null;
+            /** Decided By */
+            decided_by?: string | null;
+            /** Decided By Email */
+            decided_by_email?: string | null;
+            /** Decided At */
+            decided_at?: string | null;
+            /** Decision Reason */
+            decision_reason?: string | null;
+            /** Resumed At */
+            resumed_at?: string | null;
+            /** Executed At */
+            executed_at?: string | null;
+        };
+        /**
+         * ToolApprovalStatus
+         * @enum {string}
+         */
+        ToolApprovalStatus: "pending" | "approved" | "rejected" | "expired";
         /** ToolDiscoveryResponse */
         ToolDiscoveryResponse: {
             /** Available Tools */
@@ -4990,6 +5143,11 @@ export interface components {
              */
             timeout_seconds?: number | null;
             /**
+             * Requires Approval
+             * @default false
+             */
+            requires_approval?: boolean;
+            /**
              * Network Access
              * @default false
              */
@@ -5042,6 +5200,11 @@ export interface components {
             last_validated_at: string | null;
             /** Validation Errors */
             validation_errors: string[];
+            /**
+             * Requires Approval
+             * @default false
+             */
+            requires_approval?: boolean;
             /**
              * Network Access
              * @default false
@@ -5111,6 +5274,8 @@ export interface components {
             capabilities?: string[] | null;
             /** Timeout Seconds */
             timeout_seconds?: number | null;
+            /** Requires Approval */
+            requires_approval?: boolean | null;
             /** Network Access */
             network_access?: boolean | null;
             /** Allowed Hosts */
@@ -10155,6 +10320,140 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["GuardrailsStatusResponse"];
+                };
+            };
+        };
+    };
+    list_tool_approvals_api_v1_tool_approvals_get: {
+        parameters: {
+            query?: {
+                status?: components["schemas"]["ToolApprovalStatus"] | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolApprovalListResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_tool_approval_api_v1_tool_approvals__approval_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolApprovalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    approve_tool_call_api_v1_tool_approvals__approval_id__approve_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ToolApprovalDecision"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolApprovalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reject_tool_call_api_v1_tool_approvals__approval_id__reject_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                approval_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ToolApprovalDecision"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ToolApprovalResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

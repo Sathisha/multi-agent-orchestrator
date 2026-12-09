@@ -14,13 +14,14 @@ Only these are public: `POST /api/v1/auth/register` (when self-registration is o
 
 ## Roles and permissions
 
-Roles and permissions are seeded by the Alembic migration `b7c1d2e3f4a5_seed_default_roles.py`.
+Roles and permissions are seeded by the Alembic migrations `b7c1d2e3f4a5_seed_default_roles.py` and `a2b6c7d8e9f0_tool_approvals.py` (`tool.approve`).
 
 | Permission | view_user | standard_user | service_user | super_admin |
 |---|:-:|:-:|:-:|:-:|
 | `agent.view`, `workflow.view` | ✓ | ✓ | ✓ | ✓ |
 | `agent.execute`, `workflow.execute` | | ✓ | ✓ | ✓ |
 | `agent.create`, `agent.manage`, `workflow.create`, `workflow.manage` | | | ✓ | ✓ |
+| `tool.approve` | | | ✓ | ✓ |
 | `user.manage`, `role.manage`, `system.configure` | | | | ✓ |
 
 `standard_user` is the default role. Users flagged `is_superuser`, and holders of `super_admin`, pass every check.
@@ -37,15 +38,18 @@ Each router has a read permission (for GET) and a write permission (for other me
 | Users (`/auth/users`) | system admin (`is_system_admin`) | system admin |
 | Roles | any user | `role.manage` |
 | Audit logs, monitoring | `system.configure` | `system.configure` |
+| Tool approvals (`/tool-approvals`: list, approve, reject) | `tool.approve` | `tool.approve` |
 | Own API keys | any user | any user |
 
 The frontend asks `GET /api/v1/auth/me/permissions` and hides pages and buttons the user can't use. Its table in `frontend/src/auth/permissions.ts` must match the backend's `_mount` calls.
+
+`tool.approve` lets a user decide on tool calls that wait for approval (see [CONFIGURATION.md](CONFIGURATION.md#tool-approvals)). With `TOOL_APPROVAL_ALLOW_SELF_APPROVAL=false` the user who started a run can't decide its own calls (403). Marking a tool as needing approval is a tool change, so it needs `system.configure`.
 
 Agents, workflows and knowledge-base sources can also be shared with specific roles (`/agents/{id}/roles`, `/workflows/{id}/roles`, `/rag/sources/{id}/roles`).
 
 ## API keys
 
-Users create API keys at `/api/v1/api-keys/` (or **Use as API** on a workflow). A key acts with its owner's permissions, and only on endpoints marked `@accepts_api_key`. Today that is `POST /api/v1/chains/{chain_id}/execute`, `GET /api/v1/chains/executions/{execution_id}/status` and `GET /api/v1/chains/executions/{execution_id}`. The two read endpoints only show a key the runs its owner started (`triggered_by`); other runs answer 404. Send it as `X-API-Key: <key>`.
+Users create API keys at `/api/v1/api-keys/` (or **Use as API** on a workflow). A key acts with its owner's permissions, and only on endpoints marked `@accepts_api_key`. Today that is `POST /api/v1/chains/{chain_id}/execute`, `GET /api/v1/chains/executions/{execution_id}/status` and `GET /api/v1/chains/executions/{execution_id}`. The two read endpoints only show a key the runs its owner started (`triggered_by`); other runs answer 404. A run waiting for a tool approval has status `awaiting_approval`, and the status response lists the calls in `pending_approvals`. Send it as `X-API-Key: <key>`.
 
 ## Secrets at rest
 

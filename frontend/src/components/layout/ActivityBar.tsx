@@ -14,6 +14,7 @@ import {
   Extension as MCPIcon,
   Chat as ChatIcon,
   LibraryBooks as KnowledgeIcon,
+  FactCheck as ApprovalsIcon,
 } from '@mui/icons-material'
 import { PermissionGuard } from '../PermissionGuard'
 import { ACCESS } from '../../auth/permissions'
@@ -48,6 +49,7 @@ const ActivityBar: React.FC<ActivityBarProps> = ({
     { id: 'mcp', icon: MCPIcon, label: 'MCP Servers', path: '/mcp', permission: ACCESS.mcp.view },
     { id: 'rag', icon: KnowledgeIcon, label: 'Knowledge Base', path: '/knowledge', permission: ACCESS.knowledge.view },
     { id: 'chat', icon: ChatIcon, label: 'Chat', path: '/chat', permission: ACCESS.chat.view },
+    { id: 'approvals', icon: ApprovalsIcon, label: 'Tool Approvals', path: '/approvals', permission: ACCESS.approvals.view },
     { id: 'vision-test', icon: VisionIcon, label: 'Vision Test', path: '/vision-test', permission: ACCESS.visionTest.view },
     { id: 'monitoring', icon: MonitoringIcon, label: 'Monitoring', path: '/monitoring', permission: ACCESS.monitoring.view },
     { id: 'users', icon: PeopleIcon, label: 'Users', path: '/users', requireSuperAdmin: true },
