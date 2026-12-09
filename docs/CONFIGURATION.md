@@ -91,6 +91,7 @@ Details in [MCP_SERVERS.md](MCP_SERVERS.md).
 |---|---|---|
 | `MCP_STDIO_ENABLED` | `false` | Allow MCP servers that run as local commands on the backend host |
 | `MCP_TIMEOUT_SECONDS` | `30` | Connect and per-request timeout for MCP servers |
+| `MCP_SERVER_ENABLED` | `false` | Serve this platform's agents and workflows as MCP tools at `/mcp` (API key required) |
 
 ## Tracing
 
