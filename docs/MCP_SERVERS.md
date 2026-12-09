@@ -22,8 +22,8 @@ per MCP tool (type `mcp_server`). `POST /mcp-servers/{id}/connect` refreshes the
 tools are added, changed descriptions and schemas are updated, and tools the server no longer
 offers are set to `inactive`. Deleting a server deletes its tools.
 
-Give an agent MCP tools the same way as any other tool, by adding them to its tool list. With
-`AGENT_RUNTIME_NATIVE_TOOLS=true` the model calls them through the provider's own tool calling.
+Give an agent MCP tools the same way as any other tool, by adding them to its tool list. With native
+tool calling (the default) the model calls them through the provider's own tool calling.
 Tool results pass through the guardrail screen like any other tool output.
 
 ## stdio servers

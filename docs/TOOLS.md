@@ -194,13 +194,13 @@ curl -X PUT http://localhost:8001/api/v1/agents/{agent_id} \
 
 There are two paths. Both run after the input guardrail, and both screen tool results as untrusted data before the model sees them ([GUARDRAILS.md](GUARDRAILS.md)).
 
-**Native tool calling** (OpenAI, Azure OpenAI and Anthropic, when `AGENT_RUNTIME_NATIVE_TOOLS=true`):
+**Native tool calling** (OpenAI, Azure OpenAI, Anthropic, Google Gemini and Ollama; the default):
 
 1. The agent's tools are sent to the model as tool definitions built from their input schemas.
 2. The model asks for tool calls; each one runs through `ToolRegistryService` (in the sandbox for custom tools) and the screened result goes back to the model.
 3. This repeats until the model answers, up to `AGENT_RUNTIME_MAX_STEPS` model calls and `AGENT_RUNTIME_MAX_TOOL_CALLS` tool runs.
 
-**Prompt-based tool picking** (every other case, and the default):
+**Prompt-based tool picking** (other providers, models that reject tools, and `AGENT_RUNTIME_NATIVE_TOOLS=false`):
 
 1. **Analysis**: `ToolExecutorService` asks the model which tool, if any, fits the user input, with a keyword fallback.
 2. **Execution**: it extracts the parameters and runs the tool.

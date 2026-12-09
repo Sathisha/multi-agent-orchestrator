@@ -54,3 +54,12 @@ def test_ollama_entrypoint_pulls_guard_model_first():
     guard = script.index('ollama pull "$GUARDRAILS_LLAMA_GUARD_MODEL"')
     assert guard < script.index("ollama pull llama3.2")
     assert "${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}" in script
+
+
+@pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda p: p.name)
+def test_native_tools_default_matches_settings(path):
+    from shared.config.settings import AgentRuntimeSettings
+
+    backend = _env(_services(path)["backend"])
+    default = str(AgentRuntimeSettings.model_fields["native_tools"].default).lower()
+    assert backend["AGENT_RUNTIME_NATIVE_TOOLS"] == "${AGENT_RUNTIME_NATIVE_TOOLS:-%s}" % default

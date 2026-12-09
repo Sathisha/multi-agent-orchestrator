@@ -29,13 +29,26 @@ from .guardrail_pipeline import (
 )
 
 from .agent_runtime import AgentRuntime, build_tool_definitions, provider_key, supports_native_tools
-from .llm_providers.base import LLMMessage
+from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
+from .llm_providers.base import LLMError, LLMMessage, LLMToolsNotSupportedError
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from ..core.tracing import agent_span
 from ..config.settings import get_settings
 
 logger = logging.getLogger(__name__)
+
+# (provider, model) pairs that rejected native tools in this process. Their runs
+# go straight to prompt-based tool selection instead of failing a call each time.
+_NATIVE_TOOLS_UNSUPPORTED: set = set()
+
+
+def _native_tools_known_unsupported(raw_provider: Optional[str], model: Optional[str]) -> bool:
+    return (provider_key(raw_provider), model or "") in _NATIVE_TOOLS_UNSUPPORTED
+
+
+def _remember_native_tools_unsupported(raw_provider: Optional[str], model: Optional[str]) -> None:
+    _NATIVE_TOOLS_UNSUPPORTED.add((provider_key(raw_provider), model or ""))
 
 # No fallback: if the LLM service can't be imported the backend must fail to
 # start, not answer every run with a canned stub reply.
@@ -614,7 +627,7 @@ class AgentExecutorService(BaseService):
                         custom_creds = {
                             "api_key": target_model.api_key,
                             "endpoint": target_model.api_base,
-                            "api_version": "2023-05-15"
+                            "api_version": AZURE_OPENAI_API_VERSION
                         }
                 else:
                     logger.warning(f"[EXEC-LOGIC] No matching model found for provider='{raw_provider}' name='{agent_config.model}'. Available: {[(m.provider, m.name) for m in llm_models]}")
@@ -624,40 +637,18 @@ class AgentExecutorService(BaseService):
             # Check if agent has tools configured
             available_tools = agent.available_tools or []
             tool_executions = []
+            tool_usage = {"total_tokens": 0}
             runtime_settings = get_settings().agent_runtime
             use_native_tools = bool(
-                available_tools and runtime_settings.native_tools and supports_native_tools(raw_provider)
+                available_tools
+                and runtime_settings.native_tools
+                and supports_native_tools(raw_provider)
+                and not _native_tools_known_unsupported(raw_provider, agent_config.model)
             )
-            if use_native_tools:
-                logger.info(f"[EXEC-LOGIC] Using native tool calling ({provider_key(raw_provider)}) for {context.execution_id}")
-            
-            if available_tools and not use_native_tools:
-                logger.info(f"[EXEC-LOGIC] Phase 1: Tool Analysis & Execution for {context.execution_id}")
-                try:
-                    from ..services.tool_executor import ToolExecutorService
-                    tool_executor = ToolExecutorService(self.session, llm_service=self.llm_service)
-                    
-                    # Phase 1: Tool Decision & Execution (on the screened input)
-                    tool_executions, tool_usage = await tool_executor.analyze_and_execute_tools(
-                        user_input=user_content,
-                        available_tools=available_tools,
-                        agent_id=context.agent_id,
-                        agent_config=agent_config,
-                        credentials=custom_creds
-                    )
-                    
-                    if tool_executions:
-                        logger.info(f"[EXEC-LOGIC] Phase 1 Completed: Executed {len(tool_executions)} tool(s)")
-                        logger.debug(f"[EXEC-LOGIC] Phase 1 Token Usage: {tool_usage}")
-                    else:
-                        logger.info(f"[EXEC-LOGIC] Phase 1 Completed: No tools executed")
-                        
-                except Exception as e:
-                    logger.error(f"[EXEC-LOGIC] Tool execution failed: {e}", exc_info=True)
-                    # Continue without tools if they fail
-                    tool_usage = {"total_tokens": 0}
-            else:
-                tool_usage = {"total_tokens": 0}
+            tool_calling_mode = None
+            if available_tools:
+                tool_calling_mode = "native" if use_native_tools else "prompt"
+                logger.info(f"[EXEC-LOGIC] Tool calling: {tool_calling_mode} ({provider_key(raw_provider)}) for {context.execution_id}")
 
             logger.info(f"[EXEC-LOGIC] Phase 2: Final Response Generation for {context.execution_id}")
             
@@ -689,47 +680,51 @@ class AgentExecutorService(BaseService):
             # Inject Standard Agent Communication Protocol if enabled
             if agent.config.get("use_standard_protocol") or agent.config.get("use_standard_response_format") or success_criteria or failure_criteria:
                 system_prompt += f"\n\n{SACP_INSTRUCTION}"
-            
-            # Add tool results to context if available
-            if tool_executions:
-                from ..services.tool_executor import ToolExecutorService
-                # Reuse the existing tool_executor if possible or just call formatting
-                tool_executor_fmt = ToolExecutorService(self.session)
-                tool_context = tool_executor_fmt.format_tool_results_for_context(tool_executions)
-                # Context guardrail: tool results are untrusted data.
-                screened = await self._screen_context(guardrails, policy, [tool_context], "tool_results", audit_ctx)
-                if screened:
-                    system_prompt += wrap_untrusted("TOOL RESULTS", screened[0])
-                else:
-                    system_prompt += "\n\n### TOOL RESULTS ###\nTool results were withheld by guardrails.\n"
 
-            messages = [{"role": "system", "content": system_prompt}]
-            
-            # Add History
-            for hist_msg in chat_history:
-                if isinstance(hist_msg, dict) and "role" in hist_msg and "content" in hist_msg:
-                    messages.append({"role": hist_msg["role"], "content": hist_msg["content"]})
-            
-            # Add Current Message
-            messages.append({"role": "user", "content": user_content})
-            
+            def build_messages(prompt: str) -> List[Dict[str, Any]]:
+                built = [{"role": "system", "content": prompt}]
+                for hist_msg in chat_history:
+                    if isinstance(hist_msg, dict) and "role" in hist_msg and "content" in hist_msg:
+                        built.append({"role": hist_msg["role"], "content": hist_msg["content"]})
+                built.append({"role": "user", "content": user_content})
+                return built
+
             logger.info(f"[EXEC-LOGIC] Calling LLM service for execution {context.execution_id} (timeout: {context.timeout_seconds}s)")
             
             native_usage = None
             if use_native_tools:
-                loop_result = await asyncio.wait_for(
-                    self._run_native_tool_loop(
-                        messages, available_tools, agent_config, custom_creds,
-                        context, guardrails, policy, audit_ctx, runtime_settings,
-                    ),
-                    timeout=context.timeout_seconds
+                try:
+                    loop_result = await asyncio.wait_for(
+                        self._run_native_tool_loop(
+                            build_messages(system_prompt), available_tools, agent_config, custom_creds,
+                            context, guardrails, policy, audit_ctx, runtime_settings,
+                        ),
+                        timeout=context.timeout_seconds
+                    )
+                    llm_response = loop_result.response
+                    native_usage = loop_result.usage
+                    tool_executions = loop_result.tool_executions
+                except LLMToolsNotSupportedError as e:
+                    # The model can't take tools (e.g. an Ollama model without tool
+                    # support). No tool has run yet: use prompt-based selection instead.
+                    logger.warning(
+                        f"[EXEC-LOGIC] {provider_key(raw_provider)} model '{agent_config.model}' rejected native tools "
+                        f"({e.message}); falling back to prompt-based tool selection"
+                    )
+                    _remember_native_tools_unsupported(raw_provider, agent_config.model)
+                    use_native_tools = False
+                    tool_calling_mode = "prompt_fallback"
+
+            if not use_native_tools:
+                if available_tools:
+                    tool_executions, tool_usage = await self._run_prompt_based_tools(
+                        user_content, available_tools, agent_config, custom_creds, context
+                    )
+                prompt = system_prompt + await self._tool_results_prompt(
+                    tool_executions, guardrails, policy, audit_ctx
                 )
-                llm_response = loop_result.response
-                native_usage = loop_result.usage
-                tool_executions = loop_result.tool_executions
-            else:
                 llm_response = await asyncio.wait_for(
-                    self.llm_service.generate_response(messages, agent_config, stream=False, credentials=custom_creds),
+                    self.llm_service.generate_response(build_messages(prompt), agent_config, stream=False, credentials=custom_creds),
                     timeout=context.timeout_seconds
                 )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
@@ -776,6 +771,7 @@ class AgentExecutorService(BaseService):
                          "status": (t.get("result") or {}).get("status"), "withheld": t.get("withheld", False)}
                         for t in tool_executions
                     ]} if use_native_tools and tool_executions else {}),
+                    **({"tool_calling": tool_calling_mode} if tool_calling_mode else {}),
                 },
                 tokens_used=total_tokens_used,
                 execution_time_ms=execution_time_ms,
@@ -831,9 +827,45 @@ class AgentExecutorService(BaseService):
 
     # --- Native tool calling ------------------------------------------------
 
+    async def _run_prompt_based_tools(self, user_content, available_tools, agent_config, credentials, context):
+        """Prompt-based tool selection: a model call picks tools, which run before the answer."""
+        logger.info(f"[EXEC-LOGIC] Phase 1: Tool Analysis & Execution for {context.execution_id}")
+        try:
+            from ..services.tool_executor import ToolExecutorService
+            tool_executor = ToolExecutorService(self.session, llm_service=self.llm_service)
+            # Tool decision and execution, on the screened input
+            tool_executions, tool_usage = await tool_executor.analyze_and_execute_tools(
+                user_input=user_content,
+                available_tools=available_tools,
+                agent_id=context.agent_id,
+                agent_config=agent_config,
+                credentials=credentials,
+            )
+            logger.info(f"[EXEC-LOGIC] Phase 1 Completed: executed {len(tool_executions)} tool(s)")
+            return tool_executions, tool_usage
+        except Exception as e:
+            logger.error(f"[EXEC-LOGIC] Tool execution failed: {e}", exc_info=True)
+            # Continue without tools if they fail
+            return [], {"total_tokens": 0}
+
+    async def _tool_results_prompt(self, tool_executions, guardrails, policy, audit_ctx) -> str:
+        """System prompt section with prompt-based tool results, screened as untrusted data."""
+        if not tool_executions:
+            return ""
+        from ..services.tool_executor import ToolExecutorService
+        tool_context = ToolExecutorService(self.session).format_tool_results_for_context(tool_executions)
+        screened = await self._screen_context(guardrails, policy, [tool_context], "tool_results", audit_ctx)
+        if screened:
+            return wrap_untrusted("TOOL RESULTS", screened[0])
+        return "\n\n### TOOL RESULTS ###\nTool results were withheld by guardrails.\n"
+
     async def _run_native_tool_loop(self, messages, available_tools, agent_config, credentials,
                                     context, guardrails, policy, audit_ctx, runtime_settings):
-        """Model call with the provider's own tool calling (see agent_runtime.py)."""
+        """Model call with the provider's own tool calling (see agent_runtime.py).
+
+        Raises LLMToolsNotSupportedError only if the first model call rejects the
+        tools, before any tool has run, so the caller can fall back safely.
+        """
         from .tool_executor import ToolExecutorService
 
         tool_service = ToolExecutorService(self.session, llm_service=self.llm_service)
@@ -845,10 +877,20 @@ class AgentExecutorService(BaseService):
         llm_messages = [LLMMessage(role=m["role"], content=m["content"]) for m in messages]
         tool_user_id = context.user_id or context.agent_id
 
+        model_calls = 0
+
         async def call_model(msgs, tool_defs, tool_choice):
-            return await self.llm_service.generate(
-                msgs, agent_config, tools=tool_defs, tool_choice=tool_choice, credentials=credentials
-            )
+            nonlocal model_calls
+            model_calls += 1
+            try:
+                return await self.llm_service.generate(
+                    msgs, agent_config, tools=tool_defs, tool_choice=tool_choice, credentials=credentials
+                )
+            except LLMToolsNotSupportedError as e:
+                if model_calls == 1:
+                    raise
+                # Tools may already have run: don't let the caller start over.
+                raise LLMError(message=e.message, provider=e.provider, error_code=e.error_code, original_error=e) from e
 
         async def run_tool(name, arguments):
             return await tool_service.execute_tool_by_name(name, arguments, tool_user_id, agent_id=context.agent_id)
