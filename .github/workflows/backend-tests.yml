@@ -1,4 +1,4 @@
-# Backend unit tests on the locked dependencies (backend/uv.lock).
+# Backend lint (ruff) and unit tests on the locked dependencies (backend/uv.lock).
 # Unit tests use SQLite and mocks: they must not need Postgres, Ollama or any network service.
 name: Backend tests
 
@@ -16,6 +16,22 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  lint:
+    name: Lint (ruff)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+
+      # ruff is pinned in the dev group of backend/uv.lock; this skips the runtime deps.
+      - name: Ruff
+        run: uv run --frozen --only-group dev --python 3.11 ruff check --output-format=github .
+
   unit:
     name: Unit tests
     runs-on: ubuntu-latest

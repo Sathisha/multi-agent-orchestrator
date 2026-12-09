@@ -57,6 +57,7 @@ export type RequestOptions<P extends ApiPath, M extends HttpMethod> =
     }
 
 // Options may be left out only when nothing in them is required.
+// eslint-disable-next-line @typescript-eslint/no-empty-object-type -- `{} extends O` tests that O has no required keys
 type Args<O> = {} extends O ? [options?: O] : [options: O]
 
 const API_PREFIX = '/api/v1'

@@ -21,7 +21,6 @@ import {
     FolderOpen as FolderOpenIcon,
     Description as PdfIcon,
     Language as WebIcon,
-    MenuBook,
 } from '@mui/icons-material'
 import { useQuery } from '@tanstack/react-query'
 import { getRAGSources } from '../../api/rag'

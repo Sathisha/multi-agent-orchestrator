@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useSearchParams } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     Box,
@@ -8,13 +8,11 @@ import {
     TextField,
     IconButton,
     List,
-    ListItem,
     ListItemText,
     ListItemButton,
     Divider,
     Avatar,
     CircularProgress,
-    Drawer,
     Button,
     Select,
     MenuItem,
@@ -24,8 +22,7 @@ import {
     DialogTitle,
     DialogContent,
     DialogActions,
-    useTheme,
-    Chip
+    useTheme
 } from '@mui/material'
 import {
     Send as SendIcon,
@@ -34,15 +31,12 @@ import {
     Person as PersonIcon,
     SmartToy as BotIcon,
     Menu as MenuIcon,
-    Delete as DeleteIcon,
     ArrowBack as ArrowBackIcon
 } from '@mui/icons-material'
 import ReactMarkdown from 'react-markdown'
 import { listSessions, createSession, getSession, sendMessage } from '../api/chat'
 import { listChains } from '../api/chains'
 import { getModels } from '../api/llmModels'
-import { ChatSession, ChatMessage } from '../types/chat'
-import { ChainListItem } from '../types/chain'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { isBlockedRecord } from '../utils/guardrails'
 import PermissionGuard from '../components/PermissionGuard'
@@ -51,7 +45,6 @@ import { usePermissions } from '../hooks/usePermissions'
 
 const ChatWorkspace: React.FC = () => {
     const theme = useTheme()
-    const navigate = useNavigate()
     const queryClient = useQueryClient()
     const { hasPermission } = usePermissions()
     const canExecute = hasPermission(ACCESS.chat.execute)
@@ -84,7 +77,7 @@ const ChatWorkspace: React.FC = () => {
         queryFn: getModels,
     })
 
-    const { data: currentSession, isLoading: isLoadingSession } = useQuery({
+    const { data: currentSession } = useQuery({
         queryKey: ['chatSession', selectedSessionId],
         queryFn: () => selectedSessionId ? getSession(selectedSessionId) : Promise.resolve(null),
         enabled: !!selectedSessionId,
@@ -103,7 +96,7 @@ const ChatWorkspace: React.FC = () => {
 
     const sendMessageMutation = useMutation({
         mutationFn: (content: string) => sendMessage(selectedSessionId!, { content, role: 'user' }), // Valid role
-        onSuccess: (newMessage) => {
+        onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['chatSession', selectedSessionId] })
             setOptimisticMessage(null) // Clear optimistic message
         },

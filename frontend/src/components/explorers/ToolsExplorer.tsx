@@ -14,7 +14,6 @@ import {
 import {
   ExpandMore as ExpandMoreIcon,
   ChevronRight as ChevronRightIcon,
-  Build as ToolIcon,
   Add as AddIcon,
   Folder as FolderIcon,
   FolderOpen as FolderOpenIcon,
@@ -89,6 +88,12 @@ const ToolsExplorer: React.FC = () => {
           <RefreshIcon fontSize="small" />
         </IconButton>
       </Box>
+
+      {error && (
+        <Typography sx={{ px: 1, pb: 1, fontSize: '12px', color: '#f48771' }}>
+          {error}
+        </Typography>
+      )}
 
       {/* Custom Tools folder */}
       <ListItem

@@ -44,6 +44,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     const [serverAccess, setServerAccess] = useState<UserAccess | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const refreshTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+    // refreshToken and scheduleTokenRefresh call each other; the ref breaks the cycle.
+    const scheduleTokenRefreshRef = useRef<(expirationTime: number) => void>(() => {})
 
     // Roles and permissions as the backend checks them. The token's claims
     // are a snapshot from login, so the server's answer wins when we have it.
@@ -83,7 +85,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             await reloadAccess()
 
             console.log('[AuthContext] Token refreshed successfully')
-            scheduleTokenRefresh(decoded.exp)
+            scheduleTokenRefreshRef.current(decoded.exp)
         } catch (error) {
             console.error('[AuthContext] Token refresh failed:', error)
             // Clear auth state on refresh failure
@@ -114,6 +116,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             refreshToken()
         }, refreshIn)
     }, [refreshToken])
+    scheduleTokenRefreshRef.current = scheduleTokenRefresh
 
     useEffect(() => {
         const initAuth = async () => {

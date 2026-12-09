@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React from 'react';
 import {
   Box,
   Typography,
@@ -14,17 +14,11 @@ import {
   Tooltip,
 } from '@mui/material';
 import {
-  Timeline as MetricsIcon,
-  BugReport as LogsIcon,
-  Security as AuditIcon,
   Speed as PerformanceIcon,
   Memory as MemoryIcon,
   Storage as StorageIcon,
   CheckCircle as HealthyIcon,
   Warning as WarningIcon,
-  Error as ErrorIcon,
-  Build as ToolsIcon,
-  AccountTree as WorkflowIcon,
   Refresh as RefreshIcon,
   Dns as DatabaseIcon,
   Cached as CacheIcon,
@@ -150,7 +144,7 @@ const MonitoringWorkspace: React.FC = () => {
     refetchInterval: POLLING_INTERVAL,
   });
 
-  const { data: performance, isLoading: perfLoading } = useQuery({
+  const { isLoading: perfLoading } = useQuery({
     queryKey: ['performance-summary'],
     queryFn: getPerformanceSummary,
     refetchInterval: POLLING_INTERVAL,

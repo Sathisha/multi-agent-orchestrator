@@ -9,7 +9,7 @@ import {
   PlayArrow as PlayArrowIcon
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getTools, createTool, deleteTool, updateTool, getToolTemplates, executeTool, Tool, CreateToolRequest } from '../api/tools'
+import { getTools, createTool, deleteTool, updateTool, executeTool, Tool, CreateToolRequest } from '../api/tools'
 import { useNavigate } from 'react-router-dom'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
@@ -31,7 +31,6 @@ const ToolsWorkspace: React.FC = () => {
   const [newToolTimeout, setNewToolTimeout] = useState(60)
 
   const { data: tools, isLoading } = useQuery({ queryKey: ['tools'], queryFn: getTools })
-  const { data: templates } = useQuery({ queryKey: ['tool-templates'], queryFn: getToolTemplates })
 
   const createMutation = useMutation({
     mutationFn: createTool,
@@ -252,12 +251,12 @@ const ToolsWorkspace: React.FC = () => {
                           }}
                         />
                         <PermissionGuard permission={ACCESS.tools.manage}>
-                          <IconButton size="small" onClick={(e) => openEditDialog(tool)}>
+                          <IconButton size="small" onClick={() => openEditDialog(tool)}>
                               <EditIcon fontSize="small" />
                           </IconButton>
                         </PermissionGuard>
                         <PermissionGuard permission={ACCESS.tools.execute}>
-                          <IconButton size="small" onClick={(e) => openTestDialog(tool)}>
+                          <IconButton size="small" onClick={() => openTestDialog(tool)}>
                               <PlayArrowIcon fontSize="small" />
                           </IconButton>
                         </PermissionGuard>

@@ -11,14 +11,12 @@ import {
     TextField,
     CircularProgress,
     Alert,
-    Divider,
     Chip,
     Dialog,
     DialogTitle,
     DialogContent,
     DialogActions,
     List,
-    ListItem,
     ListItemText,
     ListItemButton,
 } from '@mui/material'
@@ -29,9 +27,9 @@ import {
     Code as CodeIcon,
     History as HistoryIcon,
 } from '@mui/icons-material'
-import { getChain, updateChain, executeChain, validateChain, getChainExecutions, getExecutionStatus } from '../api/chains'
+import { getChain, updateChain, validateChain, getChainExecutions, getExecutionStatus } from '../api/chains'
 import { Agent, getAgents } from '../api/agents'
-import { Chain, ChainExecuteRequest, ChainNodeRequest, ChainEdgeRequest, ChainExecutionListItem, ChainExecutionStatusResponse } from '../types/chain'
+import { Chain, ChainNodeRequest, ChainEdgeRequest, ChainExecutionListItem, ChainExecutionStatusResponse } from '../types/chain'
 import ChainCanvas from '../components/chain/ChainCanvas'
 import EdgeConditionDialog from '../components/chain/EdgeConditionDialog'
 import ExecutionHistory from '../components/chain/ExecutionHistory'
@@ -41,7 +39,6 @@ import TestWorkflowModal from '../components/chain/TestWorkflowModal'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
-import { useNotification } from '../contexts/NotificationContext'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 import { usePermissions } from '../hooks/usePermissions'
@@ -50,7 +47,6 @@ const ChainDetailWorkspace: React.FC = () => {
     const { chainId } = useParams<{ chainId: string }>()
     const navigate = useNavigate()
     const queryClient = useQueryClient()
-    const { showError, showSuccess } = useNotification()
     const { hasPermission } = usePermissions()
     const canManage = hasPermission(ACCESS.workflows.manage)
 
