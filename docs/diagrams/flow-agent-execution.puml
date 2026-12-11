@@ -11,17 +11,23 @@ participant "Auth\n(router policy)" as Auth
 participant "Agent executor" as Exec
 participant "Guardrail\npipeline" as Guard
 participant "RAG + memory" as Ctx
-participant "Tool registry\n+ sandbox" as Tools
+participant "Tool registry\n(sandbox, MCP tools)" as Tools
 participant "LLM provider" as LLM
 database "PostgreSQL" as DB
 
 User -> UI : Send message
 UI -> Auth : POST /api/v1/agents/{id}/execute\nAuthorization: Bearer <token>
+note right of UI
+  MCP clients reach the same path
+  through /mcp (tool agent_<name>),
+  authenticated with an API key.
+end note
 Auth -> DB : user, roles
 alt no token / no agent.execute
   Auth --> UI : 401 / 403
 end
 Auth -> Exec : run
+Exec -> Exec : start span invoke_agent\n(only if TRACING_ENABLED)
 
 == Input ==
 Exec -> Guard : input stage: user message, chat history
@@ -35,7 +41,7 @@ alt violation or classifier unavailable
 end
 
 == Context ==
-Exec -> Ctx : knowledge-base chunks, recalled memories
+Exec -> Ctx : knowledge-base chunks,\nrecalled memories (if memory on)
 Ctx --> Exec : results
 Exec -> Guard : context stage, each item
 Guard --> Exec : drop flagged items
@@ -46,7 +52,8 @@ alt native tool calling (default: OpenAI, Azure OpenAI,\nAnthropic, Gemini, Olla
   loop until answer, max steps / tool calls
     Exec -> LLM : messages + tool definitions
     LLM --> Exec : tool calls
-    Exec -> Tools : run each tool
+    Exec -> Tools : run each tool (span execute_tool)
+    Tools -> DB : audit row tool_executed
     Tools --> Exec : result
     Exec -> Guard : context stage (tool result)
   end
@@ -54,6 +61,7 @@ alt native tool calling (default: OpenAI, Azure OpenAI,\nAnthropic, Gemini, Olla
 else prompt-based tool picking (other providers, models that\nreject tools, or AGENT_RUNTIME_NATIVE_TOOLS=false)
   Exec -> LLM : which tool fits?
   Exec -> Tools : run chosen tool
+  Tools -> DB : audit row tool_executed
   Exec -> Guard : context stage (tool results)
   Exec -> LLM : prompt with screened context
   LLM --> Exec : answer
@@ -65,7 +73,7 @@ alt violation
   Exec -> DB : status = blocked (answer not stored)
   Exec --> UI : Blocked notice
 else allowed
-  Exec -> Ctx : store exchange in memory
+  Exec -> Ctx : store exchange in memory\n(memory on and session_id given)
   Exec -> DB : execution record (tokens, duration)
   Exec --> UI : Answer
 end
@@ -75,6 +83,13 @@ note over Tools
   container: no secrets, read-only,
   resource limits, network only to the
   tool's allowed hosts via the egress proxy.
+  MCP tools go to their MCP server
+  through the MCP client.
+end note
+
+note over LLM
+  Each model call is a "chat" span
+  when tracing is on (no prompt text).
 end note
 
 @enduml

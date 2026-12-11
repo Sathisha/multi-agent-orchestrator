@@ -6,52 +6,65 @@ skinparam componentStyle rectangle
 skinparam shadowing false
 
 actor "User / API client" as Client
+actor "MCP client" as McpCaller
 
-rectangle "Published ports (firewall all but 3000 and 8001)" #FFF3E0 {
-  [Web UI :3000] as UI
+rectangle "Published ports (127.0.0.1 unless PUBLIC_ / BACKEND_BIND_ADDRESS set)" #FFF3E0 {
+  [Web UI :3000\n(proxies /api and /mcp)] as UI
   [Backend API :8001] as API
 }
 
 rectangle "Backend" #E8F5E9 {
   [Login on every route\nexcept login, refresh, register, /health] as AuthN
+  [API keys only where allowed:\nchain execute + polling (own runs),\n/mcp (narrowed by key permissions)] as Keys
   [Role permissions per router\n(view / execute / manage / configure)] as AuthZ
-  [Guardrails on input, context, output\nfail closed, audited] as Guard
-  [Fernet-encrypted LLM keys\n(SECURITY_ENCRYPTION_KEY),\nnever returned] as Keys
+  [Guardrails on input, context, output\n(incl. recalled memories, tool results)\nfail closed, audited] as Guard
+  [Fernet-encrypted LLM keys and\nper-tool secrets (SECURITY_ENCRYPTION_KEY),\nnever returned, redacted from results] as Secrets
+  [MCP client\nstdio servers off by default\n(MCP_STDIO_ENABLED)] as McpClient
   [Rate limit per client IP] as Rate
 }
 
 rectangle "tool-runner-net (internal)" #FCE4EC {
-  [tool-runner\nbearer token, Docker socket,\nno DB or LLM secrets] as Runner
+  [tool-runner\nbearer token, Docker socket,\nno DB or LLM secrets,\nwarm pool of single-use containers] as Runner
 }
 
 rectangle "Per-call sandbox container" #FCE4EC {
-  [user tool code\nread-only root, no capabilities,\nUID 65534, 256 MB, 0.5 CPU,\ntime limit, optional gVisor] as Code
+  [user tool code\nread-only root, no capabilities,\nUID 65534, 256 MB, 0.5 CPU,\ntime limit, optional gVisor,\nsecrets on stdin only] as Code
 }
 
 rectangle "tool-egress (internal)" #FCE4EC {
-  [egress proxy\nsigned per-call allow-list,\nblocks private, loopback,\nlink-local, metadata] as Proxy
+  [egress proxy\nsigned per-call allow-list,\nblocks private, loopback,\nlink-local, metadata;\nrecords blocked requests] as Proxy
 }
 
-database "PostgreSQL\n(users, roles, audit)" as DB
+database "PostgreSQL\n(users, roles, API keys,\naudit_logs)" as DB
 cloud "Allowed public hosts" as Net
+cloud "MCP servers" as Mcp
 
 Client --> UI
 Client --> API
+McpCaller --> UI : /mcp
 API --> Rate
 Rate --> AuthN
+Rate --> Keys
 AuthN --> AuthZ
+Keys --> AuthZ
 AuthZ --> Guard
 Guard --> DB : audit rows
-Keys --> DB
+Secrets --> DB
 AuthZ --> Runner : tool call
+AuthZ --> McpClient : MCP tool call
+McpClient --> Mcp
 Runner --> Code : docker run
 Code --> Proxy : network_access only
 Proxy --> Net
+Proxy ..> Runner : egress events
+Runner ..> DB : tool_executed audit row\n(via backend)
 
 note bottom of Code
   User-written tools run only with
   CUSTOM_TOOLS_ENABLED=true and a
   TOOL_RUNNER_TOKEN; otherwise refused.
+  Audit rows never hold inputs,
+  outputs or secrets.
 end note
 
 @enduml

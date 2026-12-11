@@ -10,37 +10,41 @@ skinparam package {
   BackgroundColor<<Data>> #FFFDE7
   BackgroundColor<<Sandbox>> #FCE4EC
   BackgroundColor<<Models>> #F5F5F5
+  BackgroundColor<<Observability>> #EDE7F6
 }
 
 actor "User" as User
 actor "API client\n(API key)" as Client
+actor "MCP client\n(Claude, IDEs)" as McpCaller
 
 package "Web UI (nginx)" <<Frontend>> {
-  [React 18 + TypeScript\nReact Flow chain editor\nrole-aware pages] as WebUI
+  [React 18 + TypeScript\nReact Flow chain editor\nagent Memory tab\nrole-aware pages] as WebUI
 }
 
 package "Backend (FastAPI, Python 3.13)" <<Backend>> {
-  [Auth: JWT login,\nroles + permissions\non every router] as Auth
+  [Auth: JWT login, API keys,\nroles + permissions\non every router] as Auth
+  [MCP server at /mcp\n(agents + workflows as tools,\nMCP_SERVER_ENABLED)] as McpServer
   [Agent executor\n(one path for agents\nand chain nodes)] as Executor
   [Chain orchestrator\n(sequential, parallel,\nconditional)] as Chains
   [Guardrail pipeline\nrules + classifier,\nfail closed] as Guard
   [LLM providers\n(native tool calling\nwhere supported)] as LLM
-  [Tool registry] as Tools
-  [RAG + memory] as RAG
-  [MCP gateway\n(discovery only)] as MCP
-  [Audit log] as Audit
+  [Tool registry\n(per-tool encrypted secrets)] as Tools
+  [RAG + agent memory\n(list / delete API)] as RAG
+  [MCP client\n(SDK 2.x, agents\ncall MCP tools)] as McpClient
+  [Audit log\n(guardrail verdicts,\ntool runs, blocked egress)] as Audit
+  [Tracing\n(OpenTelemetry, opt-in)] as Tracing
 }
 
 package "Data" <<Data>> {
   database "PostgreSQL" as PG
-  database "Redis" as Redis
+  database "Valkey\n(compose service: redis)" as Redis
   database "ChromaDB\n(embedded)" as Chroma
 }
 
 package "Tool sandbox" <<Sandbox>> {
-  [tool-runner\n(Docker socket,\nno app secrets)] as Runner
-  [sandbox container\n(one per call,\nread-only, limits)] as Sandbox
-  [egress proxy\n(per-call host\nallow-list)] as Proxy
+  [tool-runner\n(Docker socket,\nno app secrets,\nwarm pool)] as Runner
+  [sandbox container\n(single use, read-only,\nlimits)] as Sandbox
+  [egress proxy\n(per-call host\nallow-list, logs blocks)] as Proxy
 }
 
 package "Models" <<Models>> {
@@ -48,16 +52,25 @@ package "Models" <<Models>> {
   cloud "OpenAI / Azure OpenAI /\nAnthropic / Gemini" as Cloud
 }
 
+package "Observability" <<Observability>> {
+  [Prometheus] as Prom
+  [OTLP collector\n(Jaeger, Tempo, Langfuse...)] as Otel
+}
+
 [MCP bridge\n(stdio servers\nover HTTP)] as Bridge
-[Prometheus] as Prom
+cloud "Remote MCP servers\n(Streamable HTTP / SSE)" as RemoteMcp
 cloud "Internet\n(allowed hosts only)" as Internet
 
 User --> WebUI
 WebUI --> Auth : /api/v1 + Bearer token
-Client --> Auth : POST /chains/{id}/execute\nX-API-Key
+Client --> Auth : chain execute + polling\nX-API-Key
+McpCaller --> McpServer : /mcp + API key
+McpServer --> Auth : key owner's permissions,\nnarrowed by the key
 
 Auth --> Chains
 Auth --> Executor
+McpServer --> Executor : agent_<name>
+McpServer --> Chains : chain_<name>
 Chains --> Executor : each agent node
 Executor --> Guard : input, context, output
 Guard --> Ollama : Llama Guard
@@ -67,25 +80,39 @@ Executor --> LLM
 Executor --> Tools
 LLM --> Ollama
 LLM --> Cloud
-RAG --> Chroma
+RAG --> Chroma : vectors
+RAG --> PG : memory rows
 RAG --> Ollama : embeddings
 Guard --> Audit
+Tools --> Audit : one row per run
 Audit --> PG
 Executor --> PG
 Executor --> Redis
-MCP --> Bridge
+
+Tools --> McpClient : mcp_server tools
+McpClient --> RemoteMcp
+McpClient --> Bridge
 
 Tools --> Runner : HTTP + token\n(internal network)
-Runner --> Sandbox : docker run
+Runner --> Sandbox : warm or cold start
 Sandbox --> Proxy : only if network_access
 Proxy --> Internet
 
 Prom --> Auth : /metrics
+Tracing --> Otel : OTLP/gRPC
+Executor ..> Tracing : spans
 
 note bottom of Sandbox
   No network by default.
-  Never reaches Postgres, Redis,
+  Never reaches Postgres, Valkey,
   Ollama or private addresses.
+  Secrets arrive on stdin only.
+end note
+
+note right of Tracing
+  Spans: invoke_workflow, invoke_agent,
+  chat, execute_tool. No prompts,
+  outputs or tool arguments.
 end note
 
 @enduml

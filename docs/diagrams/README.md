@@ -34,17 +34,17 @@ plantuml -tsvg diagram.puml
 
 | Source | PNG | Shows |
 |---|---|---|
-| `architecture-overview.puml` | regenerate | Services, the tool sandbox and model providers |
-| `architecture-security.puml` | regenerate | Auth, permissions, guardrails, encrypted keys and sandbox boundaries |
-| `flow-agent-execution.puml` | regenerate | One agent run: guardrail stages, context, native and prompt-based tool calling |
-| `flow-authentication.puml` | regenerate | Sign-in, token and API key checks, permission policy |
+| `architecture-overview.puml` | yes | Services, the tool sandbox and model providers |
+| `architecture-security.puml` | yes | Auth, permissions, guardrails, encrypted keys and sandbox boundaries |
+| `flow-agent-execution.puml` | yes | One agent run: guardrail stages, context, native and prompt-based tool calling |
+| `flow-authentication.puml` | yes | Sign-in, token and API key checks, permission policy |
 | `flow-workflow-orchestration.puml` | yes | Chain execution |
 | `flow-interactive-workflow.puml` | `interactive-workflow.png` | The smartphone buying guide example |
 | `data-flow-llm-interaction.puml` | yes | LLM request and response data |
 | `data-flow-memory-embeddings.puml` | yes | Memory and embeddings |
 | `user-flow-agent-creation.puml` | yes | Creating an agent in the UI |
 
-The first four were redrawn in December 2026 for the current system (no Kong, Keycloak or Casbin in the request path). Their PNGs were removed because they showed the old design; run `make diagrams`, or `plantuml -tpng docs/diagrams/*.puml`, and commit the PNGs. The README uses Mermaid versions, which GitHub renders directly.
+The first four were redrawn in December 2026 for the current system (no Kong, Keycloak or Casbin in the request path) and updated for the MCP server, MCP client, tool warm pool, tool audit log, agent memory management and OpenTelemetry tracing. After editing a source, run `make diagrams`, or `plantuml -tpng docs/diagrams/*.puml`, and commit the PNGs. The README uses Mermaid versions, which GitHub renders directly.
 
 ## Editing Diagrams
 
