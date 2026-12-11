@@ -11,7 +11,9 @@ from .base import (
     LLMConnectionError,
     LLMRateLimitError,
     LLMAuthenticationError,
-    LLMValidationError
+    LLMValidationError,
+    LLMToolsNotSupportedError,
+    is_tools_unsupported_error,
 )
 from .tools import ToolCall, ToolDefinition
 from .ollama_provider import OllamaProvider
@@ -33,6 +35,8 @@ __all__ = [
     "LLMRateLimitError",
     "LLMAuthenticationError",
     "LLMValidationError",
+    "LLMToolsNotSupportedError",
+    "is_tools_unsupported_error",
     "ToolCall",
     "ToolDefinition",
     "OllamaProvider",

@@ -16,7 +16,8 @@ from .base import (
     LLMMessage,
     LLMError,
     LLMConnectionError,
-    LLMProviderType
+    LLMProviderType,
+    LLMToolsNotSupportedError,
 )
 
 
@@ -158,10 +159,15 @@ class OllamaProvider(BaseLLMProvider):
                         and "tools" in payload
                         and "does not support tools" in e.response.text
                     ):
-                        # Not every local model can call tools: answer without them.
-                        self.logger.warning(f"Model '{request.model}' does not support tools; retrying without them")
-                        payload.pop("tools")
-                        continue
+                        # Not every local model can call tools. Say so, so the agent
+                        # runtime can switch to prompt-based tool selection instead of
+                        # answering as if the agent had no tools.
+                        raise LLMToolsNotSupportedError(
+                            message=f"Model '{request.model}' does not support tools",
+                            provider=self.provider_type.value,
+                            error_code="TOOLS_NOT_SUPPORTED",
+                            original_error=e,
+                        )
                     if e.response.status_code == 500 and attempt < max_retries - 1:
                         self.logger.warning(f"Ollama generation failed with 500 (attempt {attempt + 1}/{max_retries}). Retrying in {retry_delay}s...")
                         await asyncio.sleep(retry_delay)

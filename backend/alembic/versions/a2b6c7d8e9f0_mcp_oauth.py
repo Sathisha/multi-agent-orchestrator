@@ -7,7 +7,7 @@ env_vars with the key from SECURITY_ENCRYPTION_KEY (or one derived from
 SECURITY_SECRET_KEY). Set the key before running this.
 
 Revision ID: a2b6c7d8e9f0
-Revises: f1a5b6c7d8e9
+Revises: b4d8e2f6a1c3
 Create Date: 2026-12-09 16:00:00
 
 """
@@ -22,7 +22,7 @@ from shared.core.encryption import decrypt_secret, encrypt_secret
 
 # revision identifiers, used by Alembic.
 revision = 'a2b6c7d8e9f0'
-down_revision = 'f1a5b6c7d8e9'
+down_revision = 'b4d8e2f6a1c3'
 branch_labels = None
 depends_on = None
 

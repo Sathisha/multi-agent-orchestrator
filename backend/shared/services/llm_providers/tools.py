@@ -55,6 +55,10 @@ class ToolCall(BaseModel):
     id: str = Field(..., description="Provider-assigned call id, echoed back with the result")
     name: str = Field(..., description="Tool name")
     arguments: Dict[str, Any] = Field(default_factory=dict, description="Parsed arguments")
+    # Opaque provider state that must go back with the call on the next turn.
+    # Gemini 3 and later reject a conversation whose function calls lack the
+    # thought signature they came with (HTTP 400).
+    thought_signature: Optional[bytes] = Field(default=None, exclude=True, repr=False)
 
 
 ToolChoice = Literal["auto", "none", "required"]
@@ -297,6 +301,7 @@ def to_gemini_contents(messages: List[Any]) -> Tuple[Optional[str], List[Any]]:
     names = _tool_names_by_id(messages)
     system_parts: List[str] = []
     contents: List[Any] = []
+    last_is_results = False
 
     for msg in messages:
         if msg.role == "system":
@@ -306,7 +311,10 @@ def to_gemini_contents(messages: List[Any]) -> Tuple[Optional[str], List[Any]]:
         elif msg.role == "assistant":
             parts = [types.Part(text=msg.content)] if msg.content else []
             for c in msg.tool_calls or []:
-                parts.append(types.Part(function_call=types.FunctionCall(id=c.id, name=c.name, args=c.arguments)))
+                parts.append(types.Part(
+                    function_call=types.FunctionCall(id=c.id, name=c.name, args=c.arguments),
+                    thought_signature=c.thought_signature,
+                ))
             if parts:
                 contents.append(types.Content(role="model", parts=parts))
         elif msg.role == "tool":
@@ -321,11 +329,16 @@ def to_gemini_contents(messages: List[Any]) -> Tuple[Optional[str], List[Any]]:
                     id=msg.tool_call_id, name=names.get(msg.tool_call_id, "tool"), response=response
                 )
             )
-            # Consecutive results share one turn, answering the model's parallel calls together.
-            if contents and contents[-1].role == "tool":
+            # Function responses go back in a user turn (as the SDK's own automatic
+            # function calling does). Consecutive results share one turn, answering
+            # the model's parallel calls together, after all of the calls.
+            if last_is_results:
                 contents[-1].parts.append(part)
             else:
-                contents.append(types.Content(role="tool", parts=[part]))
+                contents.append(types.Content(role="user", parts=[part]))
+            last_is_results = True
+            continue
+        last_is_results = False
 
     system = "\n\n".join(p for p in system_parts if p) or None
     return system, contents
@@ -370,7 +383,12 @@ def from_gemini_response(response: Any) -> Tuple[str, List[ToolCall]]:
         fc = getattr(part, "function_call", None)
         if fc is not None and fc.name:
             calls.append(
-                ToolCall(id=fc.id or f"call_{i}_{fc.name}", name=fc.name, arguments=_parse_arguments(fc.args, fc.name))
+                ToolCall(
+                    id=fc.id or f"call_{i}_{fc.name}",
+                    name=fc.name,
+                    arguments=_parse_arguments(fc.args, fc.name),
+                    thought_signature=getattr(part, "thought_signature", None),
+                )
             )
         elif getattr(part, "text", None) and not getattr(part, "thought", False):
             text += part.text

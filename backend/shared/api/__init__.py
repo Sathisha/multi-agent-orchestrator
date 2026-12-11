@@ -54,6 +54,7 @@ from .rag import router as rag_router
 # unauthenticated liveness check is GET /health on the app itself)
 from .monitoring import router as monitoring_router
 from .guardrails import router as guardrails_router
+from .tool_approvals import router as tool_approvals_router
 
 _mount(roles_router, None, "role.manage")
 _mount(workflow_router, "workflow.view", "workflow.manage")
@@ -71,6 +72,7 @@ _mount(mcp_bridge_discovery_router, "agent.view", ADMIN)
 _mount(rag_router, "agent.view", "agent.manage")
 _mount(monitoring_router, ADMIN, ADMIN)
 _mount(guardrails_router, "agent.view", "agent.execute")
+_mount(tool_approvals_router, "tool.approve", "tool.approve")
 
 api_router.include_router(protected_router)
 

@@ -79,9 +79,40 @@ Both Compose files pass `GUARDRAILS_CLASSIFIER` and `GUARDRAILS_LLAMA_GUARD_MODE
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENT_RUNTIME_NATIVE_TOOLS` | `false` | Use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama) instead of a prompt that picks the tool. Other providers keep the prompt-based path. |
+| `AGENT_RUNTIME_NATIVE_TOOLS` | `true` | Agents with tools use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama). `false` uses the prompt-based tool picker for every provider. |
 | `AGENT_RUNTIME_MAX_STEPS` | `5` | Model calls per run before tools are switched off (1 to 20) |
 | `AGENT_RUNTIME_MAX_TOOL_CALLS` | `10` | Tool executions per run (1 to 50) |
+
+**Which tool-calling path a run takes.** With native tool calling on, a run of an agent that has tools uses the provider's tool calling. It uses the prompt-based picker instead when:
+
+- the provider has no native tool calling in this platform (anything other than the five above);
+- the model or endpoint rejects tools, for example an Ollama model without tool support (`gemma3`, `deepseek-r1`), a Gemini model without function calling, or an OpenAI-compatible server started without a tool parser. The run then continues with the prompt-based picker, and later runs of that provider and model go straight to it until the backend restarts. This only happens when the first model call fails, so no tool runs twice.
+
+The run's `output_data.tool_calling` says which path it took: `native`, `prompt` or `prompt_fallback`.
+
+Azure OpenAI deployments are called with API version `2024-10-21`; the `2023-05-15` version used before has no tool calling.
+
+To check tool calling against your own models before relying on it, run `backend/scripts/check_native_tools.py` with the providers' keys in the environment (instructions at the top of the file). It makes a short two-tool conversation per provider and reports pass or fail.
+
+## Tool approvals
+
+A tool can be marked **Needs approval** (tool page, or `requires_approval: true` in `POST`/`PUT /api/v1/tools`). When an agent calls it, the call does not run: the run stops with status `awaiting_approval` and the call appears on the **Tool Approvals** page (`GET /api/v1/tool-approvals`). A user with the `tool.approve` permission approves or rejects it, optionally with a reason, and the run carries on by itself:
+
+- **Approved:** the tool runs once with the arguments shown, and the agent continues with the result.
+- **Rejected or expired:** the tool does not run; the agent is told so (with the reason) and finishes its answer.
+
+This works for agent runs, workflow (chain) runs, chat and the MCP server. In a workflow the agent node waits, other branches carry on, and the workflow waits once nothing else can run; in chat the answer is posted to the conversation after the decision. Paused runs are stored in the database (`tool_approvals`), so they survive a restart; the backend checks every 30 minutes for decisions whose run never picked up again and for calls past their deadline.
+
+When the run used native tool calling (`output_data.tool_calling` is `native`, the default) it continues exactly where it stopped. When it used the prompt-based picker (`prompt` or `prompt_fallback`) the run starts again from the top after the decision and the decided call is answered from the stored decision, so an approved call still runs only once; if the model then asks for something different, that call needs its own approval.
+
+Tools discovered on an MCP server need approval by default unless the server marks them read-only (`readOnlyHint`); an admin can change that per tool, and later refreshes keep the choice. Other tools default to not needing approval. A caller that can't pause (for example `POST /api/v1/tools/{id}/execute`, which a person runs directly) is not affected; any other code path refuses to run such a tool.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `TOOL_APPROVAL_TIMEOUT_HOURS` | `24` | Hours a call waits before it counts as rejected (`expired`). `0` means it waits until someone decides. |
+| `TOOL_APPROVAL_ALLOW_SELF_APPROVAL` | `true` | Whether the user who started the run may decide its calls. Set `false` to require a second person. |
+
+Every request and decision is written to the audit log (`tool_approval_requested`, `tool_approval_decided`; arguments are recorded as a SHA-256 hash only), and the `tool_executed` record of an approved call carries `approval_id` and `approved_by`.
 
 ## MCP servers
 

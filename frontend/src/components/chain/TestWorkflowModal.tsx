@@ -37,6 +37,8 @@ import { Chain, ChainExecutionLog, ChainExecution } from '../../types/chain';
 import ChainCanvas from './ChainCanvas';
 import BlockedRunNotice from '../guardrails/BlockedRunNotice';
 import { isBlockedRecord } from '../../utils/guardrails';
+import AwaitingApprovalNotice from '../approvals/AwaitingApprovalNotice';
+import { isAwaitingApprovalStatus } from '../../utils/approvals';
 
 interface TestWorkflowModalProps {
     open: boolean;
@@ -154,7 +156,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
         refetchInterval: (query) => {
             const data = query.state.data;
             if (!data) return 10000;
-            return ['running', 'pending'].includes(data.status.toLowerCase()) ? 10000 : false;
+            return ['running', 'pending', 'awaiting_approval'].includes(data.status.toLowerCase()) ? 10000 : false;
         },
     });
 
@@ -170,7 +172,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
         enabled: !!executionId,
         refetchInterval: () => {
             // Poll logs at same frequency as status
-            return status && ['running', 'pending'].includes(status.status.toLowerCase()) ? 10000 : false;
+            return status && ['running', 'pending', 'awaiting_approval'].includes(status.status.toLowerCase()) ? 10000 : false;
         },
     });
 
@@ -187,7 +189,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
 
             // Per-node states from the backend win when present
             const backendState = nodeStates[node.id]?.toLowerCase();
-            if (backendState && ['completed', 'failed', 'blocked', 'skipped'].includes(backendState)) {
+            if (backendState && ['completed', 'failed', 'blocked', 'awaiting_approval', 'skipped'].includes(backendState)) {
                 nodeStatus = backendState;
             }
 
@@ -432,6 +434,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                     status.status === 'completed' ? 'success' :
                                         status.status === 'failed' ? 'error' :
                                             status.status === 'blocked' ? 'warning' :
+                                                status.status === 'awaiting_approval' ? 'info' :
                                                 status.status === 'running' ? 'primary' : 'default'
                                 }
                             />
@@ -553,6 +556,14 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                         </>
                                     )}
 
+                                    {isAwaitingApprovalStatus(status?.status) && (
+                                        <Box sx={{ mt: 2 }}>
+                                            <AwaitingApprovalNotice
+                                                title="This run waits for a tool approval"
+                                                source={status?.node_results}
+                                            />
+                                        </Box>
+                                    )}
                                     {status?.status === 'blocked' ? (
                                         <Box sx={{ mt: 2 }}>
                                             <BlockedRunNotice

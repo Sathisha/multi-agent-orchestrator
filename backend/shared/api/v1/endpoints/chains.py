@@ -721,6 +721,11 @@ async def get_execution_status(
             current_node_id=execution.current_node_id,
             completed_nodes=execution.completed_nodes or [],
             node_states=node_states,
+            pending_approvals=[
+                result["approval"] for key, result in (execution.node_results or {}).items()
+                if not key.startswith("__") and isinstance(result, dict)
+                and result.get("awaiting_approval") and isinstance(result.get("approval"), dict)
+            ] if execution.status == ChainExecutionStatus.AWAITING_APPROVAL else [],
             progress_percentage=progress,
             error_message=execution.error_message
         )

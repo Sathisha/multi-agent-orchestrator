@@ -84,16 +84,40 @@ def build_tool_definitions(tools_info: List[Dict[str, Any]]) -> Tuple[List[ToolD
     return definitions, name_map
 
 
+class ToolApprovalRequired(Exception):
+    """Raised by a tool runner when a call needs a person's approval first.
+
+    The runtime stops, keeps the call, and returns a paused ToolLoopResult
+    whose ``checkpoint`` lets ``run_tool_loop(resume=...)`` carry on later.
+    """
+
+    def __init__(self, tool_name: str, arguments: Dict[str, Any], tool_id: Optional[str] = None):
+        super().__init__(f"Tool '{tool_name}' needs approval before it runs")
+        self.tool_name = tool_name
+        self.arguments = arguments or {}
+        self.tool_id = tool_id
+
+
+@dataclass
+class ToolLoopPause:
+    """Why and where a run stopped for approval."""
+
+    request: ToolApprovalRequired
+    checkpoint: Dict[str, Any]
+
+
 @dataclass
 class ToolLoopResult:
     """Outcome of a run of the tool loop."""
 
-    response: LLMResponse
+    response: Optional[LLMResponse]
     messages: List[LLMMessage]
     tool_executions: List[Dict[str, Any]] = field(default_factory=list)
     usage: LLMUsage = field(default_factory=LLMUsage)
     steps: int = 0
     stopped_by_limit: bool = False
+    # Set when a tool call needs approval; response is None then.
+    paused: Optional[ToolLoopPause] = None
 
 
 def _add_usage(total: LLMUsage, usage: Optional[LLMUsage]) -> None:
@@ -123,6 +147,7 @@ class AgentRuntime:
         run_tool: ToolRunner,
         screen_result: ResultScreen,
         name_map: Optional[Dict[str, str]] = None,
+        resume: Optional[Dict[str, Any]] = None,
     ) -> ToolLoopResult:
         """Call the model until it answers without tools.
 
@@ -132,56 +157,76 @@ class AgentRuntime:
           It returns the text to send, or None to withhold it; it may raise to block the run.
         - On the last allowed step, or once ``max_tool_calls`` tools have run, the model
           is called with tool_choice="none" so it has to answer.
+        - If ``run_tool`` raises ToolApprovalRequired, the loop stops and returns a
+          result with ``paused`` set. Pass ``paused.checkpoint`` back as ``resume``
+          (with ``messages`` ignored) to continue with that call.
         """
-        transcript = list(messages)
         allowed = {t.name for t in tools}
         name_map = name_map or {}
-        total = LLMUsage()
-        executions: List[Dict[str, Any]] = []
-        cache: Dict[str, Dict[str, Any]] = {}
-        executed = 0
-        step = 0
+        if resume:
+            state = _LoopState.from_checkpoint(resume)
+        else:
+            state = _LoopState(transcript=list(messages))
 
         while True:
-            step += 1
-            final_step = step >= self.max_steps or executed >= self.max_tool_calls
-            response = await call_model(transcript, tools or None, "none" if (final_step and tools) else None)
-            _add_usage(total, response.usage)
+            if state.pending_calls:
+                try:
+                    await self._process_calls(state, allowed, name_map, run_tool, screen_result)
+                except ToolApprovalRequired as request:
+                    return ToolLoopResult(
+                        response=None,
+                        messages=state.transcript,
+                        tool_executions=state.executions,
+                        usage=state.usage,
+                        steps=state.step,
+                        paused=ToolLoopPause(request=request, checkpoint=state.to_checkpoint()),
+                    )
+
+            state.step += 1
+            final_step = state.step >= self.max_steps or state.executed >= self.max_tool_calls
+            response = await call_model(state.transcript, tools or None, "none" if (final_step and tools) else None)
+            _add_usage(state.usage, response.usage)
 
             if not response.tool_calls or not tools or final_step:
                 if response.tool_calls and final_step:
                     logger.warning("Model requested tools after the step/tool limit; ignoring them")
                 return ToolLoopResult(
                     response=response,
-                    messages=transcript,
-                    tool_executions=executions,
-                    usage=total,
-                    steps=step,
-                    stopped_by_limit=final_step and bool(executions),
+                    messages=state.transcript,
+                    tool_executions=state.executions,
+                    usage=state.usage,
+                    steps=state.step,
+                    stopped_by_limit=final_step and bool(state.executions),
                 )
 
-            transcript.append(
+            state.transcript.append(
                 LLMMessage(role="assistant", content=response.content or "", tool_calls=response.tool_calls)
             )
+            state.pending_calls = list(response.tool_calls)
 
-            for call in response.tool_calls:
-                result, ran = await self._run_one(call, allowed, name_map, run_tool, cache, executed)
-                if ran:
-                    executed += 1
-                text = json.dumps(result, default=str)
-                screened = await screen_result(text, call)
-                transcript.append(
-                    LLMMessage(role="tool", tool_call_id=call.id, content=screened if screened is not None else WITHHELD_RESULT)
-                )
-                executions.append(
-                    {
-                        "tool": name_map.get(call.name, call.name),
-                        "call_id": call.id,
-                        "parameters": call.arguments,
-                        "result": result,
-                        "withheld": screened is None,
-                    }
-                )
+    async def _process_calls(self, state: "_LoopState", allowed, name_map, run_tool, screen_result) -> None:
+        """Run the calls of the current model turn, in order. A call that needs
+        approval stays first in ``pending_calls`` and the exception propagates."""
+        while state.pending_calls:
+            call = state.pending_calls[0]
+            result, ran = await self._run_one(call, allowed, name_map, run_tool, state.cache, state.executed)
+            if ran:
+                state.executed += 1
+            text = json.dumps(result, default=str)
+            screened = await screen_result(text, call)
+            state.transcript.append(
+                LLMMessage(role="tool", tool_call_id=call.id, content=screened if screened is not None else WITHHELD_RESULT)
+            )
+            state.executions.append(
+                {
+                    "tool": name_map.get(call.name, call.name),
+                    "call_id": call.id,
+                    "parameters": call.arguments,
+                    "result": result,
+                    "withheld": screened is None,
+                }
+            )
+            state.pending_calls.pop(0)
 
     async def _run_one(
         self,
@@ -206,6 +251,8 @@ class AgentRuntime:
 
         try:
             result = await run_tool(name_map.get(call.name, call.name), call.arguments)
+        except ToolApprovalRequired:
+            raise
         except Exception as exc:  # a failing tool must not end the run
             logger.error("Tool %s failed: %s", call.name, exc, exc_info=True)
             result = {"status": "error", "error": str(exc)}
@@ -213,3 +260,43 @@ class AgentRuntime:
             result = {"status": "success", "output": result}
         cache[key] = result
         return result, True
+
+
+@dataclass
+class _LoopState:
+    """Everything the loop needs to stop for approval and carry on later."""
+
+    transcript: List[LLMMessage]
+    pending_calls: List[ToolCall] = field(default_factory=list)
+    executions: List[Dict[str, Any]] = field(default_factory=list)
+    cache: Dict[str, Dict[str, Any]] = field(default_factory=dict)
+    usage: LLMUsage = field(default_factory=LLMUsage)
+    executed: int = 0
+    step: int = 0
+
+    def to_checkpoint(self) -> Dict[str, Any]:
+        """JSON-safe snapshot (stored with the approval request)."""
+        return json.loads(json.dumps({
+            "version": 1,
+            "transcript": [m.model_dump(mode="json", exclude_none=True) for m in self.transcript],
+            "pending_calls": [c.model_dump(mode="json") for c in self.pending_calls],
+            "executions": self.executions,
+            "cache": self.cache,
+            "usage": self.usage.model_dump(mode="json"),
+            "executed": self.executed,
+            "step": self.step,
+        }, default=str))
+
+    @classmethod
+    def from_checkpoint(cls, data: Dict[str, Any]) -> "_LoopState":
+        if data.get("version") != 1:
+            raise ValueError("Unsupported tool loop checkpoint")
+        return cls(
+            transcript=[LLMMessage.model_validate(m) for m in data.get("transcript", [])],
+            pending_calls=[ToolCall.model_validate(c) for c in data.get("pending_calls", [])],
+            executions=list(data.get("executions", [])),
+            cache=dict(data.get("cache", {})),
+            usage=LLMUsage.model_validate(data.get("usage") or {}),
+            executed=int(data.get("executed", 0)),
+            step=int(data.get("step", 0)),
+        )

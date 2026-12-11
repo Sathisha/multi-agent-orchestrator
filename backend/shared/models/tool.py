@@ -102,6 +102,19 @@ class Tool(BaseEntity):
             "network_access": bool(value),
         }
 
+    # Whether a person has to approve each call an agent makes to this tool
+    # (see shared/models/tool_approval.py). Also stored in tool_metadata.
+    @property
+    def requires_approval(self) -> bool:
+        return (self.tool_config_metadata or {}).get("requires_approval") is True
+
+    @requires_approval.setter
+    def requires_approval(self, value: bool) -> None:
+        self.tool_config_metadata = {
+            **(self.tool_config_metadata or {}),
+            "requires_approval": bool(value),
+        }
+
     # Hosts a networked tool may reach, enforced by the egress proxy (see
     # shared/models/tool_egress.py). Also stored in tool_metadata.
     @property
@@ -179,6 +192,8 @@ class ToolRequest(BaseModel):
     tags: Optional[List[str]] = []
     capabilities: Optional[List[str]] = []
     timeout_seconds: Optional[int] = 30
+    # Each call an agent makes waits for a person with tool.approve.
+    requires_approval: bool = False
     network_access: bool = False
     # Needed when network_access is true. "*" means any public host.
     allowed_hosts: List[str] = Field(default_factory=list)
@@ -220,6 +235,7 @@ class ToolUpdateRequest(BaseModel):
     tags: Optional[List[str]] = None
     capabilities: Optional[List[str]] = None
     timeout_seconds: Optional[int] = None
+    requires_approval: Optional[bool] = None
     network_access: Optional[bool] = None
     allowed_hosts: Optional[List[str]] = None
     # Write-only, as in ToolRequest.
@@ -256,6 +272,7 @@ class ToolResponse(BaseModel):
     average_execution_time: Optional[int]
     last_validated_at: Optional[datetime]
     validation_errors: List[str]
+    requires_approval: bool = False
     network_access: bool = False
     allowed_hosts: List[str] = []
     # Names only; values are never returned.

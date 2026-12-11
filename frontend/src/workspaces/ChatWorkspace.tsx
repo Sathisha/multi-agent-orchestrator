@@ -38,6 +38,8 @@ import { listSessions, createSession, getSession, sendMessage } from '../api/cha
 import { listChains } from '../api/chains'
 import { getModels } from '../api/llmModels'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
+import { isAwaitingApprovalRecord } from '../utils/approvals'
 import { isBlockedRecord } from '../utils/guardrails'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
@@ -81,7 +83,13 @@ const ChatWorkspace: React.FC = () => {
         queryKey: ['chatSession', selectedSessionId],
         queryFn: () => selectedSessionId ? getSession(selectedSessionId) : Promise.resolve(null),
         enabled: !!selectedSessionId,
-        refetchInterval: false, // Disable polling - we'll refetch on mutation success
+        // Poll only while the last reply says a tool call waits for approval;
+        // the answer is posted to the session once someone decides.
+        refetchInterval: (query) => {
+            const messages = (query.state.data as any)?.messages || []
+            const last = messages[messages.length - 1]
+            return isAwaitingApprovalRecord(last?.message_metadata) ? 5000 : false
+        },
     })
 
     // Mutations
@@ -279,6 +287,9 @@ const ChatWorkspace: React.FC = () => {
                                 >
                                     {isBlockedRecord(msg.message_metadata) ? (
                                         <BlockedRunNotice source={msg.message_metadata} errorMessage={msg.content} dense />
+                                    ) : isAwaitingApprovalRecord(msg.message_metadata)
+                                        && msg.id === currentSession?.messages?.[currentSession.messages.length - 1]?.id ? (
+                                        <AwaitingApprovalNotice source={msg.message_metadata} dense />
                                     ) : (
                                         <ReactMarkdown>{msg.content}</ReactMarkdown>
                                     )}

@@ -33,6 +33,8 @@ import { getAgentRoles, assignAgentRole, revokeAgentRole, AgentRoleAssignRequest
 import { getRAGSources, getAgentSources, assignSourceToAgent, removeSourceFromAgent, RAGSource } from '../api/rag'
 import Editor from '@monaco-editor/react'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
+import { isAwaitingApprovalStatus } from '../utils/approvals'
 import { isBlockedStatus } from '../utils/guardrails'
 import PermissionGuard from '../components/PermissionGuard'
 import AgentMemoryPanel from '../components/agents/AgentMemoryPanel'
@@ -309,7 +311,7 @@ const AgentDetailWorkspace: React.FC = () => {
                         setChatMessages(prev => {
                             const newMessages = [...prev];
                             const lastMsg = newMessages[newMessages.length - 1];
-                            if (lastMsg && lastMsg.role === 'assistant' && lastMsg.status === 'thinking') {
+                            if (lastMsg && lastMsg.role === 'assistant' && (lastMsg.status === 'thinking' || lastMsg.status === 'awaiting_approval')) {
                                 lastMsg.content = output;
                                 lastMsg.status = undefined;
                             }
@@ -318,11 +320,22 @@ const AgentDetailWorkspace: React.FC = () => {
                         setIsExecuting(false);
                         setCurrentExecutionId(null);
                         if (pollInterval) clearInterval(pollInterval);
-                    } else if (isBlockedStatus(status.status)) {
+                    } else if (isAwaitingApprovalStatus(status.status)) {
+                        // Keep polling: the run continues once someone decides.
                         setChatMessages(prev => {
                             const newMessages = [...prev];
                             const lastMsg = newMessages[newMessages.length - 1];
                             if (lastMsg && lastMsg.role === 'assistant' && lastMsg.status === 'thinking') {
+                                lastMsg.status = 'awaiting_approval';
+                                lastMsg.guardrails = status.output_data;
+                            }
+                            return newMessages;
+                        });
+                    } else if (isBlockedStatus(status.status)) {
+                        setChatMessages(prev => {
+                            const newMessages = [...prev];
+                            const lastMsg = newMessages[newMessages.length - 1];
+                            if (lastMsg && lastMsg.role === 'assistant' && (lastMsg.status === 'thinking' || lastMsg.status === 'awaiting_approval')) {
                                 lastMsg.content = '';
                                 lastMsg.status = 'blocked';
                                 lastMsg.guardrails = status.output_data;
@@ -337,7 +350,7 @@ const AgentDetailWorkspace: React.FC = () => {
                         setChatMessages(prev => {
                             const newMessages = [...prev];
                             const lastMsg = newMessages[newMessages.length - 1];
-                            if (lastMsg && lastMsg.role === 'assistant' && lastMsg.status === 'thinking') {
+                            if (lastMsg && lastMsg.role === 'assistant' && (lastMsg.status === 'thinking' || lastMsg.status === 'awaiting_approval')) {
                                 lastMsg.content = `Execution failed: ${status.error_message || 'Unknown error'}`;
                                 lastMsg.status = 'error';
                             }
@@ -380,7 +393,7 @@ const AgentDetailWorkspace: React.FC = () => {
             setChatMessages(prev => {
                 const newMessages = [...prev];
                 const lastMsg = newMessages[newMessages.length - 1];
-                if (lastMsg && lastMsg.role === 'assistant' && lastMsg.status === 'thinking') {
+                if (lastMsg && lastMsg.role === 'assistant' && (lastMsg.status === 'thinking' || lastMsg.status === 'awaiting_approval')) {
                     lastMsg.content = `Error starting execution: ${error.message || 'Unknown error'}`;
                     lastMsg.status = 'error';
                 }
@@ -871,6 +884,8 @@ const AgentDetailWorkspace: React.FC = () => {
                                                         <CircularProgress size={12} thickness={5} sx={{ color: '#bbb' }} />
                                                         <Typography variant="body2" sx={{ color: '#969696', fontStyle: 'italic' }}>Thinking...</Typography>
                                                     </Box>
+                                                ) : msg.status === 'awaiting_approval' ? (
+                                                    <AwaitingApprovalNotice source={msg.guardrails} dense />
                                                 ) : msg.status === 'blocked' ? (
                                                     <BlockedRunNotice source={msg.guardrails} errorMessage={msg.errorMessage} />
                                                 ) : (

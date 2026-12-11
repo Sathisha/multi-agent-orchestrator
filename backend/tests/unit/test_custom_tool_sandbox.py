@@ -361,6 +361,7 @@ class TestToolModel:
             ).model_dump(exclude={"secrets"})
         )
         assert tool.tool_config_metadata == {
+            "requires_approval": False,
             "network_access": True,
             "allowed_hosts": ["a.com"],
         }

@@ -196,16 +196,32 @@ class GuardrailsSettings(BaseSettings):
 class AgentRuntimeSettings(BaseSettings):
     """Agent runtime settings.
 
-    native_tools switches agent runs to the provider's own tool calling
-    (OpenAI, Azure OpenAI, Anthropic, Google Gemini, Ollama). With the switch
-    off, runs keep the prompt-based tool selection.
+    native_tools runs agents on the provider's own tool calling (OpenAI, Azure
+    OpenAI, Anthropic, Google Gemini, Ollama). Other providers, and models that
+    reject tools (for example an Ollama model without tool support), use the
+    prompt-based tool selection. Set it to false to use prompt-based selection
+    everywhere.
     """
 
-    native_tools: bool = Field(default=False, description="Use native tool calling where the provider supports it")
+    native_tools: bool = Field(default=True, description="Use native tool calling where the provider supports it")
     max_steps: int = Field(default=5, ge=1, le=20, description="Model calls per run before tools are switched off")
     max_tool_calls: int = Field(default=10, ge=1, le=50, description="Tool executions per run")
 
     model_config = SettingsConfigDict(env_prefix="AGENT_RUNTIME_")
+
+
+class ToolApprovalSettings(BaseSettings):
+    """Human approval for tools marked requires_approval.
+
+    A run that calls such a tool pauses until a user with tool.approve
+    decides. Calls nobody decides on within timeout_hours are treated as
+    rejected and the run continues; 0 means they wait forever.
+    """
+
+    timeout_hours: float = Field(default=24.0, ge=0, le=24 * 90, description="Hours before an undecided call counts as rejected (0 = never)")
+    allow_self_approval: bool = Field(default=True, description="Let the user who started the run approve its calls")
+
+    model_config = SettingsConfigDict(env_prefix="TOOL_APPROVAL_")
 
 
 class MCPSettings(BaseSettings):
@@ -269,6 +285,7 @@ class Settings(BaseSettings):
     llm: LLMSettings = Field(default_factory=LLMSettings)
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
+    tool_approval: ToolApprovalSettings = Field(default_factory=ToolApprovalSettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     tracing: TracingSettings = Field(default_factory=TracingSettings)
 

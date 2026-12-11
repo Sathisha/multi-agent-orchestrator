@@ -44,6 +44,7 @@ describe('ToolAccessSettings', () => {
         const chip = screen.getByText('API_KEY').closest('.MuiChip-root') as HTMLElement
         fireEvent.click(chip.querySelector('.MuiChip-deleteIcon') as Element)
         expect(accessRequest(last).fields).toEqual({
+            requires_approval: false,
             network_access: true,
             allowed_hosts: ['api.example.com'],
             secrets: { NEW_KEY: 's3cret', API_KEY: null },
@@ -53,6 +54,21 @@ describe('ToolAccessSettings', () => {
     it('blocks saving with network on and no hosts', () => {
         const draft = { ...draftFromTool(tool), hostsText: '' }
         expect(accessRequest(draft).problems).toHaveLength(1)
-        expect(accessRequest(draftFromTool({})).fields).toEqual({ network_access: false, allowed_hosts: [] })
+        expect(accessRequest(draftFromTool({})).fields).toEqual({ requires_approval: false, network_access: false, allowed_hosts: [] })
+    })
+})
+
+describe('ToolAccessSettings approval switch', () => {
+    it('sends requires_approval with the update', () => {
+        let last = draftFromTool(tool)
+        render(<Harness onDraft={(d) => (last = d)} />)
+        fireEvent.click(screen.getByLabelText('Needs approval'))
+        expect(accessRequest(last).fields.requires_approval).toBe(true)
+    })
+
+    it('says whether calls wait for approval when read-only', () => {
+        const gated = { ...tool, requires_approval: true }
+        render(<ToolAccessSettings tool={gated} editing={false} draft={draftFromTool(gated)} onChange={() => {}} />)
+        expect(screen.getByText(/each call an agent makes waits for approval/)).toBeTruthy()
     })
 })

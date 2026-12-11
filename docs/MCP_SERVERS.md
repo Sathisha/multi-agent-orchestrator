@@ -77,9 +77,13 @@ Storage: table `mcp_server_oauth`, one row per server, deleted with it. Tokens, 
 registration and the pending PKCE verifier are Fernet-encrypted; the API only returns
 `oauth: {authorized, authorized_at, expires_at, refreshable, scope, issuer, registration}`.
 
-Give an agent MCP tools the same way as any other tool, by adding them to its tool list. With
-`AGENT_RUNTIME_NATIVE_TOOLS=true` the model calls them through the provider's own tool calling.
+Give an agent MCP tools the same way as any other tool, by adding them to its tool list. With native
+tool calling (the default) the model calls them through the provider's own tool calling.
 Tool results pass through the guardrail screen like any other tool output.
+
+New MCP tools need a person's approval before each call unless the server marks them read-only
+(`readOnlyHint: true`); see [CONFIGURATION.md](CONFIGURATION.md#tool-approvals). Change it on the
+tool's page; refreshing the server keeps your choice.
 
 ## stdio servers
 
@@ -115,7 +119,9 @@ Claude, IDEs and other MCP clients can then call them.
   the workflow's input schema, or `message` if it has none. Names that clash get a short id
   suffix.
 - **Runs** go through the normal execution path, so guardrails, tool limits, audit logging and
-  tracing apply. A blocked or failed run comes back as a tool error.
+  tracing apply. A blocked or failed run comes back as a tool error. A run waiting for a tool
+  approval comes back as a normal result with `status: awaiting_approval` and the pending calls;
+  workflows can then be polled at `GET /api/v1/chains/executions/{id}/status`.
 
 Example client config (Claude Desktop, Claude Code and most clients use this shape):
 

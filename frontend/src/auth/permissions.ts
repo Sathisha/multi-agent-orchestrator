@@ -19,6 +19,7 @@ export const PERMISSIONS = {
     USER_MANAGE: 'user.manage',
     ROLE_MANAGE: 'role.manage',
     SYSTEM_CONFIGURE: 'system.configure',
+    TOOL_APPROVE: 'tool.approve',
 } as const
 
 export type Permission = typeof PERMISSIONS[keyof typeof PERMISSIONS]
@@ -37,6 +38,8 @@ export const ACCESS = {
     // Vision tests start a job through POST /llm-models/test-vision.
     visionTest: { view: P.SYSTEM_CONFIGURE },
     monitoring: { view: P.SYSTEM_CONFIGURE },
+    // Tool calls waiting for a person (/tool-approvals).
+    approvals: { view: P.TOOL_APPROVE, decide: P.TOOL_APPROVE },
 } as const
 
 /** The current user's access, as GET /auth/me/permissions reports it. */

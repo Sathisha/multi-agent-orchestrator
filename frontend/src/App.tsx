@@ -15,6 +15,7 @@ import MCPServerDetailWorkspace from './workspaces/MCPServerDetailWorkspace'
 import MCPOAuthCallbackWorkspace from './workspaces/MCPOAuthCallbackWorkspace'
 import ChatWorkspace from './workspaces/ChatWorkspace'
 import RAGWorkspace from './workspaces/RAGWorkspace'
+import ApprovalsWorkspace from './workspaces/ApprovalsWorkspace'
 import LoginPage from './components/auth/LoginPage'
 import ProtectedRoute from './routes/ProtectedRoute'
 import RequirePermission from './routes/RequirePermission'
@@ -64,6 +65,9 @@ function App() {
           </Route>
           <Route element={<RequirePermission permission={ACCESS.knowledge.view} />}>
             <Route path="/knowledge" element={<RAGWorkspace />} />
+          </Route>
+          <Route element={<RequirePermission permission={ACCESS.approvals.view} />}>
+            <Route path="/approvals" element={<ApprovalsWorkspace />} />
           </Route>
           {/* User and role management checks for a system admin on the server. */}
           <Route element={<RequirePermission requireSuperAdmin />}>

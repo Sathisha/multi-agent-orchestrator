@@ -17,6 +17,7 @@ There is no Camunda, BPMN engine, Kong routing or multi-tenancy any more, whatev
 
 - **Auth on every route.** Mount new routers with `_mount(router, read_perm, write_perm)` in `backend/shared/api/__init__.py`, never on `api_router` directly. Override single endpoints with `@requires_permission`. Mirror any change in `frontend/src/auth/permissions.ts`. See [docs/ACCESS_CONTROL.md](docs/ACCESS_CONTROL.md).
 - **One execution path.** Every agent run, including chain nodes, goes through `AgentExecutorService._execute_agent_logic`, where guardrails run. Don't add a second path that calls a model directly. Guardrails fail closed; don't add fallbacks that return "valid". See [docs/GUARDRAILS.md](docs/GUARDRAILS.md).
+- **Tools marked "needs approval" run only through `ToolGate`** (`backend/shared/services/tool_approval.py`): the run pauses as `awaiting_approval` and continues after a `tool.approve` holder decides. Don't add a path that calls such a tool without a gate. See [docs/CONFIGURATION.md](docs/CONFIGURATION.md#tool-approvals).
 - **Tool code runs in the sandbox.** Don't execute user code in the backend process. See [docs/CUSTOM_TOOL_SANDBOX.md](docs/CUSTOM_TOOL_SANDBOX.md).
 - **Schema and seed data change only through Alembic migrations.** New migrations chain after the current head (`cd backend && uv run alembic heads`).
 - **Secrets:** LLM API keys are Fernet-encrypted at rest and never returned by the API. Keep it that way for anything new.

@@ -37,6 +37,7 @@ import NodeConfigPanel from '../components/chain/NodeConfigPanel'
 
 import TestWorkflowModal from '../components/chain/TestWorkflowModal'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
 import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
 import PermissionGuard from '../components/PermissionGuard'
@@ -134,7 +135,9 @@ const ChainDetailWorkspace: React.FC = () => {
         enabled: !!selectedExecutionId,
         refetchInterval: (query) => {
             const s = query.state.data?.status
-            return s === 'running' || s === 'pending' ? 1000 : false
+            if (s === 'running' || s === 'pending') return 1000
+            // Paused for a tool approval: check now and then for the decision.
+            return s === 'awaiting_approval' ? 5000 : false
         },
     })
 
@@ -150,7 +153,7 @@ const ChainDetailWorkspace: React.FC = () => {
 
                 if (data.node_states && data.node_states[node.id]) {
                     const backendStatus = data.node_states[node.id].toLowerCase();
-                    if (['pending', 'running', 'completed', 'failed', 'blocked', 'skipped'].includes(backendStatus)) {
+                    if (['pending', 'running', 'completed', 'failed', 'blocked', 'awaiting_approval', 'skipped'].includes(backendStatus)) {
                         status = backendStatus as NodeRunStatus;
                     }
                 }
@@ -430,6 +433,14 @@ const ChainDetailWorkspace: React.FC = () => {
             <Box sx={{ flex: 1, display: 'flex', overflow: 'hidden' }}>
                 {/* Chain Canvas */}
                 <Box sx={{ flex: 1, position: 'relative' }}>
+                    {executionStatus?.status === 'awaiting_approval' && (
+                        <Box sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, maxWidth: 560 }}>
+                            <AwaitingApprovalNotice
+                                title="This run waits for a tool approval"
+                                source={{ approvals: executionStatus.pending_approvals }}
+                            />
+                        </Box>
+                    )}
                     {executionStatus?.status === 'blocked' && (
                         <Box sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, maxWidth: 560 }}>
                             <BlockedRunNotice
