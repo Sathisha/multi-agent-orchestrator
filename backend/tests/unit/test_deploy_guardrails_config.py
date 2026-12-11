@@ -13,7 +13,10 @@ yaml = pytest.importorskip("yaml")
 REPO = Path(__file__).resolve().parents[3]
 COMPOSE_FILES = [REPO / "docker-compose.yml", REPO / "deployment" / "docker-compose.prod.yml"]
 GUARDRAIL_VARS = ("GUARDRAILS_CLASSIFIER", "GUARDRAILS_LLAMA_GUARD_MODEL")
-RUNTIME_VARS = ("AGENT_RUNTIME_NATIVE_TOOLS", "AGENT_RUNTIME_MAX_STEPS", "AGENT_RUNTIME_MAX_TOOL_CALLS")
+RUNTIME_VARS = (
+    "AGENT_RUNTIME_NATIVE_TOOLS", "AGENT_RUNTIME_MAX_STEPS", "AGENT_RUNTIME_MAX_TOOL_CALLS",
+    "TOOL_APPROVAL_TIMEOUT_HOURS", "TOOL_APPROVAL_ALLOW_SELF_APPROVAL",
+)
 
 
 def _env(service: dict) -> dict:

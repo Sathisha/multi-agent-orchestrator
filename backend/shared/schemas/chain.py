@@ -216,6 +216,10 @@ class ChainExecutionStatusResponse(BaseModel):
     current_node_id: Optional[str]
     completed_nodes: List[str]
     active_edges: List[str] = Field(default_factory=list)
-    node_states: Optional[Dict[str, str]] = Field(None, description="Status of each node (pending, running, completed, failed, blocked, skipped)")
+    node_states: Optional[Dict[str, str]] = Field(None, description="Status of each node (pending, running, completed, failed, blocked, awaiting_approval, skipped)")
+    pending_approvals: List[Dict[str, Any]] = Field(
+        default_factory=list,
+        description="Tool calls the run waits for when status is awaiting_approval (id, tool_name, arguments, expires_at)",
+    )
     progress_percentage: float = Field(0.0, ge=0.0, le=100.0)
     error_message: Optional[str]

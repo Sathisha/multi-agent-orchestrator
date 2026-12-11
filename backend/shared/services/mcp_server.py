@@ -175,6 +175,14 @@ def _text_result(text: str, structured: Optional[Dict[str, Any]] = None, is_erro
     )
 
 
+def _waiting_text(approvals) -> str:
+    names = ", ".join(sorted({a.get("tool_name") or "a tool" for a in approvals})) or "a tool"
+    return (
+        f"The run is waiting for a person to approve {names}. It continues on its own once "
+        "someone approves or rejects the call."
+    )
+
+
 async def _run_agent(session, agent: Agent, arguments: Dict[str, Any], caller: Caller) -> mcp_types.CallToolResult:
     from .agent_executor import AgentExecutorService, ExecutionStatus
 
@@ -189,6 +197,12 @@ async def _run_agent(session, agent: Agent, arguments: Dict[str, Any], caller: C
     if result.status == ExecutionStatus.COMPLETED:
         return _text_result(str(output.get("content", "")), {"execution_id": result.execution_id, "status": "completed"})
     status = getattr(result.status, "value", result.status)
+    if result.status == ExecutionStatus.AWAITING_APPROVAL:
+        approval = output.get("approval") or {}
+        return _text_result(
+            _waiting_text([approval]),
+            {"execution_id": result.execution_id, "status": status, "approvals": [approval]},
+        )
     return _text_result(
         result.error_message or f"Agent run {status}",
         {"execution_id": result.execution_id, "status": status},
@@ -207,6 +221,16 @@ async def _run_chain(session, chain: Chain, arguments: Dict[str, Any], caller: C
     structured = {"execution_id": str(execution.id), "status": status, "output": execution.output_data or {}}
     if execution.status == ChainExecutionStatus.COMPLETED:
         return _text_result(json.dumps(execution.output_data or {}, default=str), structured)
+    if execution.status == ChainExecutionStatus.AWAITING_APPROVAL:
+        approvals = [
+            r["approval"] for k, r in (execution.node_results or {}).items()
+            if not k.startswith("__") and isinstance(r, dict) and r.get("awaiting_approval")
+        ]
+        structured["approvals"] = approvals
+        return _text_result(
+            _waiting_text(approvals) + f" Poll GET /api/v1/chains/executions/{execution.id}/status for the result.",
+            structured,
+        )
     return _text_result(execution.error_message or f"Chain run {status}", structured, is_error=True)
 
 

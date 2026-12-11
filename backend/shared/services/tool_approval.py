@@ -1,0 +1,362 @@
+"""Human approval for tool calls (tools marked requires_approval).
+
+Flow:
+
+1. An agent calls a requires_approval tool. ToolGate finds no decision for
+   that call and raises ToolApprovalRequired.
+2. The agent executor stops the run (status ``awaiting_approval``) and
+   records a ToolApproval with where the run stopped (``resume_state``).
+   For a chain, the agent node and then the chain pause too.
+3. A user with ``tool.approve`` approves or rejects it
+   (shared/api/tool_approvals.py). ``resume_run`` then carries on in the
+   background: native tool calling continues from its checkpoint; the
+   prompt-based tool path starts the run again and ToolGate answers the
+   decided call (an approved call runs once, its result is kept).
+4. A rejected or expired call is not run; the model gets an error result
+   saying so and finishes the run.
+
+Everything is in the database, so paused runs survive a restart, and
+``resume_decided_runs`` (run by the lifecycle monitor) picks up decisions
+whose resume never started.
+"""
+
+import logging
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
+
+from sqlalchemy import func, select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..config.settings import get_settings
+from ..models.audit import AuditEventType, AuditLog, AuditOutcome, AuditSeverity
+from ..models.tool_approval import (
+    ToolApproval,
+    ToolApprovalStatus,
+    arguments_hash,
+)
+from .agent_runtime import ToolApprovalRequired
+
+logger = logging.getLogger(__name__)
+
+DECIDED = (
+    ToolApprovalStatus.APPROVED.value,
+    ToolApprovalStatus.REJECTED.value,
+    ToolApprovalStatus.EXPIRED.value,
+)
+
+
+class ApprovalNotFound(Exception):
+    pass
+
+
+class ApprovalConflict(Exception):
+    """The approval was already decided."""
+
+
+class ApprovalForbidden(Exception):
+    """The user may not decide this approval (self-approval is off)."""
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def approval_summary(approval: ToolApproval) -> Dict[str, Any]:
+    """What a paused run's output says about the call it waits for."""
+    return {
+        "id": str(approval.id),
+        "tool_name": approval.tool_name,
+        "arguments": approval.arguments or {},
+        "status": approval.status,
+        "expires_at": approval.expires_at.isoformat() if approval.expires_at else None,
+    }
+
+
+def not_run_result(approval: ToolApproval) -> Dict[str, Any]:
+    """The tool result the model sees for a call that was not approved."""
+    if approval.status == ToolApprovalStatus.EXPIRED.value:
+        message = "Nobody approved this tool call in time, so it did not run."
+    else:
+        message = "A reviewer rejected this tool call, so it did not run."
+        if approval.decision_reason:
+            message += f" Reason: {approval.decision_reason}"
+    return {"status": "error", "error": message, "approval_status": approval.status}
+
+
+class ToolGate:
+    """Decides, per call, whether a requires_approval tool may run in this run."""
+
+    def __init__(self, session: AsyncSession, decided: Dict[Tuple[str, str], ToolApproval]):
+        self.session = session
+        self.decided = decided
+
+    async def run(
+        self,
+        tool: Any,
+        arguments: Dict[str, Any],
+        execute: Callable[[Dict[str, Any]], Awaitable[Dict[str, Any]]],
+    ) -> Dict[str, Any]:
+        approval = self.decided.get((tool.name, arguments_hash(arguments)))
+        if approval is None:
+            raise ToolApprovalRequired(tool.name, arguments, str(getattr(tool, "id", "") or "") or None)
+        if approval.status != ToolApprovalStatus.APPROVED.value:
+            return not_run_result(approval)
+        if approval.executed_at is not None and approval.result is not None:
+            # A replayed run: the approved call already ran once.
+            return approval.result
+        result = await execute({
+            "approval_id": str(approval.id),
+            "approved_by": str(approval.decided_by) if approval.decided_by else None,
+        })
+        approval.executed_at = _now()
+        approval.result = result
+        await self.session.commit()
+        return result
+
+
+class ToolApprovalService:
+    def __init__(self, session: AsyncSession):
+        self.session = session
+
+    async def decided_for_run(self, agent_execution_id: str) -> Dict[Tuple[str, str], ToolApproval]:
+        rows = await self.session.execute(
+            select(ToolApproval)
+            .where(ToolApproval.agent_execution_id == str(agent_execution_id))
+            .where(ToolApproval.status.in_(DECIDED))
+            .order_by(ToolApproval.created_at)
+        )
+        return {(a.tool_name, a.arguments_hash): a for a in rows.scalars().all()}
+
+    async def create_request(self, context: Any, request: ToolApprovalRequired,
+                             resume_state: Dict[str, Any]) -> ToolApproval:
+        """Record a call waiting for a person. Commits with the caller's next commit."""
+        hours = get_settings().tool_approval.timeout_hours
+        tool_id = None
+        if request.tool_id:
+            try:
+                tool_id = uuid.UUID(str(request.tool_id))
+            except ValueError:
+                tool_id = None
+        approval = ToolApproval(
+            id=uuid.uuid4(),
+            status=ToolApprovalStatus.PENDING.value,
+            tool_id=tool_id,
+            tool_name=request.tool_name,
+            arguments=request.arguments,
+            arguments_hash=arguments_hash(request.arguments),
+            agent_id=_uuid_or_none(context.agent_id),
+            agent_execution_id=str(context.execution_id),
+            chain_execution_id=_uuid_or_none(getattr(context, "chain_execution_id", None)),
+            chain_node_id=getattr(context, "chain_node_id", None),
+            requested_by=_uuid_or_none(context.user_id),
+            created_by=_uuid_or_none(context.user_id),
+            expires_at=_now() + timedelta(hours=hours) if hours else None,
+            resume_state=resume_state,
+        )
+        self.session.add(approval)
+        self.session.add(self._audit(
+            approval, AuditEventType.TOOL_APPROVAL_REQUESTED, approval.requested_by,
+            AuditOutcome.SUCCESS, f"Tool {approval.tool_name} waits for approval",
+        ))
+        await self.session.flush()
+        return approval
+
+    async def get(self, approval_id: uuid.UUID) -> Optional[ToolApproval]:
+        return await self.session.get(ToolApproval, approval_id)
+
+    async def list_approvals(self, status: Optional[str] = None, limit: int = 50,
+                             offset: int = 0) -> Tuple[List[ToolApproval], int]:
+        await self.expire_overdue()
+        query = select(ToolApproval)
+        count = select(func.count()).select_from(ToolApproval)
+        if status:
+            query = query.where(ToolApproval.status == status)
+            count = count.where(ToolApproval.status == status)
+        rows = await self.session.execute(
+            query.order_by(ToolApproval.created_at.desc()).offset(offset).limit(limit)
+        )
+        total = (await self.session.execute(count)).scalar_one()
+        return list(rows.scalars().all()), total
+
+    async def decide(self, approval_id: uuid.UUID, user: Any, approve: bool,
+                     reason: Optional[str] = None) -> ToolApproval:
+        """Approve or reject a pending call. The caller then starts resume_run."""
+        approval = await self.get(approval_id)
+        if approval is None:
+            raise ApprovalNotFound()
+        await self._expire_if_overdue(approval)
+        if approval.status != ToolApprovalStatus.PENDING.value:
+            raise ApprovalConflict(f"This call is already {approval.status}")
+        if (
+            not get_settings().tool_approval.allow_self_approval
+            and approval.requested_by is not None
+            and approval.requested_by == getattr(user, "id", None)
+        ):
+            raise ApprovalForbidden("Someone other than the person who started the run has to decide")
+
+        new_status = ToolApprovalStatus.APPROVED if approve else ToolApprovalStatus.REJECTED
+        # Only one decision wins, even with two reviewers clicking at once.
+        changed = await self.session.execute(
+            update(ToolApproval)
+            .where(ToolApproval.id == approval.id, ToolApproval.status == ToolApprovalStatus.PENDING.value)
+            .values(status=new_status.value, decided_by=user.id, decided_at=_now(),
+                    decision_reason=(reason or None), updated_by=user.id)
+            .execution_options(synchronize_session=False)
+        )
+        if changed.rowcount != 1:
+            await self.session.rollback()
+            raise ApprovalConflict("This call was decided by someone else")
+        self.session.add(self._audit(
+            approval, AuditEventType.TOOL_APPROVAL_DECIDED, user.id, AuditOutcome.SUCCESS,
+            f"Tool {approval.tool_name} call {new_status.value}",
+            extra={"decision": new_status.value, "reason": reason or None},
+        ))
+        await self.session.commit()
+        await self.session.refresh(approval)
+        return approval
+
+    async def expire_overdue(self) -> List[uuid.UUID]:
+        """Mark pending calls past expires_at as expired. Returns their ids."""
+        rows = await self.session.execute(
+            select(ToolApproval)
+            .where(ToolApproval.status == ToolApprovalStatus.PENDING.value)
+            .where(ToolApproval.expires_at.is_not(None))
+            .where(ToolApproval.expires_at < _now())
+        )
+        expired = []
+        for approval in rows.scalars().all():
+            await self._expire_if_overdue(approval, commit=False)
+            expired.append(approval.id)
+        if expired:
+            await self.session.commit()
+        return expired
+
+    async def _expire_if_overdue(self, approval: ToolApproval, commit: bool = True) -> None:
+        if (
+            approval.status == ToolApprovalStatus.PENDING.value
+            and approval.expires_at is not None
+            and _aware(approval.expires_at) < _now()
+        ):
+            approval.status = ToolApprovalStatus.EXPIRED.value
+            approval.decided_at = _now()
+            self.session.add(self._audit(
+                approval, AuditEventType.TOOL_APPROVAL_DECIDED, None, AuditOutcome.FAILURE,
+                f"Tool {approval.tool_name} call expired without a decision",
+                extra={"decision": "expired"},
+            ))
+            if commit:
+                await self.session.commit()
+
+    async def claim(self, approval_id: uuid.UUID) -> bool:
+        """Mark a decided approval as being resumed. False if someone else did."""
+        changed = await self.session.execute(
+            update(ToolApproval)
+            .where(ToolApproval.id == approval_id)
+            .where(ToolApproval.status.in_(DECIDED))
+            .where(ToolApproval.resumed_at.is_(None))
+            .values(resumed_at=_now())
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        return changed.rowcount == 1
+
+    @staticmethod
+    def _audit(approval: ToolApproval, event: AuditEventType, user_id: Optional[uuid.UUID],
+               outcome: AuditOutcome, message: str, extra: Optional[Dict[str, Any]] = None) -> AuditLog:
+        # Arguments may hold personal data; the audit row names the call only.
+        details = {
+            "approval_id": str(approval.id),
+            "tool_id": str(approval.tool_id) if approval.tool_id else None,
+            "tool_name": approval.tool_name,
+            "arguments_sha256": approval.arguments_hash,
+            "agent_id": str(approval.agent_id) if approval.agent_id else None,
+            "agent_execution_id": approval.agent_execution_id,
+            "chain_execution_id": str(approval.chain_execution_id) if approval.chain_execution_id else None,
+            "chain_node_id": approval.chain_node_id,
+            "requested_by": str(approval.requested_by) if approval.requested_by else None,
+            **(extra or {}),
+        }
+        return AuditLog(
+            event_type=event.value,
+            event_id=str(uuid.uuid4()),
+            correlation_id=approval.agent_execution_id,
+            user_id=user_id,
+            source_service="tool_approval",
+            resource_type="tool",
+            resource_id=str(approval.tool_id) if approval.tool_id else None,
+            resource_name=approval.tool_name,
+            action="approval_requested" if event == AuditEventType.TOOL_APPROVAL_REQUESTED else "approval_decided",
+            outcome=outcome.value,
+            severity=AuditSeverity.MEDIUM.value,
+            message=message,
+            details=details,
+            compliance_tags=["tool_approval"],
+        )
+
+
+def _uuid_or_none(value: Any) -> Optional[uuid.UUID]:
+    if value is None or value == "":
+        return None
+    if isinstance(value, uuid.UUID):
+        return value
+    try:
+        return uuid.UUID(str(value))
+    except ValueError:
+        return None
+
+
+def _aware(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+
+
+def _session_factory():
+    from ..database.connection import AsyncSessionLocal
+    return AsyncSessionLocal
+
+
+async def resume_run(approval_id: uuid.UUID, session_factory=None) -> None:
+    """Carry on the run an approval paused, once it is decided. Safe to call twice."""
+    session_factory = session_factory or _session_factory()
+    async with session_factory() as session:
+        service = ToolApprovalService(session)
+        approval = await service.get(approval_id)
+        if approval is None or approval.status not in DECIDED:
+            return
+        if not await service.claim(approval_id):
+            return
+        chain_execution_id = approval.chain_execution_id
+        resume_state = approval.resume_state or {}
+
+    try:
+        if chain_execution_id:
+            from .chain_orchestrator import ChainOrchestratorService
+
+            await ChainOrchestratorService(session_maker=session_factory).resume_execution(chain_execution_id)
+        else:
+            from .agent_executor import AgentExecutorService
+
+            async with session_factory() as session:
+                await AgentExecutorService(session).resume_after_approval(resume_state)
+    except Exception:
+        logger.exception(f"Resuming the run paused by approval {approval_id} failed")
+
+
+async def resume_decided_runs(session_factory=None, min_age_seconds: int = 60) -> int:
+    """Expire overdue calls and resume decided ones nobody picked up
+    (for example after a restart). Returns how many were resumed."""
+    session_factory = session_factory or _session_factory()
+    async with session_factory() as session:
+        service = ToolApprovalService(session)
+        await service.expire_overdue()
+        cutoff = _now() - timedelta(seconds=min_age_seconds)
+        rows = await session.execute(
+            select(ToolApproval.id)
+            .where(ToolApproval.status.in_(DECIDED))
+            .where(ToolApproval.resumed_at.is_(None))
+            .where(func.coalesce(ToolApproval.decided_at, ToolApproval.created_at) < cutoff)
+        )
+        ids = list(rows.scalars().all())
+    for approval_id in ids:
+        await resume_run(approval_id, session_factory)
+    return len(ids)

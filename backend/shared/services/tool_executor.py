@@ -24,6 +24,7 @@ from ..services.memory_manager import get_memory_manager
 from ..logging.config import get_logger
 
 from ..core.tracing import tool_span
+from .agent_runtime import ToolApprovalRequired
 
 logger = get_logger(__name__)
 
@@ -31,10 +32,16 @@ logger = get_logger(__name__)
 class ToolExecutorService:
     """Service for executing tools within agent workflows."""
     
-    def __init__(self, session: AsyncSession, llm_service=None):
+    def __init__(self, session: AsyncSession, llm_service=None, tool_gate=None,
+                 run_context: Optional[Dict[str, Any]] = None):
         self.session = session
         self.tool_registry = ToolRegistryService(session)
         self.llm_service = llm_service
+        # ToolGate (tool_approval.py): decides whether a requires_approval
+        # tool may run. Without one, such tools never run.
+        self.tool_gate = tool_gate
+        # Extra caller details for the tool audit record (execution id...).
+        self.run_context = run_context or {}
     
     async def analyze_and_execute_tools(
         self,
@@ -396,21 +403,35 @@ RESPONSE FORMAT:
                     "error": f"Tool {tool_name} not found"
                 }
             
-            # Execute the tool
-            result = await self.tool_registry.execute_tool(
-                user_id=user_id,
-                tool_id=tool.id,
-                inputs=parameters,
-                context={"source": "agent_execution", "agent_id": agent_id}
-            )
-            
-            # Result is a dict, not a Pydantic model
-            return {
-                "status": "success" if result.get("status") == "success" else "error",
-                "output": result.get("outputs"),
-                "error": result.get("error")
-            }
-            
+            async def run(extra_context: Dict[str, Any]) -> Dict[str, Any]:
+                result = await self.tool_registry.execute_tool(
+                    user_id=user_id,
+                    tool_id=tool.id,
+                    inputs=parameters,
+                    context={
+                        "source": "agent_execution", "agent_id": agent_id,
+                        **self.run_context, **extra_context,
+                    }
+                )
+                # Result is a dict, not a Pydantic model
+                return {
+                    "status": "success" if result.get("status") == "success" else "error",
+                    "output": result.get("outputs"),
+                    "error": result.get("error")
+                }
+
+            if getattr(tool, "requires_approval", False):
+                if self.tool_gate is None:
+                    # Fail closed: this caller can't pause for a person.
+                    return {
+                        "status": "error",
+                        "error": f"Tool {tool_name} needs a person's approval and can't run here",
+                    }
+                return await self.tool_gate.run(tool, parameters, run)
+            return await run({})
+
+        except ToolApprovalRequired:
+            raise
         except Exception as e:
             logger.error(f"Error executing tool {tool_name}: {e}", exc_info=True)
             return {

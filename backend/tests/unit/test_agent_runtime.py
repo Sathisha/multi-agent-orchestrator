@@ -209,6 +209,7 @@ def _executor(provider="openai", native=True):
         config={"llm_provider": provider, "model_name": "gpt-4o"}, available_tools=["calculator"],
     ))
     executor._update_execution_result = AsyncMock()
+    executor._tool_gate = AsyncMock(return_value=None)
     executor.llm_service = MagicMock()
     executor.llm_service.generate = AsyncMock(side_effect=[
         _response(calls=[_call(expression="2+2")], tokens=10),

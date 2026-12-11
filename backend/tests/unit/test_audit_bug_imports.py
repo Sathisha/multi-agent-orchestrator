@@ -3,10 +3,12 @@
 import inspect
 
 
-def test_chat_endpoint_imports_json():
-    from shared.api.v1.endpoints import chat
+def test_chat_reply_helper_imports_json():
+    # The chat endpoint's reply parsing moved to shared/services/chat_response.py.
+    from shared.services import chat_response
 
-    assert chat.json.loads('{"message": "hi"}') == {"message": "hi"}
+    assert chat_response.json.loads('{"message": "hi"}') == {"message": "hi"}
+    assert chat_response.response_text_from_output({"content": '{"message": "hi"}'}) == "hi"
 
 
 def test_mcp_gateway_uses_sdk_client_and_ssrf_guard():

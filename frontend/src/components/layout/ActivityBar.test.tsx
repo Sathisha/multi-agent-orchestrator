@@ -44,6 +44,13 @@ describe('ActivityBar', () => {
         expect(labels).not.toContain('Monitoring')
         expect(labels).not.toContain('Vision Test')
         expect(labels).not.toContain('Users')
+        expect(labels).not.toContain('Tool Approvals')
+    })
+
+    it('shows tool approvals to holders of tool.approve', () => {
+        access = { isSystemAdmin: false, roles: ['service_user'], permissions: ['agent.view', 'tool.approve'] }
+        renderBar()
+        expect(navLabels()).toContain('Tool Approvals')
     })
 
     it('shows everything to a system admin', () => {

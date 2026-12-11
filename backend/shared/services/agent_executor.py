@@ -28,7 +28,13 @@ from .guardrail_pipeline import (
     wrap_untrusted,
 )
 
-from .agent_runtime import AgentRuntime, build_tool_definitions, provider_key, supports_native_tools
+from .agent_runtime import (
+    AgentRuntime,
+    ToolApprovalRequired,
+    build_tool_definitions,
+    provider_key,
+    supports_native_tools,
+)
 from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
 from .llm_providers.base import LLMError, LLMMessage, LLMToolsNotSupportedError
 from opentelemetry import trace
@@ -82,6 +88,7 @@ class ExecutionStatus(str, Enum):
     CANCELLED = "cancelled"
     TIMEOUT = "timeout"
     BLOCKED = "blocked"  # stopped by guardrails
+    AWAITING_APPROVAL = "awaiting_approval"  # a tool call waits for a person
 
 
 SACP_INSTRUCTION = """
@@ -121,6 +128,10 @@ class AgentExecutionContext(BaseModel):
     started_at: datetime
     timeout_seconds: int = 300
     user_id: Optional[str] = None
+    # Set when the run is an agent node of a chain, so an approval can
+    # continue the chain.
+    chain_execution_id: Optional[str] = None
+    chain_node_id: Optional[str] = None
     
     class Config:
         arbitrary_types_allowed = True
@@ -173,6 +184,10 @@ class AgentLifecycleManager:
                 async with AsyncSessionLocal() as session:
                     executor = self.get_executor(session)
                     await executor.cleanup_stale_executions(max_age_hours=1)
+                # Expire overdue tool approvals and resume decided runs that
+                # were never picked up (e.g. the backend restarted).
+                from .tool_approval import resume_decided_runs
+                await resume_decided_runs()
                 await asyncio.sleep(1800)
             except asyncio.CancelledError:
                 break
@@ -274,8 +289,20 @@ class AgentExecutorService(BaseService):
         logger.info(f"Started agent execution {execution_id}")
         return execution_id
     
-    async def execute_agent(self, agent_id: str, input_data: Dict[str, Any], config: Optional[Dict[str, Any]] = None, user_id: Optional[str] = None) -> AgentExecutionResult:
-        """Execute agent synchronously/inline and return result."""
+    async def execute_agent(
+        self,
+        agent_id: str,
+        input_data: Dict[str, Any],
+        config: Optional[Dict[str, Any]] = None,
+        user_id: Optional[str] = None,
+        chain_execution_id: Optional[str] = None,
+        chain_node_id: Optional[str] = None,
+    ) -> AgentExecutionResult:
+        """Execute agent synchronously/inline and return result.
+
+        The result may be AWAITING_APPROVAL: a tool call waits for a person,
+        and the run continues in the background once they decide.
+        """
         execution_id = str(uuid.uuid4())
         context = AgentExecutionContext(
             execution_id=execution_id,
@@ -283,7 +310,9 @@ class AgentExecutorService(BaseService):
             input_data=input_data,
             config=config or {},
             started_at=datetime.utcnow(),
-            user_id=user_id
+            user_id=user_id,
+            chain_execution_id=chain_execution_id,
+            chain_node_id=chain_node_id,
         )
         
         # Track it
@@ -410,15 +439,24 @@ class AgentExecutorService(BaseService):
         except Exception as e:
             logger.error(f"[EXEC-BG] Background execution failed for {context.execution_id}: {e}", exc_info=True)
 
-    async def _execute_agent_logic(self, context: AgentExecutionContext) -> AgentExecutionResult:
-        """Run the agent inside an ``invoke_agent`` trace span."""
+    async def _execute_agent_logic(
+        self, context: AgentExecutionContext, resume_state: Optional[Dict[str, Any]] = None
+    ) -> AgentExecutionResult:
+        """Run the agent inside an ``invoke_agent`` trace span.
+
+        With ``resume_state`` (from a tool approval) a native tool loop carries
+        on from its checkpoint; other runs start again from the top.
+        """
         with agent_span(context.agent_id, None, context.execution_id, session_id=context.session_id) as span:
-            result = await self._execute_agent_logic_traced(context)
+            if resume_state and resume_state.get("mode") == "native":
+                result = await self._resume_native_traced(context, resume_state)
+            else:
+                result = await self._execute_agent_logic_traced(context)
             status = getattr(result.status, "value", result.status)
             span.set_attribute("app.execution.status", str(status))
             if result.tokens_used:
                 span.set_attribute("app.usage.total_tokens", result.tokens_used)
-            if result.status != ExecutionStatus.COMPLETED:
+            if result.status not in (ExecutionStatus.COMPLETED, ExecutionStatus.AWAITING_APPROVAL):
                 span.set_attribute("error.type", str(status))
                 span.set_status(Status(StatusCode.ERROR, (result.error_message or str(status))[:200]))
             return result
@@ -530,109 +568,7 @@ class AgentExecutorService(BaseService):
 
             logger.debug(f"[EXEC-LOGIC] Preparing messages for execution {context.execution_id}")
             
-            # Create agent config from agent.config dict, effectively handling overrides from context.config
-            from ..models.agent import AgentConfig, LLMProvider
-            
-            # Base config from agent definition
-            base_config = agent.config or {}
-            # Override with context config (runtime overrides)
-            merged_config = {**base_config, **context.config}
-            
-            raw_provider = merged_config.get("llm_provider", "ollama")
-            # Defensive check: if frontend for some reason sent "unknown", fallback to "ollama"
-            if raw_provider == "unknown":
-                raw_provider = "ollama"
-                
-            agent_config = AgentConfig(
-                name=agent.name,
-                model=merged_config.get("model_name", "llama3.2:latest"),
-                temperature=merged_config.get("temperature", 0.7),
-                max_tokens=merged_config.get("max_tokens", 2000),
-                llm_provider=raw_provider
-            )
-
-            # Fetch LLM Model for credentials (always do this if possible)
-            custom_creds = None
-            try:
-                from ..services.llm_model import LLMModelService
-                model_service = LLMModelService(self.session)
-                llm_models = await model_service.list_llm_models()
-                
-                logger.info(f"[EXEC-LOGIC] Looking for model with provider='{raw_provider}' and name='{agent_config.model}'")
-                logger.info(f"[EXEC-LOGIC] Available models: {[(m.provider, m.name, m.id) for m in llm_models]}")
-                
-                # Normalize provider name for matching (handle display names like "Google Gemini" -> "google")
-                def normalize_provider(provider_str: str) -> str:
-                    """Normalize provider name to match enum values."""
-                    provider_lower = provider_str.lower().strip()
-                    # Map common variations to canonical names
-                    if 'google' in provider_lower or 'gemini' in provider_lower:
-                        return 'google'
-                    elif 'openai' in provider_lower:
-                        return 'openai'
-                    elif 'anthropic' in provider_lower or 'claude' in provider_lower:
-                        return 'anthropic'
-                    elif 'azure' in provider_lower:
-                        return 'azure-openai'
-                    elif 'ollama' in provider_lower:
-                        return 'ollama'
-                    return provider_lower
-                
-                normalized_target_provider = normalize_provider(raw_provider)
-                
-                # Find matching model by normalized provider and name (case insensitive)
-                target_model = next((m for m in llm_models 
-                                   if normalize_provider(m.provider) == normalized_target_provider 
-                                   and m.name.strip().lower() == agent_config.model.strip().lower()), None)
-                
-                # If exact match fails, try partial match for model name?
-                if not target_model:
-                     target_model = next((m for m in llm_models 
-                                   if normalize_provider(m.provider) == normalized_target_provider 
-                                   and agent_config.model.strip().lower() in m.name.strip().lower()), None)
-                
-                if target_model:
-                    logger.info(f"[EXEC-LOGIC] Found matching model: {target_model.name} (provider: {target_model.provider}, id: {target_model.id})")
-                    custom_creds = {}
-                    if target_model.api_key:
-                        custom_creds["api_key"] = target_model.api_key
-                        logger.info(f"[EXEC-LOGIC] Using API key from model {target_model.id}")
-                    if target_model.api_base:
-                        # Handle Ollama connection - prioritize internal networking if available
-                        base_url = target_model.api_base
-                        # Only apply to Ollama provider
-                        if raw_provider.lower() == "ollama":
-                            import os
-                            env_ollama_url = os.environ.get("OLLAMA_BASE_URL")
-                            # If we are in Docker and the DB says localhost, switch to the internal service
-                            if base_url and ("localhost" in base_url or "127.0.0.1" in base_url) and env_ollama_url:
-                                base_url = env_ollama_url
-                                logger.info(f"[EXEC-LOGIC] Switched Ollama URL from localhost to {base_url}")
-                        
-                        custom_creds["base_url"] = base_url
-                    
-                    # Handle specific credential keys for different providers
-                    if raw_provider.lower() == "openai" and target_model.api_key:
-                        custom_creds = {"api_key": target_model.api_key}
-                        if target_model.api_base:
-                            custom_creds["base_url"] = target_model.api_base
-                    elif raw_provider.lower() == "anthropic" and target_model.api_key:
-                        custom_creds = {"api_key": target_model.api_key}
-                    elif raw_provider.lower() == "google" and target_model.api_key:
-                        custom_creds = {"api_key": target_model.api_key}
-                        logger.info(f"[EXEC-LOGIC] Set Google API key from model")
-                        if target_model.api_base:
-                            custom_creds["base_url"] = target_model.api_base
-                    elif raw_provider.lower() == "azure-openai" and target_model.api_key:
-                        custom_creds = {
-                            "api_key": target_model.api_key,
-                            "endpoint": target_model.api_base,
-                            "api_version": AZURE_OPENAI_API_VERSION
-                        }
-                else:
-                    logger.warning(f"[EXEC-LOGIC] No matching model found for provider='{raw_provider}' name='{agent_config.model}'. Available: {[(m.provider, m.name) for m in llm_models]}")
-            except Exception as e:
-                logger.error(f"[EXEC-LOGIC] Failed to fetch model credentials: {e}", exc_info=True)
+            agent_config, custom_creds, raw_provider = await self._resolve_model(agent, context)
 
             # Check if agent has tools configured
             available_tools = agent.available_tools or []
@@ -649,6 +585,8 @@ class AgentExecutorService(BaseService):
             if available_tools:
                 tool_calling_mode = "native" if use_native_tools else "prompt"
                 logger.info(f"[EXEC-LOGIC] Tool calling: {tool_calling_mode} ({provider_key(raw_provider)}) for {context.execution_id}")
+            # Tools marked requires_approval pause the run (see tool_approval.py).
+            gate = await self._tool_gate(context) if available_tools else None
 
             logger.info(f"[EXEC-LOGIC] Phase 2: Final Response Generation for {context.execution_id}")
             
@@ -697,10 +635,17 @@ class AgentExecutorService(BaseService):
                     loop_result = await asyncio.wait_for(
                         self._run_native_tool_loop(
                             build_messages(system_prompt), available_tools, agent_config, custom_creds,
-                            context, guardrails, policy, audit_ctx, runtime_settings,
+                            context, guardrails, policy, audit_ctx, runtime_settings, gate=gate,
                         ),
                         timeout=context.timeout_seconds
                     )
+                    if loop_result.paused:
+                        return await self._pause_for_approval(context, start_time, loop_result.paused.request, {
+                            "mode": "native",
+                            "loop": loop_result.paused.checkpoint,
+                            "user_content": user_content,
+                            "phase1_tokens": 0,
+                        })
                     llm_response = loop_result.response
                     native_usage = loop_result.usage
                     tool_executions = loop_result.tool_executions
@@ -718,7 +663,7 @@ class AgentExecutorService(BaseService):
             if not use_native_tools:
                 if available_tools:
                     tool_executions, tool_usage = await self._run_prompt_based_tools(
-                        user_content, available_tools, agent_config, custom_creds, context
+                        user_content, available_tools, agent_config, custom_creds, context, gate=gate
                     )
                 prompt = system_prompt + await self._tool_results_prompt(
                     tool_executions, guardrails, policy, audit_ctx
@@ -729,87 +674,23 @@ class AgentExecutorService(BaseService):
                 )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
 
-            # Output guardrail: before the answer is returned or stored.
-            output_decision = await guardrails.enforce(
-                llm_response.content or "", GuardrailStage.OUTPUT, policy, "model_response", audit_ctx
+            return await self._finish_run(
+                context, start_time, guardrails, policy, audit_ctx, user_content, llm_response,
+                native_usage, tool_usage.get("total_tokens", 0),
+                tool_executions if use_native_tools else [], tool_calling_mode,
             )
-            response_content = output_decision.text
-            
-            # Store memory
-            if memory_enabled and context.session_id and self.memory_service is not None:
-                logger.debug(f"[EXEC-LOGIC] Storing memory for execution {context.execution_id}")
-                await self.memory_service.store_memory(
-                    agent_id=context.agent_id,
-                    content=f"InOut: {user_content} -> {response_content}",
-                    session_id=context.session_id,
-                    metadata={"execution_id": context.execution_id}
-                )
-                logger.debug(f"[EXEC-LOGIC] Memory stored for execution {context.execution_id}")
 
-            execution_time_ms = int((time.time() - start_time) * 1000)
-            
-            # Calculate total tokens (Phase 1 + Phase 2)
-            if native_usage is not None:
-                phase2_tokens = native_usage.total_tokens
-            else:
-                phase2_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
-            phase1_tokens = tool_usage.get("total_tokens", 0)
-            total_tokens_used = phase1_tokens + phase2_tokens
-            
-            logger.info(f"[EXEC-LOGIC] Token Usage - Phase 1: {phase1_tokens}, Phase 2: {phase2_tokens}, Total: {total_tokens_used}")
-            cost = 0.0 # Simplify cost
-            
-            logger.debug(f"[EXEC-LOGIC] Creating execution result for {context.execution_id}")
-            result = AgentExecutionResult(
-                execution_id=context.execution_id,
-                status=ExecutionStatus.COMPLETED,
-                output_data={
-                    "content": response_content,
-                    "model": llm_response.model,
-                    **({"tool_calls": [
-                        {"tool": t["tool"], "parameters": t["parameters"],
-                         "status": (t.get("result") or {}).get("status"), "withheld": t.get("withheld", False)}
-                        for t in tool_executions
-                    ]} if use_native_tools and tool_executions else {}),
-                    **({"tool_calling": tool_calling_mode} if tool_calling_mode else {}),
-                },
-                tokens_used=total_tokens_used,
-                execution_time_ms=execution_time_ms,
-                cost=cost,
-                completed_at=datetime.utcnow()
-            )
-            
-            logger.info(f"[EXEC-LOGIC] Updating execution result to COMPLETED for {context.execution_id}")
-            await self._update_execution_result(result)
-            logger.info(f"[EXEC-LOGIC] Execution {context.execution_id} completed successfully in {execution_time_ms}ms")
-            return result
+        except ToolApprovalRequired as request:
+            # Prompt-based tool selection: the run starts again from the top
+            # after the decision, and the decided call is answered from the
+            # approval record (see ToolGate).
+            return await self._pause_for_approval(context, start_time, request, {"mode": "replay"})
 
         except GuardrailBlocked as e:
-            logger.warning(f"[EXEC-LOGIC] Execution {context.execution_id} blocked: {e}")
-            result = AgentExecutionResult(
-                execution_id=context.execution_id,
-                status=ExecutionStatus.BLOCKED,
-                output_data={"blocked": True, "guardrails": e.decision.to_dict()},
-                error_message=str(e),
-                execution_time_ms=int((time.time() - start_time) * 1000),
-                completed_at=datetime.utcnow()
-            )
-            await self._update_execution_result(result)
-            return result
+            return await self._blocked_result(context, start_time, e)
 
         except Exception as e:
-            logger.error(f"[EXEC-LOGIC] Execution {context.execution_id} failed: {e}", exc_info=True)
-            result = AgentExecutionResult(
-                execution_id=context.execution_id,
-                status=ExecutionStatus.FAILED,
-                error_message=str(e),
-                execution_time_ms=int((time.time() - start_time) * 1000),
-                completed_at=datetime.utcnow()
-            )
-            logger.info(f"[EXEC-LOGIC] Updating execution result to FAILED for {context.execution_id}")
-            await self._update_execution_result(result)
-            logger.info(f"[EXEC-LOGIC] Execution {context.execution_id} marked as failed")
-            return result
+            return await self._failed_result(context, start_time, e)
         finally:
             logger.debug(f"[EXEC-LOGIC] Cleaning up execution {context.execution_id}")
             self._cleanup_execution(context.execution_id)
@@ -825,14 +706,308 @@ class AgentExecutorService(BaseService):
             logger.error(f"Memory service unavailable, running without memory: {e}")
             return None
 
+    async def _resolve_model(self, agent: Agent, context: AgentExecutionContext):
+        """Model settings and credentials for a run: (agent_config, credentials, provider)."""
+        # Create agent config from agent.config dict, effectively handling overrides from context.config
+        from ..models.agent import AgentConfig, LLMProvider
+        
+        # Base config from agent definition
+        base_config = agent.config or {}
+        # Override with context config (runtime overrides)
+        merged_config = {**base_config, **context.config}
+        
+        raw_provider = merged_config.get("llm_provider", "ollama")
+        # Defensive check: if frontend for some reason sent "unknown", fallback to "ollama"
+        if raw_provider == "unknown":
+            raw_provider = "ollama"
+            
+        agent_config = AgentConfig(
+            name=agent.name,
+            model=merged_config.get("model_name", "llama3.2:latest"),
+            temperature=merged_config.get("temperature", 0.7),
+            max_tokens=merged_config.get("max_tokens", 2000),
+            llm_provider=raw_provider
+        )
+
+        # Fetch LLM Model for credentials (always do this if possible)
+        custom_creds = None
+        try:
+            from ..services.llm_model import LLMModelService
+            model_service = LLMModelService(self.session)
+            llm_models = await model_service.list_llm_models()
+            
+            logger.info(f"[EXEC-LOGIC] Looking for model with provider='{raw_provider}' and name='{agent_config.model}'")
+            logger.info(f"[EXEC-LOGIC] Available models: {[(m.provider, m.name, m.id) for m in llm_models]}")
+            
+            # Normalize provider name for matching (handle display names like "Google Gemini" -> "google")
+            def normalize_provider(provider_str: str) -> str:
+                """Normalize provider name to match enum values."""
+                provider_lower = provider_str.lower().strip()
+                # Map common variations to canonical names
+                if 'google' in provider_lower or 'gemini' in provider_lower:
+                    return 'google'
+                elif 'openai' in provider_lower:
+                    return 'openai'
+                elif 'anthropic' in provider_lower or 'claude' in provider_lower:
+                    return 'anthropic'
+                elif 'azure' in provider_lower:
+                    return 'azure-openai'
+                elif 'ollama' in provider_lower:
+                    return 'ollama'
+                return provider_lower
+            
+            normalized_target_provider = normalize_provider(raw_provider)
+            
+            # Find matching model by normalized provider and name (case insensitive)
+            target_model = next((m for m in llm_models 
+                               if normalize_provider(m.provider) == normalized_target_provider 
+                               and m.name.strip().lower() == agent_config.model.strip().lower()), None)
+            
+            # If exact match fails, try partial match for model name?
+            if not target_model:
+                 target_model = next((m for m in llm_models 
+                               if normalize_provider(m.provider) == normalized_target_provider 
+                               and agent_config.model.strip().lower() in m.name.strip().lower()), None)
+            
+            if target_model:
+                logger.info(f"[EXEC-LOGIC] Found matching model: {target_model.name} (provider: {target_model.provider}, id: {target_model.id})")
+                custom_creds = {}
+                if target_model.api_key:
+                    custom_creds["api_key"] = target_model.api_key
+                    logger.info(f"[EXEC-LOGIC] Using API key from model {target_model.id}")
+                if target_model.api_base:
+                    # Handle Ollama connection - prioritize internal networking if available
+                    base_url = target_model.api_base
+                    # Only apply to Ollama provider
+                    if raw_provider.lower() == "ollama":
+                        import os
+                        env_ollama_url = os.environ.get("OLLAMA_BASE_URL")
+                        # If we are in Docker and the DB says localhost, switch to the internal service
+                        if base_url and ("localhost" in base_url or "127.0.0.1" in base_url) and env_ollama_url:
+                            base_url = env_ollama_url
+                            logger.info(f"[EXEC-LOGIC] Switched Ollama URL from localhost to {base_url}")
+                    
+                    custom_creds["base_url"] = base_url
+                
+                # Handle specific credential keys for different providers
+                if raw_provider.lower() == "openai" and target_model.api_key:
+                    custom_creds = {"api_key": target_model.api_key}
+                    if target_model.api_base:
+                        custom_creds["base_url"] = target_model.api_base
+                elif raw_provider.lower() == "anthropic" and target_model.api_key:
+                    custom_creds = {"api_key": target_model.api_key}
+                elif raw_provider.lower() == "google" and target_model.api_key:
+                    custom_creds = {"api_key": target_model.api_key}
+                    logger.info(f"[EXEC-LOGIC] Set Google API key from model")
+                    if target_model.api_base:
+                        custom_creds["base_url"] = target_model.api_base
+                elif raw_provider.lower() == "azure-openai" and target_model.api_key:
+                    custom_creds = {
+                        "api_key": target_model.api_key,
+                        "endpoint": target_model.api_base,
+                        "api_version": AZURE_OPENAI_API_VERSION
+                    }
+            else:
+                logger.warning(f"[EXEC-LOGIC] No matching model found for provider='{raw_provider}' name='{agent_config.model}'. Available: {[(m.provider, m.name) for m in llm_models]}")
+        except Exception as e:
+            logger.error(f"[EXEC-LOGIC] Failed to fetch model credentials: {e}", exc_info=True)
+        return agent_config, custom_creds, raw_provider
+
+    # --- Finishing a run ------------------------------------------------------
+
+    async def _finish_run(self, context, start_time, guardrails, policy, audit_ctx, user_content,
+                          llm_response, native_usage, phase1_tokens, tool_executions,
+                          tool_calling_mode: Optional[str] = None) -> AgentExecutionResult:
+        """Output guardrail, memory, and the COMPLETED result."""
+        # Output guardrail: before the answer is returned or stored.
+        output_decision = await guardrails.enforce(
+            llm_response.content or "", GuardrailStage.OUTPUT, policy, "model_response", audit_ctx
+        )
+        response_content = output_decision.text
+
+        if memory_enabled_for(context.config) and context.session_id and self.memory_service is not None:
+            await self.memory_service.store_memory(
+                agent_id=context.agent_id,
+                content=f"InOut: {user_content} -> {response_content}",
+                session_id=context.session_id,
+                metadata={"execution_id": context.execution_id}
+            )
+
+        execution_time_ms = int((time.time() - start_time) * 1000)
+        if native_usage is not None:
+            phase2_tokens = native_usage.total_tokens
+        else:
+            phase2_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
+        total_tokens_used = (phase1_tokens or 0) + phase2_tokens
+        logger.info(f"[EXEC-LOGIC] Token Usage - Phase 1: {phase1_tokens}, Phase 2: {phase2_tokens}, Total: {total_tokens_used}")
+
+        result = AgentExecutionResult(
+            execution_id=context.execution_id,
+            status=ExecutionStatus.COMPLETED,
+            output_data={
+                "content": response_content,
+                "model": llm_response.model,
+                **({"tool_calls": [
+                    {"tool": t["tool"], "parameters": t["parameters"],
+                     "status": (t.get("result") or {}).get("status"), "withheld": t.get("withheld", False)}
+                    for t in tool_executions
+                ]} if tool_executions else {}),
+                **({"tool_calling": tool_calling_mode} if tool_calling_mode else {}),
+            },
+            tokens_used=total_tokens_used,
+            execution_time_ms=execution_time_ms,
+            cost=0.0,
+            completed_at=datetime.utcnow()
+        )
+        await self._update_execution_result(result)
+        logger.info(f"[EXEC-LOGIC] Execution {context.execution_id} completed successfully in {execution_time_ms}ms")
+        return result
+
+    async def _blocked_result(self, context, start_time, e: GuardrailBlocked) -> AgentExecutionResult:
+        logger.warning(f"[EXEC-LOGIC] Execution {context.execution_id} blocked: {e}")
+        result = AgentExecutionResult(
+            execution_id=context.execution_id,
+            status=ExecutionStatus.BLOCKED,
+            output_data={"blocked": True, "guardrails": e.decision.to_dict()},
+            error_message=str(e),
+            execution_time_ms=int((time.time() - start_time) * 1000),
+            completed_at=datetime.utcnow()
+        )
+        await self._update_execution_result(result)
+        return result
+
+    async def _failed_result(self, context, start_time, e: Exception) -> AgentExecutionResult:
+        logger.error(f"[EXEC-LOGIC] Execution {context.execution_id} failed: {e}", exc_info=True)
+        result = AgentExecutionResult(
+            execution_id=context.execution_id,
+            status=ExecutionStatus.FAILED,
+            error_message=str(e),
+            execution_time_ms=int((time.time() - start_time) * 1000),
+            completed_at=datetime.utcnow()
+        )
+        await self._update_execution_result(result)
+        return result
+
+    # --- Tool approvals -------------------------------------------------------
+
+    @staticmethod
+    def _tool_run_context(context: AgentExecutionContext) -> Dict[str, Any]:
+        """Who is calling a tool, for the tool audit record."""
+        out: Dict[str, Any] = {"execution_id": context.execution_id}
+        if context.session_id:
+            out["session_id"] = context.session_id
+        if context.chain_execution_id:
+            out["chain_execution_id"] = context.chain_execution_id
+        return out
+
+    async def _tool_gate(self, context: AgentExecutionContext):
+        from .tool_approval import ToolApprovalService, ToolGate
+
+        decided = await ToolApprovalService(self.session).decided_for_run(context.execution_id)
+        return ToolGate(self.session, decided)
+
+    async def _pause_for_approval(self, context, start_time, request: ToolApprovalRequired,
+                                  resume_state: Dict[str, Any]) -> AgentExecutionResult:
+        """Record the call that needs approval and stop the run in AWAITING_APPROVAL."""
+        from .tool_approval import ToolApprovalService, approval_summary
+
+        await self._ensure_execution_row(context)
+        approval = await ToolApprovalService(self.session).create_request(
+            context, request, {**resume_state, "context": context.model_dump(mode="json")}
+        )
+        logger.info(
+            f"[EXEC-LOGIC] Execution {context.execution_id} waits for approval {approval.id} "
+            f"of tool {request.tool_name}"
+        )
+        result = AgentExecutionResult(
+            execution_id=context.execution_id,
+            status=ExecutionStatus.AWAITING_APPROVAL,
+            output_data={"awaiting_approval": True, "approval": approval_summary(approval)},
+            execution_time_ms=int((time.time() - start_time) * 1000),
+        )
+        await self._update_execution_result(result)
+        return result
+
+    async def _ensure_execution_row(self, context: AgentExecutionContext) -> None:
+        """Inline runs (chains, MCP) have no agent_executions row until they pause."""
+        if await self.get_by_id(context.execution_id):
+            return
+        self.session.add(AgentExecution(
+            id=uuid.UUID(context.execution_id),
+            agent_id=uuid.UUID(context.agent_id),
+            session_id=context.session_id,
+            input_data=context.input_data,
+            status=ExecutionStatus.RUNNING.value,
+            started_at=context.started_at,
+            created_by=uuid.UUID(context.user_id) if context.user_id else None,
+        ))
+        await self.session.flush()
+
+    async def resume_after_approval(self, resume_state: Dict[str, Any]) -> AgentExecutionResult:
+        """Continue a run that paused for approval (the decision is already recorded)."""
+        context = AgentExecutionContext(**resume_state["context"])
+        self.lifecycle.active_executions[context.execution_id] = context
+        await self._update_execution_status(context.execution_id, ExecutionStatus.RUNNING)
+        if self.memory_service is None:
+            self.memory_service = await self._create_memory_service(self.session)
+        return await self._execute_agent_logic(context, resume_state=resume_state)
+
+    async def _resume_native_traced(self, context: AgentExecutionContext,
+                                    state: Dict[str, Any]) -> AgentExecutionResult:
+        start_time = time.time()
+        try:
+            agent = await self._get_agent(context.agent_id)
+            if not agent:
+                raise ValueError(f"Agent {context.agent_id} not found")
+            trace.get_current_span().update_name(f"invoke_agent {agent.name}")
+            guardrails = self._get_guardrails()
+            policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
+            user_content = state.get("user_content", "")
+            policy.user_prompt = user_content
+            audit_ctx = {
+                "execution_id": context.execution_id,
+                "agent_id": context.agent_id,
+                "user_id": context.user_id,
+                "session_id": context.session_id,
+            }
+            agent_config, custom_creds, _ = await self._resolve_model(agent, context)
+            gate = await self._tool_gate(context)
+            loop_result = await asyncio.wait_for(
+                self._run_native_tool_loop(
+                    None, agent.available_tools or [], agent_config, custom_creds,
+                    context, guardrails, policy, audit_ctx, get_settings().agent_runtime,
+                    gate=gate, resume=state["loop"],
+                ),
+                timeout=context.timeout_seconds,
+            )
+            if loop_result.paused:
+                return await self._pause_for_approval(
+                    context, start_time, loop_result.paused.request,
+                    {**state, "loop": loop_result.paused.checkpoint},
+                )
+            return await self._finish_run(
+                context, start_time, guardrails, policy, audit_ctx, user_content,
+                loop_result.response, loop_result.usage, state.get("phase1_tokens", 0),
+                loop_result.tool_executions, "native",
+            )
+        except GuardrailBlocked as e:
+            return await self._blocked_result(context, start_time, e)
+        except Exception as e:
+            return await self._failed_result(context, start_time, e)
+        finally:
+            self._cleanup_execution(context.execution_id)
+
     # --- Native tool calling ------------------------------------------------
 
-    async def _run_prompt_based_tools(self, user_content, available_tools, agent_config, credentials, context):
+    async def _run_prompt_based_tools(self, user_content, available_tools, agent_config, credentials, context, gate=None):
         """Prompt-based tool selection: a model call picks tools, which run before the answer."""
         logger.info(f"[EXEC-LOGIC] Phase 1: Tool Analysis & Execution for {context.execution_id}")
         try:
             from ..services.tool_executor import ToolExecutorService
-            tool_executor = ToolExecutorService(self.session, llm_service=self.llm_service)
+            tool_executor = ToolExecutorService(
+                self.session, llm_service=self.llm_service, tool_gate=gate,
+                run_context=self._tool_run_context(context),
+            )
             # Tool decision and execution, on the screened input
             tool_executions, tool_usage = await tool_executor.analyze_and_execute_tools(
                 user_input=user_content,
@@ -843,6 +1018,8 @@ class AgentExecutorService(BaseService):
             )
             logger.info(f"[EXEC-LOGIC] Phase 1 Completed: executed {len(tool_executions)} tool(s)")
             return tool_executions, tool_usage
+        except ToolApprovalRequired:
+            raise
         except Exception as e:
             logger.error(f"[EXEC-LOGIC] Tool execution failed: {e}", exc_info=True)
             # Continue without tools if they fail
@@ -860,7 +1037,8 @@ class AgentExecutorService(BaseService):
         return "\n\n### TOOL RESULTS ###\nTool results were withheld by guardrails.\n"
 
     async def _run_native_tool_loop(self, messages, available_tools, agent_config, credentials,
-                                    context, guardrails, policy, audit_ctx, runtime_settings):
+                                    context, guardrails, policy, audit_ctx, runtime_settings,
+                                    gate=None, resume=None):
         """Model call with the provider's own tool calling (see agent_runtime.py).
 
         Raises LLMToolsNotSupportedError only if the first model call rejects the
@@ -868,13 +1046,16 @@ class AgentExecutorService(BaseService):
         """
         from .tool_executor import ToolExecutorService
 
-        tool_service = ToolExecutorService(self.session, llm_service=self.llm_service)
+        tool_service = ToolExecutorService(
+            self.session, llm_service=self.llm_service, tool_gate=gate,
+            run_context=self._tool_run_context(context),
+        )
         tools_info = await tool_service.get_tools_info(available_tools)
         tools, name_map = build_tool_definitions(tools_info)
         if not tools:
             logger.warning(f"[EXEC-LOGIC] None of the agent's tools were found: {available_tools}")
 
-        llm_messages = [LLMMessage(role=m["role"], content=m["content"]) for m in messages]
+        llm_messages = [LLMMessage(role=m["role"], content=m["content"]) for m in (messages or [])]
         tool_user_id = context.user_id or context.agent_id
 
         model_calls = 0
@@ -903,7 +1084,9 @@ class AgentExecutorService(BaseService):
         runtime = AgentRuntime(
             max_steps=runtime_settings.max_steps, max_tool_calls=runtime_settings.max_tool_calls
         )
-        return await runtime.run_tool_loop(llm_messages, tools, call_model, run_tool, screen_result, name_map)
+        return await runtime.run_tool_loop(
+            llm_messages, tools, call_model, run_tool, screen_result, name_map, resume=resume
+        )
 
     # --- Guardrail helpers -------------------------------------------------
 
