@@ -369,6 +369,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/mcp-oauth/client-metadata.json": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Oauth Client Metadata
+         * @description This install's OAuth Client ID Metadata Document (MCP authorization
+         *     spec). 404 unless MCP_OAUTH_CLIENT_METADATA_URL is set; that URL must
+         *     reach this route over HTTPS.
+         */
+        get: operations["oauth_client_metadata_api_v1_mcp_oauth_client_metadata_json_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/auth/roles/": {
         parameters: {
             query?: never;
@@ -1896,7 +1918,8 @@ export interface paths {
         get: operations["get_mcp_server_api_v1_mcp_servers__server_id__get"];
         /**
          * Update Mcp Server
-         * @description Update an existing MCP server.
+         * @description Update an existing MCP server. Omitted fields keep their value; secrets
+         *     sent back as "********" keep the stored value.
          */
         put: operations["update_mcp_server_api_v1_mcp_servers__server_id__put"];
         post?: never;
@@ -1985,6 +2008,74 @@ export interface paths {
          */
         post: operations["get_prompt_api_v1_mcp_servers__server_id__prompts__prompt_name__get_post"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/oauth/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Oauth Callback
+         * @description Finish an OAuth authorization.
+         *
+         *     The authorization server redirects the browser to the frontend's
+         *     /mcp/oauth/callback page (MCP_OAUTH_REDIRECT_URL), which posts the query
+         *     parameters here. Only the user who started the authorization can finish
+         *     it, once, within 10 minutes.
+         */
+        post: operations["oauth_callback_api_v1_mcp_servers_oauth_callback_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{server_id}/oauth/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Oauth Authorize
+         * @description Start an OAuth authorization for a server with auth type "oauth".
+         *
+         *     Discovers the server's authorization server, registers this install as a
+         *     client if needed, and returns the URL to open in the browser.
+         */
+        post: operations["oauth_authorize_api_v1_mcp_servers__server_id__oauth_authorize_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/mcp-servers/{server_id}/oauth": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Oauth Revoke
+         * @description Forget the server's OAuth tokens and client registration.
+         */
+        delete: operations["oauth_revoke_api_v1_mcp_servers__server_id__oauth_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4487,6 +4578,58 @@ export interface components {
          * @enum {string}
          */
         "LLMProvider-Input": "openai" | "anthropic" | "vertex_ai" | "google" | "ollama" | "huggingface";
+        /** MCPOAuthAuthorizeResponse */
+        MCPOAuthAuthorizeResponse: {
+            /** Authorization Url */
+            authorization_url: string;
+            /**
+             * Expires At
+             * Format: date-time
+             */
+            expires_at: string;
+        };
+        /**
+         * MCPOAuthCallbackRequest
+         * @description The query parameters the authorization server sent to the redirect URI.
+         */
+        MCPOAuthCallbackRequest: {
+            /** State */
+            state: string;
+            /** Code */
+            code?: string | null;
+            /** Iss */
+            iss?: string | null;
+            /** Error */
+            error?: string | null;
+            /** Error Description */
+            error_description?: string | null;
+        };
+        /**
+         * MCPOAuthStatus
+         * @description What the API says about a server's OAuth state. No secrets.
+         */
+        MCPOAuthStatus: {
+            /**
+             * Authorized
+             * @default false
+             */
+            authorized?: boolean;
+            /** Authorized At */
+            authorized_at?: string | null;
+            /** Expires At */
+            expires_at?: string | null;
+            /**
+             * Refreshable
+             * @default false
+             */
+            refreshable?: boolean;
+            /** Scope */
+            scope?: string | null;
+            /** Issuer */
+            issuer?: string | null;
+            /** Registration */
+            registration?: string | null;
+        };
         /** MCPServerRequest */
         MCPServerRequest: {
             /** Name */
@@ -4567,6 +4710,8 @@ export interface components {
             auth_config?: Record<string, any>;
             /** Last Connected At */
             last_connected_at: string | null;
+            /** Last Error */
+            last_error?: string | null;
             /** Error Count */
             error_count: number;
             /**
@@ -4574,6 +4719,7 @@ export interface components {
              * @default 0
              */
             tool_count?: number | null;
+            oauth?: components["schemas"]["MCPOAuthStatus"] | null;
             /** Created At */
             created_at?: string | null;
             /** Updated At */
@@ -4583,7 +4729,41 @@ export interface components {
          * MCPServerStatus
          * @enum {string}
          */
-        MCPServerStatus: "connected" | "disconnected" | "error" | "maintenance";
+        MCPServerStatus: "connected" | "disconnected" | "error" | "maintenance" | "authorization_required";
+        /**
+         * MCPServerUpdateRequest
+         * @description PUT body: every field optional; omitted fields keep their value.
+         */
+        MCPServerUpdateRequest: {
+            /** Name */
+            name?: string | null;
+            /** Description */
+            description?: string | null;
+            /** Base Url */
+            base_url?: string | null;
+            /**
+             * Version
+             * @default 1.0.0
+             */
+            version?: string | null;
+            /**
+             * Auth Config
+             * @default {}
+             */
+            auth_config?: Record<string, any> | null;
+            /**
+             * Env Vars
+             * @default {}
+             */
+            env_vars?: {
+                [key: string]: string;
+            } | null;
+            /**
+             * Protocol
+             * @default streamable-http
+             */
+            protocol?: string | null;
+        };
         /**
          * MessageRole
          * @enum {string}
@@ -6258,6 +6438,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["PermissionResponse"][];
+                };
+            };
+        };
+    };
+    oauth_client_metadata_api_v1_mcp_oauth_client_metadata_json_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
         };
@@ -9290,7 +9490,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["MCPServerRequest"];
+                "application/json": components["schemas"]["MCPServerUpdateRequest"];
             };
         };
         responses: {
@@ -9464,6 +9664,101 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    oauth_callback_api_v1_mcp_servers_oauth_callback_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MCPOAuthCallbackRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    oauth_authorize_api_v1_mcp_servers__server_id__oauth_authorize_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPOAuthAuthorizeResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    oauth_revoke_api_v1_mcp_servers__server_id__oauth_delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                server_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MCPServerResponse"];
                 };
             };
             /** @description Validation Error */

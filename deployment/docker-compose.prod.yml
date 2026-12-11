@@ -85,6 +85,9 @@ services:
       - AGENT_RUNTIME_NATIVE_TOOLS=${AGENT_RUNTIME_NATIVE_TOOLS:-true}
       - AGENT_RUNTIME_MAX_STEPS=${AGENT_RUNTIME_MAX_STEPS:-5}
       - AGENT_RUNTIME_MAX_TOOL_CALLS=${AGENT_RUNTIME_MAX_TOOL_CALLS:-10}
+      # OAuth for remote MCP servers: set to https://<your host>/mcp/oauth/callback (see docs/MCP_SERVERS.md)
+      - MCP_OAUTH_REDIRECT_URL=${MCP_OAUTH_REDIRECT_URL:-http://localhost:3000/mcp/oauth/callback}
+      - MCP_OAUTH_CLIENT_METADATA_URL=${MCP_OAUTH_CLIENT_METADATA_URL:-}
       # Tool approvals: calls to tools marked "needs approval" wait for a person (docs/CONFIGURATION.md)
       - TOOL_APPROVAL_TIMEOUT_HOURS=${TOOL_APPROVAL_TIMEOUT_HOURS:-24}
       - TOOL_APPROVAL_ALLOW_SELF_APPROVAL=${TOOL_APPROVAL_ALLOW_SELF_APPROVAL:-true}

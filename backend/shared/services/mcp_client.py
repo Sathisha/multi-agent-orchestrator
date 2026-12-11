@@ -13,6 +13,12 @@ Transports:
   ``MCP_STDIO_ENABLED`` is set, because the command runs on the backend host.
 * ``websocket``: newline-delimited JSON-RPC over a WebSocket. Not part of
   the MCP spec; kept for the bundled mcp-bridge container.
+
+Authentication for the HTTP transports is either static headers (bearer
+token, API key, basic) or OAuth per the MCP authorization spec
+(``auth_config.type == "oauth"``, see shared/services/mcp_oauth.py). Every
+HTTP request, including OAuth discovery and token requests, goes through the
+SSRF guard in shared/core/outbound.py.
 """
 
 from __future__ import annotations
@@ -30,10 +36,11 @@ import mcp.types as mcp_types
 from mcp import Client, StdioServerParameters
 from mcp.client.sse import sse_client
 from mcp.client.streamable_http import streamable_http_client
-from mcp.shared._httpx_utils import create_mcp_http_client
+from mcp.shared._httpx_utils import MCP_DEFAULT_SSE_READ_TIMEOUT, MCP_DEFAULT_TIMEOUT
 from mcp.shared.message import SessionMessage
 
 from ..config.settings import get_settings
+from ..core.encryption import decrypt_secret
 from ..core.outbound import validate_outbound_url
 from ..logging.config import get_logger
 
@@ -79,14 +86,27 @@ def normalize_transport(protocol: Optional[str]) -> str:
     return _TRANSPORT_ALIASES[key]
 
 
+OAUTH = "oauth"
+
+
+def open_secrets(values: Optional[Mapping[str, Any]]) -> Dict[str, Any]:
+    """Decrypt the values of a stored auth_config or env_vars dict.
+
+    Secrets are stored as ``enc:v1:...``; values without the prefix (rows
+    saved before encryption, and non-secret keys) come back as they are.
+    """
+    return {k: decrypt_secret(v) if isinstance(v, str) else v for k, v in (values or {}).items()}
+
+
 def auth_headers(auth_config: Optional[Mapping[str, Any]]) -> Dict[str, str]:
     """HTTP headers for a server's auth_config.
 
     Supported shapes: {"type": "bearer", "token"}, {"type": "api_key",
     "api_key", "key_name" or "header_name"}, {"type": "basic", "username",
     "password"}, plus an optional "headers" dict that is sent as is.
+    {"type": "oauth"} adds no headers: the OAuth provider does.
     """
-    config = dict(auth_config or {})
+    config = open_secrets(auth_config)
     headers: Dict[str, str] = {}
     auth_type = (config.get("type") or "").lower()
     if auth_type == "bearer" and config.get("token"):
@@ -99,8 +119,65 @@ def auth_headers(auth_config: Optional[Mapping[str, Any]]) -> Dict[str, str]:
         headers["Authorization"] = "Basic " + base64.b64encode(raw).decode()
     extra = config.get("headers")
     if isinstance(extra, Mapping):
-        headers.update({str(k): str(v) for k, v in extra.items()})
+        headers.update({str(k): str(decrypt_secret(v) if isinstance(v, str) else v) for k, v in extra.items()})
     return headers
+
+
+@dataclass(frozen=True)
+class MCPOAuthConfig:
+    """OAuth settings for one server (auth_config type "oauth").
+
+    ``client_id`` (and ``client_secret``) are for a client registered with the
+    authorization server by hand; without them the client uses a Client ID
+    Metadata Document or dynamic client registration.
+    """
+
+    server_id: Any
+    client_id: Optional[str] = None
+    client_secret: Optional[str] = field(default=None, repr=False)
+    scope: Optional[str] = None
+    token_endpoint_auth_method: Optional[str] = None
+
+    @classmethod
+    def from_auth_config(cls, server_id: Any, auth_config: Optional[Mapping[str, Any]]) -> "MCPOAuthConfig":
+        config = open_secrets(auth_config)
+        return cls(
+            server_id=server_id,
+            client_id=(config.get("client_id") or "").strip() or None,
+            client_secret=config.get("client_secret") or None,
+            scope=(config.get("scope") or "").strip() or None,
+            token_endpoint_auth_method=config.get("token_endpoint_auth_method") or None,
+        )
+
+
+def is_oauth(auth_config: Optional[Mapping[str, Any]]) -> bool:
+    return ((auth_config or {}).get("type") or "").lower() == OAUTH
+
+
+async def _check_request_url(request: httpx2.Request) -> None:
+    await validate_outbound_url(str(request.url))
+
+
+def guarded_http_client(
+    headers: Optional[Dict[str, str]] = None,
+    timeout: Optional[httpx2.Timeout] = None,
+    auth: Optional[httpx2.Auth] = None,
+) -> httpx2.AsyncClient:
+    """An httpx2 client for MCP traffic that refuses private and internal
+    addresses on every request it sends: redirects and the OAuth flow's
+    discovery, registration and token requests included.
+
+    Same defaults as the SDK's ``create_mcp_http_client`` (usable as its
+    ``httpx_client_factory``).
+    """
+    if timeout is None:
+        timeout = httpx2.Timeout(MCP_DEFAULT_TIMEOUT, read=MCP_DEFAULT_SSE_READ_TIMEOUT)
+    kwargs: Dict[str, Any] = {"timeout": timeout, "event_hooks": {"request": [_check_request_url]}}
+    if headers is not None:
+        kwargs["headers"] = headers
+    if auth is not None:
+        kwargs["auth"] = auth
+    return httpx2.AsyncClient(**kwargs)
 
 
 @dataclass(frozen=True)
@@ -114,6 +191,7 @@ class MCPServerConfig:
     args: Tuple[str, ...] = ()
     env: Mapping[str, str] = field(default_factory=dict)
     timeout_seconds: Optional[float] = None
+    oauth: Optional[MCPOAuthConfig] = None
 
     @classmethod
     def from_server(cls, server: Any) -> "MCPServerConfig":
@@ -128,14 +206,21 @@ class MCPServerConfig:
                 transport=STDIO,
                 command=parts[0],
                 args=tuple(parts[1:]),
-                env=dict(getattr(server, "env_vars", None) or {}),
+                env=open_secrets(getattr(server, "env_vars", None)),
             )
         if not base_url.startswith(("http://", "https://", "ws://", "wss://")):
             raise MCPConfigError(f"MCP server URL must start with http(s):// or ws(s)://, got '{base_url}'")
+        auth_config = getattr(server, "auth_config", None)
+        oauth = None
+        if is_oauth(auth_config):
+            if transport not in (STREAMABLE_HTTP, SSE):
+                raise MCPConfigError("OAuth works with the streamable-http and sse transports only")
+            oauth = MCPOAuthConfig.from_auth_config(getattr(server, "id", None), auth_config)
         return cls(
             transport=transport,
             url=base_url,
-            headers=auth_headers(getattr(server, "auth_config", None)),
+            headers=auth_headers(auth_config),
+            oauth=oauth,
         )
 
 
@@ -190,14 +275,22 @@ async def open_client(config: MCPServerConfig) -> AsyncIterator[Client]:
     if config.transport != STDIO:
         # Refuse private and internal addresses (SSRF); see shared/core/outbound.py.
         await validate_outbound_url(config.url)
+    auth: Optional[httpx2.Auth] = None
+    if config.oauth is not None:
+        from .mcp_oauth import ServerOAuthProvider
+
+        auth = ServerOAuthProvider(config.url, config.oauth)
     async with AsyncExitStack() as stack:
         if config.transport == STREAMABLE_HTTP:
             http_client = await stack.enter_async_context(
-                create_mcp_http_client(headers=dict(config.headers), timeout=httpx2.Timeout(timeout))
+                guarded_http_client(headers=dict(config.headers), timeout=httpx2.Timeout(timeout), auth=auth)
             )
             target: Any = streamable_http_client(config.url, http_client=http_client)
         elif config.transport == SSE:
-            target = sse_client(config.url, headers=dict(config.headers), timeout=timeout)
+            target = sse_client(
+                config.url, headers=dict(config.headers), timeout=timeout,
+                httpx_client_factory=guarded_http_client, auth=auth,
+            )
         elif config.transport == WEBSOCKET:
             target = websocket_transport(config.url, config.headers)
         elif config.transport == STDIO:

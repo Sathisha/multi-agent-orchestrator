@@ -12,6 +12,7 @@ import VisionTestWorkspace from './workspaces/VisionTestWorkspace'
 import UserManagementWorkspace from './workspaces/UserManagementWorkspace'
 import MCPServerListWorkspace from './workspaces/MCPServerListWorkspace'
 import MCPServerDetailWorkspace from './workspaces/MCPServerDetailWorkspace'
+import MCPOAuthCallbackWorkspace from './workspaces/MCPOAuthCallbackWorkspace'
 import ChatWorkspace from './workspaces/ChatWorkspace'
 import RAGWorkspace from './workspaces/RAGWorkspace'
 import ApprovalsWorkspace from './workspaces/ApprovalsWorkspace'
@@ -54,6 +55,10 @@ function App() {
           <Route element={<RequirePermission permission={ACCESS.mcp.view} />}>
             <Route path="/mcp" element={<MCPServerListWorkspace />} />
             <Route path="/mcp/:serverId" element={<MCPServerDetailWorkspace />} />
+          </Route>
+          {/* MCP authorization servers send the browser back here (MCP_OAUTH_REDIRECT_URL). */}
+          <Route element={<RequirePermission permission={ACCESS.mcp.manage} />}>
+            <Route path="/mcp/oauth/callback" element={<MCPOAuthCallbackWorkspace />} />
           </Route>
           <Route element={<RequirePermission permission={ACCESS.chat.view} />}>
             <Route path="/chat" element={<ChatWorkspace />} />

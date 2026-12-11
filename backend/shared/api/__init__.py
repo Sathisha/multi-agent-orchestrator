@@ -16,6 +16,7 @@ from .v1.endpoints.chains import router as chains_router
 from .v1.endpoints.chat import router as chat_router
 
 from .mcp_gateway import router as mcp_gateway_router
+from .mcp_gateway import public_router as mcp_oauth_public_router
 from .mcp_bridge_discovery import router as mcp_bridge_discovery_router
 from .roles import router as roles_router
 from .workflow import router as workflow_router
@@ -27,6 +28,8 @@ from .dependencies import permission_policy, require_authentication
 # The auth router's other routes check the user themselves.
 api_router = APIRouter()
 api_router.include_router(auth_router)
+# The OAuth Client ID Metadata Document, fetched by MCP authorization servers.
+api_router.include_router(mcp_oauth_public_router)
 
 # Everything else requires a logged-in user (or an API key on routes
 # marked with @accepts_api_key). New routers go here, so they are

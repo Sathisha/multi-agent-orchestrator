@@ -1028,6 +1028,26 @@
         ]
       }
     },
+    "/api/v1/mcp-oauth/client-metadata.json": {
+      "get": {
+        "tags": [
+          "MCP Gateway"
+        ],
+        "summary": "Oauth Client Metadata",
+        "description": "This install's OAuth Client ID Metadata Document (MCP authorization\nspec). 404 unless MCP_OAUTH_CLIENT_METADATA_URL is set; that URL must\nreach this route over HTTPS.",
+        "operationId": "oauth_client_metadata_api_v1_mcp_oauth_client_metadata_json_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {}
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auth/roles/": {
       "get": {
         "tags": [
@@ -6808,7 +6828,7 @@
           "MCP Gateway"
         ],
         "summary": "Update Mcp Server",
-        "description": "Update an existing MCP server.",
+        "description": "Update an existing MCP server. Omitted fields keep their value; secrets\nsent back as \"********\" keep the stored value.",
         "operationId": "update_mcp_server_api_v1_mcp_servers__server_id__put",
         "security": [
           {
@@ -6832,7 +6852,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/MCPServerRequest"
+                "$ref": "#/components/schemas/MCPServerUpdateRequest"
               }
             }
           }
@@ -7109,6 +7129,151 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-servers/oauth/callback": {
+      "post": {
+        "tags": [
+          "MCP Gateway"
+        ],
+        "summary": "Oauth Callback",
+        "description": "Finish an OAuth authorization.\n\nThe authorization server redirects the browser to the frontend's\n/mcp/oauth/callback page (MCP_OAUTH_REDIRECT_URL), which posts the query\nparameters here. Only the user who started the authorization can finish\nit, once, within 10 minutes.",
+        "operationId": "oauth_callback_api_v1_mcp_servers_oauth_callback_post",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MCPOAuthCallbackRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
+    "/api/v1/mcp-servers/{server_id}/oauth/authorize": {
+      "post": {
+        "tags": [
+          "MCP Gateway"
+        ],
+        "summary": "Oauth Authorize",
+        "description": "Start an OAuth authorization for a server with auth type \"oauth\".\n\nDiscovers the server's authorization server, registers this install as a\nclient if needed, and returns the URL to open in the browser.",
+        "operationId": "oauth_authorize_api_v1_mcp_servers__server_id__oauth_authorize_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Server Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPOAuthAuthorizeResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mcp-servers/{server_id}/oauth": {
+      "delete": {
+        "tags": [
+          "MCP Gateway"
+        ],
+        "summary": "Oauth Revoke",
+        "description": "Forget the server's OAuth tokens and client registration.",
+        "operationId": "oauth_revoke_api_v1_mcp_servers__server_id__oauth_delete",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "server_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Server Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MCPServerResponse"
+                }
               }
             }
           },
@@ -13003,6 +13168,157 @@
         ],
         "title": "LLMProvider"
       },
+      "MCPOAuthAuthorizeResponse": {
+        "properties": {
+          "authorization_url": {
+            "type": "string",
+            "title": "Authorization Url"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Expires At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "authorization_url",
+          "expires_at"
+        ],
+        "title": "MCPOAuthAuthorizeResponse"
+      },
+      "MCPOAuthCallbackRequest": {
+        "properties": {
+          "state": {
+            "type": "string",
+            "title": "State"
+          },
+          "code": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Code"
+          },
+          "iss": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Iss"
+          },
+          "error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error"
+          },
+          "error_description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Error Description"
+          }
+        },
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "title": "MCPOAuthCallbackRequest",
+        "description": "The query parameters the authorization server sent to the redirect URI."
+      },
+      "MCPOAuthStatus": {
+        "properties": {
+          "authorized": {
+            "type": "boolean",
+            "title": "Authorized",
+            "default": false
+          },
+          "authorized_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authorized At"
+          },
+          "expires_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Expires At"
+          },
+          "refreshable": {
+            "type": "boolean",
+            "title": "Refreshable",
+            "default": false
+          },
+          "scope": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scope"
+          },
+          "issuer": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Issuer"
+          },
+          "registration": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Registration"
+          }
+        },
+        "type": "object",
+        "title": "MCPOAuthStatus",
+        "description": "What the API says about a server's OAuth state. No secrets."
+      },
       "MCPServerRequest": {
         "properties": {
           "name": {
@@ -13178,6 +13494,17 @@
             ],
             "title": "Last Connected At"
           },
+          "last_error": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Error"
+          },
           "error_count": {
             "type": "integer",
             "title": "Error Count"
@@ -13193,6 +13520,16 @@
             ],
             "title": "Tool Count",
             "default": 0
+          },
+          "oauth": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MCPOAuthStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "created_at": {
             "anyOf": [
@@ -13240,9 +13577,102 @@
           "connected",
           "disconnected",
           "error",
-          "maintenance"
+          "maintenance",
+          "authorization_required"
         ],
         "title": "MCPServerStatus"
+      },
+      "MCPServerUpdateRequest": {
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "base_url": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Base Url"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version",
+            "default": "1.0.0"
+          },
+          "auth_config": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Auth Config",
+            "default": {}
+          },
+          "env_vars": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "string"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Env Vars",
+            "default": {}
+          },
+          "protocol": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Protocol",
+            "default": "streamable-http"
+          }
+        },
+        "type": "object",
+        "title": "MCPServerUpdateRequest",
+        "description": "PUT body: every field optional; omitted fields keep their value."
       },
       "MessageRole": {
         "type": "string",

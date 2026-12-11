@@ -234,6 +234,18 @@ class MCPSettings(BaseSettings):
     stdio_enabled: bool = Field(default=False, description="Allow MCP servers that run as local commands (stdio)")
     timeout_seconds: float = Field(default=30.0, gt=0, le=600, description="Connect and per-request timeout for MCP servers")
     server_enabled: bool = Field(default=False, description="Serve agents and chains as MCP tools at /mcp (API key required)")
+    oauth_redirect_url: str = Field(
+        default="http://localhost:3000/mcp/oauth/callback",
+        description="Where authorization servers send the browser back after an MCP OAuth sign-in: "
+        "the frontend's /mcp/oauth/callback page as users reach it",
+    )
+    oauth_client_metadata_url: Optional[str] = Field(
+        default=None,
+        description="Public HTTPS URL of this install's OAuth Client ID Metadata Document "
+        "(<public URL>/api/v1/mcp-oauth/client-metadata.json). Used as the client_id with "
+        "authorization servers that support it; unset means dynamic client registration",
+    )
+    oauth_client_name: str = Field(default="Multi-Agent Orchestrator", description="Client name shown on consent screens")
 
     model_config = SettingsConfigDict(env_prefix="MCP_")
 
