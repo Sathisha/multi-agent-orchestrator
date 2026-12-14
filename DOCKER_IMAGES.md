@@ -49,4 +49,12 @@ The backend and Ollama reserve all NVIDIA GPUs (`deploy.resources.reservations.d
 
 ## Published images
 
-Tags `v*.*.*` publish `backend`, `frontend`, `ollama`, `mcp-bridge`, `tool-runner` and `tool-sandbox` to `ghcr.io/<owner>/multi-agent-orchestrator-<name>`. See [DEPLOYMENT.md](DEPLOYMENT.md#images).
+Pushes to `master` (tagged `latest`) and tags `v*.*.*` publish `backend`, `frontend`, `ollama`, `mcp-bridge`, `tool-runner` and `tool-sandbox` to `ghcr.io/<owner>/multi-agent-orchestrator-<name>`. Pull requests build the images without pushing them. See [DEPLOYMENT.md](DEPLOYMENT.md#images).
+
+Each pushed image is signed by digest with keyless cosign, so you can check that an image came from this repository's workflow:
+
+```bash
+cosign verify ghcr.io/<owner>/multi-agent-orchestrator-backend:latest \
+  --certificate-identity-regexp 'https://github.com/<owner>/multi-agent-orchestrator/.github/workflows/docker-publish.yml@.*' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
