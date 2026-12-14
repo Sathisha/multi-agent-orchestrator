@@ -33,7 +33,7 @@ docker compose up -d --build
 | `SECURITY_ENCRYPTION_KEY` | Encrypts stored LLM API keys. Keep it: if it changes, stored keys are lost. `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"` |
 | `POSTGRES_PASSWORD` | Database password |
 | `TOOL_RUNNER_TOKEN` | Backend to tool sandbox secret, at least 32 characters. `openssl rand -hex 32` |
-| `FORCE_SEEDING` | `true` by default, which creates sample data and an `admin@example.com` / `admin` account. Create your own admin and set it to `false`, or change that password at once. |
+| `FORCE_SEEDING` | `true` by default, which creates sample data and the `SEED_ADMIN_EMAIL` admin account (default `admin@example.com`) with `SEED_ADMIN_PASSWORD`, or a random password printed once in the backend log. Create your own admin and set it to `false`, or change that password at once. |
 
 The full list is in [docs/CONFIGURATION.md](docs/CONFIGURATION.md).
 

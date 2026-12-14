@@ -2,6 +2,8 @@
 
 A self-hosted platform for building AI agents, connecting them to tools and knowledge, and chaining them into multi-agent workflows. Runs on Docker Compose, with local models through Ollama or cloud models from OpenAI, Anthropic, Azure OpenAI and Google Gemini.
 
+> **New here?** [docs/QUICKSTART.md](docs/QUICKSTART.md) gets you from `git clone` to a working agent on a local model in about 5 minutes, with no API key.
+>
 > **Upgrading an existing install?** Read [docs/UPGRADING.md](docs/UPGRADING.md) first: there are steps to take before you pull.
 
 ## 🚀 Key Features
@@ -147,7 +149,7 @@ The first start pulls three Ollama models (about 4 GB), so give it a few minutes
 | API docs (Swagger) | http://localhost:8001/docs |
 | Prometheus | http://localhost:9090 |
 
-Sign in as **`admin@example.com` / `admin`** (created by the sample data seed) and change the password straight away. To skip the sample admin, create your own first with `docker compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<password>'` and set `FORCE_SEEDING=false`.
+Sign in as **`admin@example.com`**. The password is `SEED_ADMIN_PASSWORD` from `.env`, or, if you left it empty, a random one printed once in the backend log (`docker compose logs backend | grep -A1 "generated password"`). To use your own admin account instead, create it with `docker compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<password>'` and set `FORCE_SEEDING=false`.
 
 No GPU? Remove the `deploy.resources.reservations.devices` blocks from `docker-compose.yml`.
 
@@ -191,7 +193,8 @@ Every route except login, registration, token refresh and `/health` needs `Autho
 
 | Doc | For |
 |---|---|
-| [User Guide](docs/USER_GUIDE.md) | Start here: models, agents, knowledge base, workflows |
+| [Quickstart](docs/QUICKSTART.md) | First agent on a local model in about 5 minutes |
+| [User Guide](docs/USER_GUIDE.md) | Models, agents, knowledge base, workflows |
 | [Workflow Usage](docs/workflow_usage.md) | Building workflows and calling them through the API |
 | [Configuration](docs/CONFIGURATION.md) | Every environment variable |
 | [Upgrade notes](docs/UPGRADING.md) | Moving an existing install to the current version |
