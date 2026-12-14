@@ -272,3 +272,14 @@ async def test_native_tool_loop_carries_schema_and_prompt_selection_does_not():
         await executor._execute_agent_logic(context)
     assert service.analyze_and_execute_tools.call_args.kwargs["agent_config"].output_schema is None
     assert executor.llm_service.generate_response.call_args.args[1].output_schema == ORDER
+
+
+def test_workflow_node_schema_wins_and_bad_node_schema_is_ignored():
+    from shared.services.agent_executor import AgentExecutorService
+
+    pick = AgentExecutorService._output_schema
+    assert pick({"output_schema": LOOSE}, {"output_schema": ORDER}) == ORDER
+    # Node schemas used to be prompt-only: one the providers can't take is skipped.
+    assert pick({"output_schema": LOOSE}, {"output_schema": {"type": "array"}}) == LOOSE
+    assert pick({}, {"output_schema": {"type": "array"}}) is None
+    assert pick({}, {}) is None

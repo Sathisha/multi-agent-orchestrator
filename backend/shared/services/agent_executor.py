@@ -752,7 +752,7 @@ class AgentExecutorService(BaseService):
             temperature=merged_config.get("temperature", 0.7),
             max_tokens=merged_config.get("max_tokens", 2000),
             llm_provider=raw_provider,
-            output_schema=self._output_schema(merged_config),
+            output_schema=self._output_schema(base_config, context.config),
             output_schema_name=merged_config.get("output_schema_name") or agent.name,
         )
 
@@ -841,9 +841,21 @@ class AgentExecutorService(BaseService):
         return agent_config, custom_creds, raw_provider
 
     @staticmethod
-    def _output_schema(config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-        """The agent's structured-output schema, or None. Raises if it is unusable."""
-        schema = config.get("output_schema")
+    def _output_schema(agent_config: Dict[str, Any], run_config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The run's structured-output schema, or None.
+
+        A schema in the run config (a workflow node's ``output_schema``) wins.
+        Workflow nodes had prompt-only schemas before, so one the providers
+        can't take is ignored with a warning (the node still adds it to the
+        prompt). An unusable schema on the agent itself fails the run.
+        """
+        node_schema = (run_config or {}).get("output_schema")
+        if node_schema:
+            try:
+                return check_output_schema(node_schema)
+            except OutputSchemaError as e:
+                logger.warning(f"[EXEC-LOGIC] Ignoring workflow node output_schema for structured output: {e}")
+        schema = (agent_config or {}).get("output_schema")
         if not schema:
             return None
         try:
