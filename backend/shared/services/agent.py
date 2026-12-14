@@ -31,9 +31,10 @@ class AgentService(BaseService):
         available_tools: Optional[List[str]] = None,
         capabilities: Optional[List[str]] = None,
         tags: Optional[List[str]] = None,
-        created_by: Optional[str] = None
+        created_by: Optional[str] = None,
+        status: Optional[AgentStatus] = None,
     ) -> Agent:
-        """Create a new agent"""
+        """Create a new agent (status defaults to draft)."""
         # Validate agent configuration
         if config is None:
             config = {
@@ -57,7 +58,7 @@ class AgentService(BaseService):
             name=name.strip(),
             description=description,
             type=agent_type,
-            status=AgentStatus.DRAFT,
+            status=status or AgentStatus.DRAFT,
             version="1.0",
             config=config,
             system_prompt=system_prompt,
