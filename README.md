@@ -82,6 +82,8 @@ _Question-driven workflow with conditional routing to specialized agents_
 - **Personalized Output**: a summarizer compiles the recommendations
 - **Conversational Flow**: context is kept across messages
 
+A second, smaller example routes customer support messages to a refund, technical or general agent, and comes with a script that builds it for you: see [Example: support triage](docs/workflow_usage.md#example-support-triage).
+
 ## 🏗️ Architecture
 
 | Part | Technology |

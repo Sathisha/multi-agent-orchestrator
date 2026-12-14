@@ -10,7 +10,8 @@ This guide explains how to create, test, and use workflows (chains) in the AI Ag
 3. [Using Workflows via API](#using-workflows-via-api)
 4. [API Key Management](#api-key-management)
 5. [Code Examples](#code-examples)
-6. [Troubleshooting](#troubleshooting)
+6. [Example: support triage](#example-support-triage)
+7. [Troubleshooting](#troubleshooting)
 
 ---
 
@@ -41,7 +42,10 @@ This guide explains how to create, test, and use workflows (chains) in the AI Ag
 ### Connecting Nodes
 1. Click and drag from an output handle to an input handle
 2. Add edge labels to describe the connection
-3. For conditional edges, specify the condition expression
+3. For conditional edges, click the edge and add one or more rules (all must match). A rule compares a **field** of the source node's output with a value:
+   - **Field**: a key of the output, such as `content` (plain agents), or `status`, `message` and `data` (agents using the standard response format). Use dots for nested keys, for example `data.category`.
+   - **Operator**: Equals (`eq`), Not Equals (`neq`), Contains, Starts With, Ends With, Exists, and through the API also `gt` and `lt`.
+   - An edge without rules is always taken. A node whose incoming edges are all skipped is skipped too.
 
 ### Saving
 Click **"Save"** to persist your workflow. The workflow must have at least a Start and End node to be valid.
@@ -277,6 +281,84 @@ execution = execute_workflow({"query": "test"})
 final_status = poll_execution_status(execution['id'], API_KEY)
 print(f"Final status: {final_status['status']}")
 ```
+
+---
+
+## Example: support triage
+
+A second worked example, next to the smartphone guide in the README: a triage agent reads a customer message and the workflow routes it to one of three specialists.
+
+```mermaid
+flowchart LR
+    S([Start]) --> T[Triage agent<br/>standard response format]
+    T -->|data.category = refund| R[Refund agent]
+    T -->|data.category = technical| X[Technical support agent]
+    T -->|anything else| G[General enquiries agent]
+    R --> E([End])
+    X --> E
+    G --> E
+```
+
+### How it works
+
+1. The workflow is started with `{"message": "<customer message>"}`.
+2. The **triage agent** has `use_standard_response_format` on, so it answers in JSON and the workflow sees `{thought, status, data, message}` instead of free text. Its prompt asks it to put one of `refund`, `technical` or `general` in `data.category`, and to copy the customer's message word for word into `message`.
+3. Three conditional edges leave the triage node:
+
+   | Edge | Rules |
+   |---|---|
+   | to Refund | `data.category` Equals `refund` |
+   | to Technical | `data.category` Equals `technical` |
+   | to General | `data.category` Not Equals `refund` **and** `data.category` Not Equals `technical` |
+
+   The General edge is the fallback: it also catches a misspelt category, or a triage answer that wasn't valid JSON.
+4. Only the specialist on the taken edge runs; the other two are skipped. A node's input is its predecessor's output, and agents read their prompt from its `message` key, which is why the triage agent copies the customer's text there.
+5. The **End** node returns the specialist's output, so `output_data.content` is the reply.
+
+### The agent prompts
+
+**Triage** (type Router, temperature 0, standard response format on):
+
+```text
+You triage customer support messages for an online shop.
+Pick exactly one category:
+- refund: the customer wants money back, was charged wrongly, or wants to return or cancel an order
+- technical: something doesn't work (login, app, website, device, error messages)
+- general: anything else (opening hours, shipping times, product questions, feedback)
+
+Put the category in data.category, in lower case.
+Copy the customer's message word for word into "message"; the next agent reads it from there.
+```
+
+**Refund agent**: `You handle refund and billing requests for an online shop. Be warm and brief. Ask for the order number if it is missing. Explain that refunds reach the original payment method within 5 to 7 business days. Never promise a refund for an order you haven't seen; say a colleague will confirm it.`
+
+**Technical support agent**: `You are first-line technical support for an online shop's website and app. Give at most three numbered troubleshooting steps, simplest first. If the steps don't help, ask for the device, browser or app version and the exact error message.`
+
+**General enquiries agent**: `You answer general questions for an online shop: shipping, opening hours, products and feedback. Answer in two or three sentences. If you don't know a fact, say so and offer to pass the question on.`
+
+### Create it with one script
+
+[`docs/examples/support_triage.py`](examples/support_triage.py) creates the four agents on a local Ollama model (default `llama3.2`; import it first, see the [Quickstart](QUICKSTART.md)), creates the workflow, runs it once and prints where the message went. Running it again reuses what it created.
+
+```bash
+pip install requests
+export MAO_URL=http://localhost:8001 MAO_EMAIL=admin@example.com MAO_PASSWORD='<your password>'
+python docs/examples/support_triage.py "I was charged twice for order 1042"
+# Status: completed
+# Routed to: refund
+# Answer: ...
+```
+
+Try `"The app shows an error at login"` (technical) and `"What are your opening hours?"` (general). The signed-in user needs the Service User or Super Admin role. Then open **Workflows > Support triage** to see the graph, click an edge to see its rules, and use **Test Workflow** with `{"message": "..."}`.
+
+### Build it in the editor instead
+
+1. Create the four agents with the prompts above. For the triage agent, the editor has no switch for the standard response format yet: create it with the script or the API (`"config": {"use_standard_response_format": true, ...}`), or edit its `config` through `PUT /api/v1/agents/{id}`.
+2. In **Workflows**, add Start, the triage agent, the three specialists and End, and connect them as in the diagram.
+3. Click each edge leaving the triage node and add the rules from the table. Type `data.category` into the Field box.
+4. Save, then **Test Workflow** with `{"message": "I was charged twice for order 1042"}`. The execution view shows which nodes ran and which were skipped.
+
+Small local models sometimes pick the wrong category or break the JSON. A larger model, or a cloud model, makes the triage step more reliable; the General fallback keeps every message answered either way.
 
 ---
 
