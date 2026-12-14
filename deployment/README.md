@@ -40,7 +40,7 @@ Prerequisites: Docker 20.10+ with Compose v2, 16 GB RAM recommended, NVIDIA GPU 
 
    On first start Ollama pulls the guardrail model (`llama-guard3:1b`) before the other models. Agent runs are blocked until it is there, usually a few minutes; `docker compose -f docker-compose.prod.yml exec ollama ollama list` shows progress.
 
-3. **Sign in** at http://localhost:3000 as `admin@example.com` (created by the sample data seed, `FORCE_SEEDING=true`) with the password from `SEED_ADMIN_PASSWORD`, or, if that was empty, the random one printed once in the backend log (`docker compose logs backend | grep -A1 "generated password"`). Change the password at once. Or create your own admin first and set `FORCE_SEEDING=false`:
+3. **Sign in** at http://localhost:3000 as `admin@example.com` (created by the sample data seed, `FORCE_SEEDING=true`) with the password from `SEED_ADMIN_PASSWORD`, or, if that was empty, the random one printed once in the backend log (`docker compose -f docker-compose.prod.yml logs backend | grep -A1 "generated password"`). Change the password at once. Or create your own admin first and set `FORCE_SEEDING=false`:
 
    ```bash
    docker compose -f docker-compose.prod.yml exec backend python -m shared.cli.create_superuser --email you@example.com --password '<strong password>'
