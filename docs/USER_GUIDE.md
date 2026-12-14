@@ -16,7 +16,7 @@ Welcome to the Multi-Agent Orchestrator User Guide! This document will walk you 
 
 ## 0. Signing In and Roles
 
-Open http://localhost:3000 and sign in. A fresh install with sample data has `admin@example.com` / `admin`; change that password first (user menu). Admins add other people on the **Users** page; there is no public sign-up unless `SECURITY_ALLOW_SELF_REGISTRATION=true`.
+Open http://localhost:3000 and sign in. A fresh install has the admin account `admin@example.com`, with the password from `SEED_ADMIN_PASSWORD` or, if that was empty, a random one printed once in the backend log; change it first (user menu). New to the platform? Start with the [Quickstart](QUICKSTART.md). Admins add other people on the **Users** page; there is no public sign-up unless `SECURITY_ALLOW_SELF_REGISTRATION=true`.
 
 What you see depends on your role:
 
