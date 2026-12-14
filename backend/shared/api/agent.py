@@ -185,6 +185,16 @@ class AgentRoleResponse(BaseModel):
 
 
 # Agent CRUD endpoints
+def _check_model_routing(config: Optional[Dict[str, Any]]) -> None:
+    """422 for an unusable fallback_model or max_total_tokens (see model_router.py)."""
+    from ..services.model_router import ModelRoutingConfigError, check_routing_config
+
+    try:
+        check_routing_config(config)
+    except ModelRoutingConfigError as e:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(e))
+
+
 @router.post("", response_model=AgentResponse, status_code=status.HTTP_201_CREATED)
 @requires_permission("agent.create")
 async def create_agent(
@@ -193,6 +203,7 @@ async def create_agent(
     current_user = Depends(require_permission("agent.create"))
 ):
     """Create a new agent"""
+    _check_model_routing(request.config)
     service = AgentService(session)
     
     try:
@@ -265,6 +276,7 @@ async def update_agent(
     current_user = Depends(require_permission("agent.manage"))
 ):
     """Update agent"""
+    _check_model_routing(request.config)
     service = AgentService(session)
     
     agent = await service.update_agent(

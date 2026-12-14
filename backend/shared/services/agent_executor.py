@@ -37,6 +37,13 @@ from .agent_runtime import (
 )
 from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
 from .llm_providers.base import LLMError, LLMMessage, LLMToolsNotSupportedError
+from .model_router import (
+    ModelRoutingConfigError,
+    RunModels,
+    TokenBudgetExceeded,
+    parse_fallback_model,
+    parse_token_budget,
+)
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from ..core.tracing import agent_span
@@ -569,6 +576,7 @@ class AgentExecutorService(BaseService):
             logger.debug(f"[EXEC-LOGIC] Preparing messages for execution {context.execution_id}")
             
             agent_config, custom_creds, raw_provider = await self._resolve_model(agent, context)
+            llm = await self._run_models(agent, context, agent_config)
 
             # Check if agent has tools configured
             available_tools = agent.available_tools or []
@@ -635,7 +643,7 @@ class AgentExecutorService(BaseService):
                     loop_result = await asyncio.wait_for(
                         self._run_native_tool_loop(
                             build_messages(system_prompt), available_tools, agent_config, custom_creds,
-                            context, guardrails, policy, audit_ctx, runtime_settings, gate=gate,
+                            context, guardrails, policy, audit_ctx, runtime_settings, gate=gate, llm=llm,
                         ),
                         timeout=context.timeout_seconds
                     )
@@ -663,13 +671,13 @@ class AgentExecutorService(BaseService):
             if not use_native_tools:
                 if available_tools:
                     tool_executions, tool_usage = await self._run_prompt_based_tools(
-                        user_content, available_tools, agent_config, custom_creds, context, gate=gate
+                        user_content, available_tools, agent_config, custom_creds, context, gate=gate, llm=llm,
                     )
                 prompt = system_prompt + await self._tool_results_prompt(
                     tool_executions, guardrails, policy, audit_ctx
                 )
                 llm_response = await asyncio.wait_for(
-                    self.llm_service.generate_response(build_messages(prompt), agent_config, stream=False, credentials=custom_creds),
+                    llm.generate_response(build_messages(prompt), agent_config, stream=False, credentials=custom_creds),
                     timeout=context.timeout_seconds
                 )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
@@ -677,7 +685,7 @@ class AgentExecutorService(BaseService):
             return await self._finish_run(
                 context, start_time, guardrails, policy, audit_ctx, user_content, llm_response,
                 native_usage, tool_usage.get("total_tokens", 0),
-                tool_executions if use_native_tools else [], tool_calling_mode,
+                tool_executions if use_native_tools else [], tool_calling_mode, llm=llm,
             )
 
         except ToolApprovalRequired as request:
@@ -729,6 +737,30 @@ class AgentExecutorService(BaseService):
             llm_provider=raw_provider
         )
 
+        custom_creds = await self._model_credentials(raw_provider, agent_config.model)
+        return agent_config, custom_creds, raw_provider
+
+    async def _run_models(self, agent: Agent, context: AgentExecutionContext, agent_config) -> RunModels:
+        """The run's model calls, with the agent's fallback model and token budget (model_router.py).
+
+        A workflow node's config overrides the agent's, as for the model itself.
+        """
+        merged_config = {**(agent.config or {}), **(context.config or {})}
+        try:
+            fallback = parse_fallback_model(merged_config.get("fallback_model"))
+            budget = parse_token_budget(merged_config.get("max_total_tokens"))
+        except ModelRoutingConfigError as e:
+            raise ValueError(f"Agent model settings are invalid: {e}") from e
+        fallback_config = fallback_creds = None
+        if fallback is not None:
+            fallback_config = agent_config.model_copy(update={
+                "model": fallback.model_name, "llm_provider": fallback.llm_provider,
+            })
+            fallback_creds = await self._model_credentials(fallback.llm_provider, fallback.model_name)
+        return RunModels(self.llm_service, fallback_config, fallback_creds, max_total_tokens=budget)
+
+    async def _model_credentials(self, raw_provider: str, model_name: str) -> Optional[Dict[str, Any]]:
+        """Credentials for a configured LLM model (matched by provider and name), or None."""
         # Fetch LLM Model for credentials (always do this if possible)
         custom_creds = None
         try:
@@ -736,7 +768,7 @@ class AgentExecutorService(BaseService):
             model_service = LLMModelService(self.session)
             llm_models = await model_service.list_llm_models()
             
-            logger.info(f"[EXEC-LOGIC] Looking for model with provider='{raw_provider}' and name='{agent_config.model}'")
+            logger.info(f"[EXEC-LOGIC] Looking for model with provider='{raw_provider}' and name='{model_name}'")
             logger.info(f"[EXEC-LOGIC] Available models: {[(m.provider, m.name, m.id) for m in llm_models]}")
             
             # Normalize provider name for matching (handle display names like "Google Gemini" -> "google")
@@ -761,13 +793,13 @@ class AgentExecutorService(BaseService):
             # Find matching model by normalized provider and name (case insensitive)
             target_model = next((m for m in llm_models 
                                if normalize_provider(m.provider) == normalized_target_provider 
-                               and m.name.strip().lower() == agent_config.model.strip().lower()), None)
+                               and m.name.strip().lower() == model_name.strip().lower()), None)
             
             # If exact match fails, try partial match for model name?
             if not target_model:
                  target_model = next((m for m in llm_models 
                                if normalize_provider(m.provider) == normalized_target_provider 
-                               and agent_config.model.strip().lower() in m.name.strip().lower()), None)
+                               and model_name.strip().lower() in m.name.strip().lower()), None)
             
             if target_model:
                 logger.info(f"[EXEC-LOGIC] Found matching model: {target_model.name} (provider: {target_model.provider}, id: {target_model.id})")
@@ -808,16 +840,17 @@ class AgentExecutorService(BaseService):
                         "api_version": AZURE_OPENAI_API_VERSION
                     }
             else:
-                logger.warning(f"[EXEC-LOGIC] No matching model found for provider='{raw_provider}' name='{agent_config.model}'. Available: {[(m.provider, m.name) for m in llm_models]}")
+                logger.warning(f"[EXEC-LOGIC] No matching model found for provider='{raw_provider}' name='{model_name}'. Available: {[(m.provider, m.name) for m in llm_models]}")
         except Exception as e:
             logger.error(f"[EXEC-LOGIC] Failed to fetch model credentials: {e}", exc_info=True)
-        return agent_config, custom_creds, raw_provider
+        return custom_creds
 
     # --- Finishing a run ------------------------------------------------------
 
     async def _finish_run(self, context, start_time, guardrails, policy, audit_ctx, user_content,
                           llm_response, native_usage, phase1_tokens, tool_executions,
-                          tool_calling_mode: Optional[str] = None) -> AgentExecutionResult:
+                          tool_calling_mode: Optional[str] = None,
+                          llm: Optional[RunModels] = None) -> AgentExecutionResult:
         """Output guardrail, memory, and the COMPLETED result."""
         # Output guardrail: before the answer is returned or stored.
         output_decision = await guardrails.enforce(
@@ -853,6 +886,7 @@ class AgentExecutorService(BaseService):
                     for t in tool_executions
                 ]} if tool_executions else {}),
                 **({"tool_calling": tool_calling_mode} if tool_calling_mode else {}),
+                **({"model_fallback": llm.fallback} if llm is not None and llm.fallback else {}),
             },
             tokens_used=total_tokens_used,
             execution_time_ms=execution_time_ms,
@@ -971,12 +1005,13 @@ class AgentExecutorService(BaseService):
                 "session_id": context.session_id,
             }
             agent_config, custom_creds, _ = await self._resolve_model(agent, context)
+            llm = await self._run_models(agent, context, agent_config)
             gate = await self._tool_gate(context)
             loop_result = await asyncio.wait_for(
                 self._run_native_tool_loop(
                     None, agent.available_tools or [], agent_config, custom_creds,
                     context, guardrails, policy, audit_ctx, get_settings().agent_runtime,
-                    gate=gate, resume=state["loop"],
+                    gate=gate, resume=state["loop"], llm=llm,
                 ),
                 timeout=context.timeout_seconds,
             )
@@ -988,7 +1023,7 @@ class AgentExecutorService(BaseService):
             return await self._finish_run(
                 context, start_time, guardrails, policy, audit_ctx, user_content,
                 loop_result.response, loop_result.usage, state.get("phase1_tokens", 0),
-                loop_result.tool_executions, "native",
+                loop_result.tool_executions, "native", llm=llm,
             )
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)
@@ -999,13 +1034,14 @@ class AgentExecutorService(BaseService):
 
     # --- Native tool calling ------------------------------------------------
 
-    async def _run_prompt_based_tools(self, user_content, available_tools, agent_config, credentials, context, gate=None):
+    async def _run_prompt_based_tools(self, user_content, available_tools, agent_config, credentials, context,
+                                      gate=None, llm=None):
         """Prompt-based tool selection: a model call picks tools, which run before the answer."""
         logger.info(f"[EXEC-LOGIC] Phase 1: Tool Analysis & Execution for {context.execution_id}")
         try:
             from ..services.tool_executor import ToolExecutorService
             tool_executor = ToolExecutorService(
-                self.session, llm_service=self.llm_service, tool_gate=gate,
+                self.session, llm_service=llm or self.llm_service, tool_gate=gate,
                 run_context=self._tool_run_context(context),
             )
             # Tool decision and execution, on the screened input
@@ -1018,7 +1054,7 @@ class AgentExecutorService(BaseService):
             )
             logger.info(f"[EXEC-LOGIC] Phase 1 Completed: executed {len(tool_executions)} tool(s)")
             return tool_executions, tool_usage
-        except ToolApprovalRequired:
+        except (ToolApprovalRequired, TokenBudgetExceeded):
             raise
         except Exception as e:
             logger.error(f"[EXEC-LOGIC] Tool execution failed: {e}", exc_info=True)
@@ -1038,7 +1074,7 @@ class AgentExecutorService(BaseService):
 
     async def _run_native_tool_loop(self, messages, available_tools, agent_config, credentials,
                                     context, guardrails, policy, audit_ctx, runtime_settings,
-                                    gate=None, resume=None):
+                                    gate=None, resume=None, llm=None):
         """Model call with the provider's own tool calling (see agent_runtime.py).
 
         Raises LLMToolsNotSupportedError only if the first model call rejects the
@@ -1047,7 +1083,7 @@ class AgentExecutorService(BaseService):
         from .tool_executor import ToolExecutorService
 
         tool_service = ToolExecutorService(
-            self.session, llm_service=self.llm_service, tool_gate=gate,
+            self.session, llm_service=llm or self.llm_service, tool_gate=gate,
             run_context=self._tool_run_context(context),
         )
         tools_info = await tool_service.get_tools_info(available_tools)
@@ -1064,7 +1100,7 @@ class AgentExecutorService(BaseService):
             nonlocal model_calls
             model_calls += 1
             try:
-                return await self.llm_service.generate(
+                return await (llm or self.llm_service).generate(
                     msgs, agent_config, tools=tool_defs, tool_choice=tool_choice, credentials=credentials
                 )
             except LLMToolsNotSupportedError as e:

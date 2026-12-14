@@ -6,7 +6,7 @@ import {
     Alert, CircularProgress, Paper, Divider, List, ListItem, Tooltip,
     Avatar, Fade, Breadcrumbs, Link, Switch, FormControlLabel,
     InputAdornment, Grid, Dialog, DialogTitle, DialogContent, DialogActions,
-    Checkbox, ListItemText, ListItemIcon, Stack
+    Checkbox, ListItemText, ListItemIcon, Stack, FormHelperText
 } from '@mui/material'
 import {
     ArrowBack, Save, Send, Settings as SettingsIcon,
@@ -73,6 +73,8 @@ const AgentDetailWorkspace: React.FC = () => {
     const [model, setModel] = useState('gpt-4')
     const [temperature, setTemperature] = useState(0.7)
     const [maxTokens, setMaxTokens] = useState(2000)
+    const [fallbackModel, setFallbackModel] = useState('')
+    const [tokenBudget, setTokenBudget] = useState('')
     const [successCriteria, setSuccessCriteria] = useState('')
     const [failureCriteria, setFailureCriteria] = useState('')
     const [capabilities, setCapabilities] = useState({
@@ -144,6 +146,8 @@ const AgentDetailWorkspace: React.FC = () => {
         setStatus((data.status || 'draft') as AgentStatus)
         // Use model from config or fallback
         setModel(data.config?.model || data.config?.model_name || 'gpt-4')
+        setFallbackModel(data.config?.fallback_model?.model_name || '')
+        setTokenBudget(data.config?.max_total_tokens ? String(data.config.max_total_tokens) : '')
         setTemperature(data.config?.temperature || 0.7)
         setMaxTokens(data.config?.max_tokens || 2000)
         setSuccessCriteria(data.config?.success_criteria || '')
@@ -236,6 +240,14 @@ const AgentDetailWorkspace: React.FC = () => {
                 model: selectedModelName,     // Frontend state often uses 'model'
                 model_name: selectedModelName, // Backend executor uses 'model_name'
                 llm_provider: selectedProvider,
+                fallback_model: fallbackModel
+                    ? {
+                        model_name: fallbackModel,
+                        llm_provider: availableModels.find(m => m.value === fallbackModel)?.provider
+                            || agent?.config?.fallback_model?.llm_provider || 'ollama',
+                    }
+                    : null,
+                max_total_tokens: tokenBudget ? parseInt(tokenBudget, 10) : null,
                 temperature,
                 max_tokens: maxTokens,
                 capabilities,
@@ -999,6 +1011,36 @@ const AgentDetailWorkspace: React.FC = () => {
                                         helperText="The maximum number of tokens to generate in the response."
                                     />
                                 </Box>
+
+                                <FormControl fullWidth>
+                                    <InputLabel>Fallback Model</InputLabel>
+                                    <Select
+                                        value={fallbackModel}
+                                        label="Fallback Model"
+                                        onChange={(e) => { setFallbackModel(e.target.value); setHasUnsavedChanges(true) }}
+                                        sx={{ borderRadius: '8px' }}
+                                    >
+                                        <MenuItem value=""><em>None</em></MenuItem>
+                                        {availableModels.filter(m => m.value !== model).map((m) => (
+                                            <MenuItem key={`fallback-${m.provider}-${m.value}`} value={m.value}>
+                                                {m.label}
+                                            </MenuItem>
+                                        ))}
+                                    </Select>
+                                    <FormHelperText>
+                                        Used for the rest of a run when the main model is unreachable, rate limited or refuses the credentials.
+                                    </FormHelperText>
+                                </FormControl>
+
+                                <TextField
+                                    fullWidth
+                                    type="number"
+                                    label="Token Budget per Run"
+                                    value={tokenBudget}
+                                    onChange={(e) => { setTokenBudget(e.target.value.replace(/[^0-9]/g, '')); setHasUnsavedChanges(true) }}
+                                    inputProps={{ min: 1, step: 1000 }}
+                                    helperText="Optional. All model calls of one run (tool steps included) count; once it is used up the run stops with an error."
+                                />
                             </Box>
                         </Grid>
 

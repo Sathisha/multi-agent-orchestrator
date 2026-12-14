@@ -1,0 +1,155 @@
+"""Per-run model routing: an agent's fallback model and its token budget.
+
+Agent config (and a workflow node's config, which overrides it):
+
+    "fallback_model": {"llm_provider": "anthropic", "model_name": "claude-sonnet-5-5"}
+    "max_total_tokens": 20000
+
+``RunModels`` wraps the LLM service for one run. Every model call of the run
+goes through it (tool selection, the native tool loop and the answer), so:
+
+* when the agent's model fails with a provider error (unreachable, rate
+  limited, refused credentials, server error), the call is retried once on the
+  fallback model, and the rest of the run stays on the fallback;
+* tokens are counted across all calls, and a call that would start after the
+  budget is used up raises ``TokenBudgetExceeded``, so the run fails instead
+  of spending more.
+
+Requests the model rejected as invalid (``LLMValidationError``, including
+"this model can't take tools") are not retried on the fallback: they are the
+caller's to handle.
+"""
+
+import logging
+from dataclasses import dataclass
+from typing import Any, Dict, List, Optional
+
+from .llm_providers.base import LLMError, LLMResponse, LLMValidationError
+
+logger = logging.getLogger(__name__)
+
+MAX_TOTAL_TOKENS_LIMIT = 10_000_000
+
+
+class TokenBudgetExceeded(Exception):
+    """The run used its token budget (``max_total_tokens``)."""
+
+    def __init__(self, used: int, budget: int):
+        self.used = used
+        self.budget = budget
+        super().__init__(f"Token budget exceeded: the run used {used} of its {budget} tokens")
+
+
+class ModelRoutingConfigError(ValueError):
+    """``fallback_model`` or ``max_total_tokens`` is not usable."""
+
+
+@dataclass
+class FallbackModel:
+    llm_provider: str
+    model_name: str
+
+    @property
+    def label(self) -> str:
+        return f"{self.llm_provider}/{self.model_name}"
+
+
+def parse_fallback_model(value: Any) -> Optional[FallbackModel]:
+    if value in (None, "", {}):
+        return None
+    if not isinstance(value, dict):
+        raise ModelRoutingConfigError('fallback_model must be an object with "llm_provider" and "model_name"')
+    provider = str(value.get("llm_provider") or "").strip()
+    model = str(value.get("model_name") or value.get("model") or "").strip()
+    if not provider or not model:
+        raise ModelRoutingConfigError('fallback_model needs both "llm_provider" and "model_name"')
+    return FallbackModel(llm_provider=provider, model_name=model)
+
+
+def parse_token_budget(value: Any) -> Optional[int]:
+    if value in (None, "", 0):
+        return None
+    if isinstance(value, str) and value.strip().isdigit():
+        value = int(value.strip())
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ModelRoutingConfigError("max_total_tokens must be a whole number")
+    if value < 1 or value > MAX_TOTAL_TOKENS_LIMIT:
+        raise ModelRoutingConfigError(f"max_total_tokens must be between 1 and {MAX_TOTAL_TOKENS_LIMIT}")
+    return value
+
+
+def check_routing_config(config: Optional[Dict[str, Any]]) -> None:
+    """Raise ModelRoutingConfigError if the config's fallback or budget is unusable."""
+    config = config or {}
+    parse_fallback_model(config.get("fallback_model"))
+    parse_token_budget(config.get("max_total_tokens"))
+
+
+def should_fall_back(error: BaseException) -> bool:
+    return isinstance(error, LLMError) and not isinstance(error, LLMValidationError)
+
+
+class RunModels:
+    """The LLM service for one run, with the agent's fallback model and token budget."""
+
+    def __init__(self, llm_service, fallback_config=None, fallback_credentials=None,
+                 max_total_tokens: Optional[int] = None):
+        self._llm = llm_service
+        self._fallback_config = fallback_config  # an AgentConfig for the fallback model
+        self._fallback_credentials = fallback_credentials
+        self.max_total_tokens = max_total_tokens
+        self.used_tokens = 0
+        self.fallback: Optional[Dict[str, str]] = None  # set once the run switched
+
+    # The two entry points the executor and tool selection use.
+
+    async def generate(self, messages, agent_config, tools=None, tool_choice=None,
+                       credentials=None) -> LLMResponse:
+        async def call(config, creds):
+            return await self._llm.generate(
+                messages, config, tools=tools, tool_choice=tool_choice, credentials=creds
+            )
+        return await self._route(call, agent_config, credentials)
+
+    async def generate_response(self, messages: List[Dict[str, Any]], agent_config, stream: bool = False,
+                                credentials=None) -> LLMResponse:
+        async def call(config, creds):
+            return await self._llm.generate_response(messages, config, stream=stream, credentials=creds)
+        return await self._route(call, agent_config, credentials)
+
+    def __getattr__(self, name):
+        # Anything else (stats, provider lists) is the plain service's.
+        return getattr(self._llm, name)
+
+    # ------------------------------------------------------------------
+
+    def _check_budget(self) -> None:
+        if self.max_total_tokens is not None and self.used_tokens >= self.max_total_tokens:
+            raise TokenBudgetExceeded(self.used_tokens, self.max_total_tokens)
+
+    def _count(self, response: LLMResponse) -> LLMResponse:
+        usage = getattr(response, "usage", None)
+        self.used_tokens += int(getattr(usage, "total_tokens", 0) or 0)
+        return response
+
+    def _fallback_for(self, agent_config):
+        """The caller's config with the fallback model swapped in (other settings kept)."""
+        return agent_config.model_copy(update={
+            "model": self._fallback_config.model,
+            "llm_provider": self._fallback_config.llm_provider,
+        })
+
+    async def _route(self, call, agent_config, credentials) -> LLMResponse:
+        self._check_budget()
+        if self.fallback is not None:
+            return self._count(await call(self._fallback_for(agent_config), self._fallback_credentials))
+        try:
+            return self._count(await call(agent_config, credentials))
+        except Exception as e:
+            if self._fallback_config is None or not should_fall_back(e):
+                raise
+            primary = f"{getattr(agent_config.llm_provider, 'value', agent_config.llm_provider)}/{agent_config.model}"
+            target = f"{self._fallback_config.llm_provider}/{self._fallback_config.model}"
+            logger.warning(f"[MODEL-ROUTER] {primary} failed ({e}); using fallback model {target}")
+            self.fallback = {"from": primary, "to": target, "reason": str(e)[:500]}
+            return self._count(await call(self._fallback_for(agent_config), self._fallback_credentials))

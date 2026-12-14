@@ -86,6 +86,14 @@ Agents are the autonomous workers that execute tasks.
 ### 🧠 Memory
 Agents remember earlier conversations in the same session. Open an agent and choose the **Memory** tab to see what it has stored. Users who can manage agents can delete a single memory or **Clear all**. To stop an agent storing memories, turn off **Context Memory Enabled** on the **Configuration** tab. See [MEMORY.md](MEMORY.md).
 
+### 🔁 Fallback Model and Token Budget
+On the agent's **Configuration** tab:
+
+- **Fallback Model**: if the main model fails with a provider error (unreachable, rate limited, credentials refused, server error), the call is repeated on this model and the rest of the run stays on it. Requests the model rejects as invalid are not retried. The run result says so under `model_fallback` (`from`, `to`, `reason`). The fallback model's API key comes from its entry under **Models**.
+- **Token Budget per Run**: every model call of one run counts (tool selection, each tool-calling step and the answer). Once the budget is used up, the next call doesn't start and the run fails with "Token budget exceeded". A call already running finishes, so a run can end slightly over budget.
+
+In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."}` and `max_total_tokens`. A workflow node's config can set either to override the agent's for that step, as it can for `model_name`.
+
 ### 🛡️ Guardrails
 Every run is checked: your message before the model sees it, any documents, memories and tool results it retrieves, and the answer before it is shown. If something is unsafe the run stops with a **Blocked** notice saying which check stopped it. Guardrails can't be turned off, but an agent can relax PII handling or add blocked topics. See [GUARDRAILS.md](GUARDRAILS.md).
 
