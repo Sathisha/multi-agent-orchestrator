@@ -284,6 +284,8 @@ class LLMService:
                 stream=stream,
                 tools=tools or None,
                 tool_choice=tool_choice if tools else None,
+                output_schema=getattr(agent_config, "output_schema", None),
+                output_schema_name=getattr(agent_config, "output_schema_name", None),
             )
             
             # Get provider - handle both enum and string values
@@ -627,6 +629,8 @@ class LLMService:
             stream=request.stream,
             tools=request.tools,
             tool_choice=request.tool_choice,
+            output_schema=request.output_schema,
+            output_schema_name=request.output_schema_name,
             metadata=request.metadata
         )
         

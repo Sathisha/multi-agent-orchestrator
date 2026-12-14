@@ -7,6 +7,7 @@ import httpx
 import json
 
 from .tools import apply_ollama_tool_params, from_ollama_message, to_ollama_messages
+from .structured_output import apply_ollama_output_params
 from .base import (
     BaseLLMProvider, 
     LLMProviderConfig, 
@@ -143,6 +144,7 @@ class OllamaProvider(BaseLLMProvider):
                 payload["keep_alive"] = self.config.keep_alive
 
             apply_ollama_tool_params(payload, request)
+            apply_ollama_output_params(payload, request)
             
             # Make request with retries
             max_retries = 3

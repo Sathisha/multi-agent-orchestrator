@@ -3039,6 +3039,10 @@ export interface components {
             success_criteria?: string | null;
             /** Failure Criteria */
             failure_criteria?: string | null;
+            /** Output Schema */
+            output_schema?: Record<string, any> | null;
+            /** Output Schema Name */
+            output_schema_name?: string | null;
         };
         /** AgentCreateRequest */
         AgentCreateRequest: {

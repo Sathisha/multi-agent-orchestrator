@@ -47,6 +47,8 @@ class LLMRequest(BaseModel):
     stream: bool = Field(False, description="Enable streaming response")
     tools: Optional[List[ToolDefinition]] = Field(None, description="Tools the model may call")
     tool_choice: Optional[ToolChoice] = Field(None, description="auto, none or required; provider default if unset")
+    output_schema: Optional[Dict[str, Any]] = Field(None, description="JSON Schema the answer must match (structured output)")
+    output_schema_name: Optional[str] = Field(None, description="Name for the schema, where the provider asks for one")
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Request metadata")
 
     @field_validator("tools", mode="before")

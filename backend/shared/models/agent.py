@@ -56,6 +56,8 @@ class AgentConfig(BaseModel):
     use_standard_response_format: bool = False
     success_criteria: Optional[str] = None
     failure_criteria: Optional[str] = None
+    output_schema: Optional[Dict[str, Any]] = None  # JSON Schema for structured output
+    output_schema_name: Optional[str] = None
 
 class Agent(SystemEntity):
     __tablename__ = "agents"

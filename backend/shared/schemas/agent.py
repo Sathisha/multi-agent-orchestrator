@@ -1,7 +1,7 @@
 from typing import Optional, List, Dict, Any
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from enum import Enum
 
 class AgentType(str, Enum):
@@ -60,6 +60,18 @@ class AgentBase(BaseModel):
     config: Dict[str, Any]
     system_prompt: Optional[str] = None
 
+def _check_config_output_schema(config: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Refuse an unusable structured-output schema when the agent is saved, not at run time."""
+    from ..services.llm_providers.structured_output import OutputSchemaError, check_output_schema
+
+    if config and config.get("output_schema"):
+        try:
+            check_output_schema(config["output_schema"])
+        except OutputSchemaError as e:
+            raise ValueError(str(e)) from e
+    return config
+
+
 class AgentCreate(AgentBase):
     """Schema for creating an Agent."""
     llm_model_id: Optional[UUID] = None
@@ -67,6 +79,11 @@ class AgentCreate(AgentBase):
     model_config = {
         "protected_namespaces": ()
     }
+
+    @field_validator("config")
+    @classmethod
+    def _check_output_schema(cls, value):
+        return _check_config_output_schema(value)
 
 class AgentUpdate(AgentBase):
     """Schema for updating an Agent."""
@@ -77,6 +94,11 @@ class AgentUpdate(AgentBase):
     version: Optional[str] = None
     config: Optional[Dict[str, Any]] = None
     system_prompt: Optional[str] = None
+
+    @field_validator("config")
+    @classmethod
+    def _check_output_schema(cls, value):
+        return _check_config_output_schema(value)
 
 class AgentResponse(AgentBase):
     """Response schema for Agent."""
