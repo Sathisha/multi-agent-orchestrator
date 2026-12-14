@@ -8,3 +8,13 @@ PYSEC-2026-311   chromadb server pre-auth code injection (CVE-2026-45829); serve
 PYSEC-2026-3813  chromadb server cross-tenant access (CVE-2026-45830); server not used
 PYSEC-2026-3814  chromadb server code injection via model repo (CVE-2026-45833); server not used
 PYSEC-2026-3815  chromadb SimpleRBACAuthorizationProvider (CVE-2026-45831); server not used
+#
+# orjson 3.13.0: only chromadb depends on it, and chromadb imports it only in its HTTP
+# client and server (chromadb/api/fastapi.py, async_fastapi.py, base_http_client.py,
+# server/fastapi). This backend uses the embedded PersistentClient, never imports
+# orjson itself, and python-json-logger uses its stdlib formatter (jsonlogger), not
+# the orjson one. No fixed release exists yet (2026-12-14); drop these when one does.
+PYSEC-2026-4403  orjson.loads key-hash collision (CVE-2026-111182); not reachable
+PYSEC-2026-4404  orjson.dumps list overflow (CVE-2026-111186); not reachable
+PYSEC-2026-4405  orjson.loads released memoryview (CVE-2026-111189); not reachable
+PYSEC-2026-4406  orjson.dumps nested array overflow (CVE-2026-120506); not reachable
