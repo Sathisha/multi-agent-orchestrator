@@ -5,7 +5,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 
-from shared.schemas.agent import AgentCreate, AgentUpdate
+from shared.api.agent import AgentCreateRequest, AgentUpdateRequest
 from shared.services.llm_providers.base import LLMMessage, LLMRequest
 from shared.services.llm_providers.structured_output import (
     OutputSchemaError,
@@ -77,11 +77,12 @@ class TestCheckOutputSchema:
 
     def test_agent_api_refuses_bad_schema_on_save(self):
         with pytest.raises(ValueError, match='"type": "object"'):
-            AgentUpdate(config={"output_schema": {"type": "array"}})
+            AgentUpdateRequest(config={"output_schema": {"type": "array"}})
         with pytest.raises(ValueError):
-            AgentCreate(name="a", type="task", status="draft", version="1", config={"output_schema": "nope"})
-        assert AgentUpdate(config={"output_schema": ORDER}).config["output_schema"] == ORDER
-        assert AgentUpdate(config={"temperature": 0.2}).config == {"temperature": 0.2}
+            AgentCreateRequest(name="a", config={"output_schema": "nope"})
+        assert AgentUpdateRequest(config={"output_schema": ORDER}).config["output_schema"] == ORDER
+        assert AgentUpdateRequest(config={"temperature": 0.2}).config == {"temperature": 0.2}
+        assert AgentUpdateRequest().config is None
 
 
 def test_strict_compatible():
