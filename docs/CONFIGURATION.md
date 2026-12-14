@@ -160,7 +160,7 @@ Details in [CUSTOM_TOOL_SANDBOX.md](CUSTOM_TOOL_SANDBOX.md).
 | `PUBLIC_BIND_ADDRESS` | Host address the web UI (3000) listens on: `127.0.0.1` in the dev compose, `0.0.0.0` in prod |
 | `BACKEND_BIND_ADDRESS` | Host address the API (8001) listens on, default `127.0.0.1`; the UI proxies `/api` |
 | `INTERNAL_BIND_ADDRESS` | Dev compose: where Postgres, Redis, Ollama, the MCP bridge, Prometheus and the extras are published, default `127.0.0.1`. The prod compose doesn't publish them. |
-| `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_EMAIL`, `SUPERSET_ADMIN_PASSWORD` | Superset (`--profile extras`), which nothing in the application uses (see [DOCKER_IMAGES.md](../DOCKER_IMAGES.md)). The admin password is required when it runs. |
+| `SUPERSET_SECRET_KEY`, `SUPERSET_ADMIN_EMAIL`, `SUPERSET_ADMIN_PASSWORD` | Superset (`--profile extras`), which nothing in the application uses (see [DOCKER_IMAGES.md](../DOCKER_IMAGES.md)). Superset won't start without the secret key and admin password, and connects to Postgres with `POSTGRES_USER`/`POSTGRES_PASSWORD`. |
 | `KEYCLOAK_ADMIN`, `KEYCLOAK_ADMIN_PASSWORD` | Keycloak (`--profile extras`, dev compose), also unused; no default password |
 | `GITHUB_REPOSITORY_OWNER` | Production compose: which GHCR namespace to pull images from (default `sathisha`) |
 | `MCP_BRIDGE_URL` | Backend: where the MCP bridge runs (default the Compose container) |

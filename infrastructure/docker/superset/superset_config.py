@@ -8,8 +8,32 @@ with connections to PostgreSQL and Prometheus data sources.
 import os
 from datetime import timedelta
 
+from sqlalchemy.engine import URL
+
+
+def _required(name):
+    value = os.environ.get(name, '')
+    if not value:
+        raise RuntimeError(f'{name} must be set (see .env.example)')
+    return value
+
+
+# Database credentials come from the same POSTGRES_* variables as the
+# postgres service; nothing is hardcoded here.
+POSTGRES_HOST = os.environ.get('POSTGRES_HOST', 'postgres')
+POSTGRES_PORT = int(os.environ.get('POSTGRES_PORT', '5432'))
+POSTGRES_USER = _required('POSTGRES_USER')
+POSTGRES_PASSWORD = _required('POSTGRES_PASSWORD')
+
 # Database configuration
-SQLALCHEMY_DATABASE_URI = 'postgresql://postgres:postgres@postgres:5432/superset'
+SQLALCHEMY_DATABASE_URI = URL.create(
+    'postgresql',
+    username=POSTGRES_USER,
+    password=POSTGRES_PASSWORD,
+    host=POSTGRES_HOST,
+    port=POSTGRES_PORT,
+    database=os.environ.get('SUPERSET_DB', 'superset'),
+).render_as_string(hide_password=False)
 
 # Redis configuration for caching and session storage
 REDIS_HOST = 'redis'
@@ -33,7 +57,7 @@ SESSION_REDIS_PORT = REDIS_PORT
 SESSION_REDIS_DB = 2
 
 # Security configuration
-SECRET_KEY = os.environ.get('SUPERSET_SECRET_KEY', 'your-secret-key-here')
+SECRET_KEY = _required('SUPERSET_SECRET_KEY')
 WTF_CSRF_ENABLED = True
 WTF_CSRF_TIME_LIMIT = None
 
@@ -124,11 +148,11 @@ CUSTOM_CSS = """
 DATABASE_CONNECTIONS = {
     'ai_agent_framework': {
         'engine': 'postgresql',
-        'host': 'postgres',
-        'port': 5432,
-        'database': 'ai_agent_framework',
-        'username': 'postgres',
-        'password': 'postgres',
+        'host': POSTGRES_HOST,
+        'port': POSTGRES_PORT,
+        'database': os.environ.get('POSTGRES_DB', 'ai_agent_framework'),
+        'username': POSTGRES_USER,
+        'password': POSTGRES_PASSWORD,
     },
     'prometheus': {
         'engine': 'prometheus',

@@ -3,7 +3,12 @@
 # credentials come from the environment; there is no default.
 set -euo pipefail
 
-: "${SUPERSET_ADMIN_PASSWORD:?Set SUPERSET_ADMIN_PASSWORD in .env}"
+for var in SUPERSET_ADMIN_PASSWORD SUPERSET_SECRET_KEY; do
+    if [ -z "${!var:-}" ]; then
+        echo "Set $var in .env before starting Superset" >&2
+        exit 1
+    fi
+done
 ADMIN_EMAIL="${SUPERSET_ADMIN_EMAIL:-admin@example.com}"
 
 superset db upgrade
