@@ -8,7 +8,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from .dependencies import requires_permission
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..database.connection import get_async_db
 from ..services.agent import AgentService, AgentDeploymentService, AgentExecutionService, AgentMemoryService
@@ -18,6 +18,18 @@ from ..middleware.permissions import require_permission
 from ..api.auth import get_current_user
 
 router = APIRouter(prefix="/agents", tags=["agents"])
+
+def _check_config(config: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Refuse an unusable structured-output schema when the agent is saved, not at run time."""
+    from ..services.llm_providers.structured_output import OutputSchemaError, check_output_schema
+
+    if config and config.get("output_schema"):
+        try:
+            check_output_schema(config["output_schema"])
+        except OutputSchemaError as e:
+            raise ValueError(str(e)) from e
+    return config
+
 
 # Pydantic models for API requests/responses
 class AgentCreateRequest(BaseModel):
@@ -33,6 +45,11 @@ class AgentCreateRequest(BaseModel):
     capabilities: Optional[List[str]] = None
     tags: Optional[List[str]] = None
 
+    @field_validator("config")
+    @classmethod
+    def _check_config(cls, value):
+        return _check_config(value)
+
 
 class AgentUpdateRequest(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
@@ -44,6 +61,11 @@ class AgentUpdateRequest(BaseModel):
     available_tools: Optional[List[str]] = None
     capabilities: Optional[List[str]] = None
     tags: Optional[List[str]] = None
+
+    @field_validator("config")
+    @classmethod
+    def _check_config(cls, value):
+        return _check_config(value)
 
 
 class AgentResponse(BaseModel):

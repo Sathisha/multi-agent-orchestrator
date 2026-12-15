@@ -6,6 +6,7 @@ import openai
 from openai import AsyncAzureOpenAI
 
 from .tools import apply_openai_tool_params, from_openai_message, to_openai_messages
+from .structured_output import apply_openai_output_params
 from .base import (
     BaseLLMProvider, 
     LLMProviderConfig, 
@@ -133,6 +134,7 @@ class AzureOpenAIProvider(BaseLLMProvider):
             
             # Add tools if provided
             apply_openai_tool_params(params, request)
+            apply_openai_output_params(params, request)
             
             # Make request
             response = await self._client.chat.completions.create(**params)
@@ -208,6 +210,7 @@ class AzureOpenAIProvider(BaseLLMProvider):
             
             # Add tools if provided
             apply_openai_tool_params(params, request)
+            apply_openai_output_params(params, request)
             
             # Make streaming request
             stream = await self._client.chat.completions.create(**params)

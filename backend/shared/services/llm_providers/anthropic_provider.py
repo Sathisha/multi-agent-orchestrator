@@ -10,6 +10,7 @@ from .tools import (
     from_anthropic_content,
     to_anthropic_messages,
 )
+from .structured_output import apply_anthropic_output_params
 from .base import (
     BaseLLMProvider, 
     LLMProviderConfig, 
@@ -137,6 +138,7 @@ class AnthropicProvider(BaseLLMProvider):
 
             # Add tools if provided
             apply_anthropic_tool_params(params, request)
+            apply_anthropic_output_params(params, request)
             
             # Make request
             response = await self._client.messages.create(**params)

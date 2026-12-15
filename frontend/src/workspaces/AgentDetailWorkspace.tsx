@@ -40,6 +40,7 @@ import PermissionGuard from '../components/PermissionGuard'
 import AgentMemoryPanel from '../components/agents/AgentMemoryPanel'
 import { ACCESS } from '../auth/permissions'
 import { usePermissions } from '../hooks/usePermissions'
+import { parseOutputSchema } from '../utils/outputSchema'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -75,6 +76,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const [maxTokens, setMaxTokens] = useState(2000)
     const [successCriteria, setSuccessCriteria] = useState('')
     const [failureCriteria, setFailureCriteria] = useState('')
+    const [outputSchemaText, setOutputSchemaText] = useState('')
     const [capabilities, setCapabilities] = useState({
         context_memory_enabled: true,
         knowledge_base_retrieval: true,
@@ -148,6 +150,7 @@ const AgentDetailWorkspace: React.FC = () => {
         setMaxTokens(data.config?.max_tokens || 2000)
         setSuccessCriteria(data.config?.success_criteria || '')
         setFailureCriteria(data.config?.failure_criteria || '')
+        setOutputSchemaText(data.config?.output_schema ? JSON.stringify(data.config.output_schema, null, 2) : '')
         setCapabilities(data.config?.capabilities || {
             context_memory_enabled: true,
             knowledge_base_retrieval: true,
@@ -226,6 +229,12 @@ const AgentDetailWorkspace: React.FC = () => {
             selectedProvider = agent?.config?.llm_provider || 'ollama';
         }
 
+        const parsedSchema = parseOutputSchema(outputSchemaText)
+        if (parsedSchema.error) {
+            alert(`Output schema: ${parsedSchema.error}`)
+            return
+        }
+
         updateMutation.mutate({
             name,
             description,
@@ -241,7 +250,8 @@ const AgentDetailWorkspace: React.FC = () => {
                 capabilities,
                 available_tools: selectedTools,
                 success_criteria: successCriteria,
-                failure_criteria: failureCriteria
+                failure_criteria: failureCriteria,
+                output_schema: parsedSchema.schema
             },
             available_tools: selectedTools
         })
@@ -820,6 +830,29 @@ const AgentDetailWorkspace: React.FC = () => {
                                 />
                             </Grid>
                         </Grid>
+
+                        <Typography variant="subtitle2" sx={{ fontWeight: 600, mb: 1 }}>
+                            OUTPUT SCHEMA (JSON SCHEMA, OPTIONAL)
+                        </Typography>
+                        <TextField
+                            fullWidth
+                            multiline
+                            minRows={4}
+                            placeholder={'{\n  "type": "object",\n  "properties": { "order_id": { "type": "string" } },\n  "required": ["order_id"],\n  "additionalProperties": false\n}'}
+                            value={outputSchemaText}
+                            onChange={(e) => { setOutputSchemaText(e.target.value); setHasUnsavedChanges(true) }}
+                            error={Boolean(parseOutputSchema(outputSchemaText).error)}
+                            helperText={parseOutputSchema(outputSchemaText).error
+                                || 'When set, the agent answers with JSON matching this schema, using the model provider\'s structured output mode. The parsed answer is in the run result as "structured".'}
+                            sx={{
+                                mb: 2,
+                                '& .MuiOutlinedInput-root': {
+                                    bgcolor: 'rgba(255, 255, 255, 0.02)',
+                                    fontFamily: 'monospace',
+                                    fontSize: '0.8rem'
+                                }
+                            }}
+                        />
                     </Box>
                 </TabPanel>
 
