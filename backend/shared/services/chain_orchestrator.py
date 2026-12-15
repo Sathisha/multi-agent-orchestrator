@@ -28,6 +28,16 @@ from ..core.tracing import workflow_span
 
 logger = logging.getLogger(__name__)
 
+# Spellings of edge-condition operators accepted besides the canonical ones.
+CONDITION_OPERATOR_ALIASES = {
+    "equals": "eq",
+    "==": "eq",
+    "not_equals": "neq",
+    "!=": "neq",
+    "starts_with": "startswith",
+    "ends_with": "endswith",
+}
+
 
 class ChainValidationError(Exception):
     """Raised when chain validation fails."""
@@ -939,7 +949,7 @@ class ChainOrchestratorService(BaseService):
             "rules": [
                 {
                     "field": "key_in_output",
-                    "operator": "eq|neq|contains|gt|lt",
+                    "operator": "eq|neq|contains|startswith|endswith|gt|lt|exists",
                     "value": "expected_value"
                 }
             ],
@@ -993,6 +1003,8 @@ class ChainOrchestratorService(BaseService):
         for rule in rules:
             field = rule.get("field")
             operator = rule.get("operator", "eq")
+            # The edge dialog in the UI saves "equals"; older chains may use other spellings.
+            operator = CONDITION_OPERATOR_ALIASES.get(str(operator).lower(), str(operator).lower())
             expected_value = rule.get("value")
             
             # Get actual value
@@ -1026,12 +1038,18 @@ class ChainOrchestratorService(BaseService):
                     match = str(actual_value) != str(expected_value)
                 elif operator == "contains":
                     match = str(expected_value) in str(actual_value)
+                elif operator == "startswith":
+                    match = str(actual_value).startswith(str(expected_value))
+                elif operator == "endswith":
+                    match = str(actual_value).endswith(str(expected_value))
                 elif operator == "gt":
                     match = float(actual_value) > float(expected_value)
                 elif operator == "lt":
                     match = float(actual_value) < float(expected_value)
                 elif operator == "exists":
                     match = actual_value is not None
+                else:
+                    logger.warning(f"Unknown condition operator '{operator}': rule never matches")
             except Exception:
                 match = False
                 
