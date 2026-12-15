@@ -2,44 +2,46 @@
 
 Where Multi-Agent Orchestrator is heading. Priorities can change; the [issue tracker](https://github.com/Sathisha/multi-agent-orchestrator/issues) has the detail. Want to help? Look for [`good first issue`](https://github.com/Sathisha/multi-agent-orchestrator/labels/good%20first%20issue) and [`help wanted`](https://github.com/Sathisha/multi-agent-orchestrator/labels/help%20wanted), and read [CONTRIBUTING.md](CONTRIBUTING.md).
 
-The plan is: secure it, then shrink it, then modernise it.
+The plan was: secure it, then shrink it, then modernise it. The first pass of all three is on `master`; what's left is below.
 
 ## ✅ Done (on `master`, December 2026)
 
 **Security**
-- Login required on every API route, role-based permissions on every router, self-registration off by default
-- LLM API keys encrypted at rest and never returned; MCP secrets masked
-- Custom tool code runs in a sandbox (one container per call, no secrets, resource limits, optional gVisor), with an egress proxy and per-tool host allow-lists; user-written tools off by default
-- Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI
+- Login required on every API route, role-based permissions on every router, self-registration off by default; the frontend hides pages and actions the user's role can't use
+- Refuses to start outside development with the sample `SECURITY_SECRET_KEY`; the seeded admin gets a random password unless `SEED_ADMIN_PASSWORD` is set
+- Every published port binds to `127.0.0.1` by default (`PUBLIC_`, `BACKEND_` and `INTERNAL_BIND_ADDRESS` to change it)
+- Backend container drops to a non-root user before starting
+- Private addresses blocked for knowledge-base website sources and MCP server URLs fetched by the backend (SSRF)
+- LLM API keys and MCP secrets encrypted at rest and never returned
+- Custom tool code runs in a sandbox (one container per call, no secrets, resource limits, optional gVisor, warm pool), with an egress proxy, per-tool host allow-lists and per-tool secrets, all editable on the tool page; user-written tools off by default
+- Audit record for every tool run, including blocked network requests
+- Approval step for side-effecting tools: the run pauses until someone with `tool.approve` decides, with a timeout
+- Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
 
 **Clean-up and quality**
 - Multi-tenant, billing, BPMN and other dead code removed; schema and seed data only through Alembic
 - Dependencies locked (`uv.lock`, synced `package-lock.json`), Python 3.13, TanStack Query v5, PyJWT
-- CI on every pull request: backend unit tests, tool-runner tests, `pip-audit`, `npm audit`; generated SOUP register and SBOMs
-- Frontend hides pages and actions the user's role can't use
+- CI on every pull request: backend unit tests, ruff, ESLint, type check, frontend tests and build, tool-runner tests, `pip-audit`, `npm audit`, a check that the generated API client is up to date; generated SOUP register and SBOMs
+- Typed frontend API client generated from the backend's OpenAPI spec
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
-- Native tool calling for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama, on by default, with the prompt-based picker as fallback
+- Native tool calling for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama, on by default, with the prompt-based picker as fallback for models that can't take tools
+- MCP on the current spec (2026-07-28): standard client over Streamable HTTP and stdio, OAuth for remote servers, rebuilt MCP screens, and an MCP server at `/mcp` that exposes agents and workflows as tools
+- OpenTelemetry traces per run (GenAI semantic conventions), opt-in
 - Memory tab on the agent page: view, delete and clear an agent's memories
 
 ## 🔜 Next
 
-**Security release follow-ups**
-- Refuse to start outside development with the sample `SECURITY_SECRET_KEY` or the seeded `admin` / `admin` account
-- Publish only the web UI and API ports; bind Postgres, Redis, Ollama and the rest to the internal network
-- Run the backend container as a non-root user; pin images by digest
-- Block private addresses for knowledge-base website sources and MCP server URLs, which the backend fetches itself (SSRF). Tools already go through the egress proxy.
-- Pull the guardrail model in the published Ollama image and pass guardrail settings in the production compose
-
-**Tools**
-- Per-tool secrets and the network settings in the tool editor (built, not yet merged to `master`)
-- Audit record for each tool run; approval step for side-effecting tools
-
 **Runtime**
-- One `AgentRuntime` for agents and chains, replacing the prompt-based tool picker
-- Structured output through each provider's JSON-schema mode
-- Per-step model choice, fallback model and token/cost budgets
+- Structured output through each provider's JSON-schema mode (in review)
+- Fallback model and a token budget per agent or workflow step (in review). Per-step model choice already works through a workflow node's `model_name`.
+- Cost budgets in currency, once every provider reports cost
+- Drop the prompt-based tool picker once the models people use all take native tools
+
+**Security**
+- Pin third-party images by digest
+- Prompt-injection classifier (Prompt Guard) for retrieved documents and tool results, next to the rule pre-filter
 
 **Quality**
 - More frontend tests
@@ -47,9 +49,9 @@ The plan is: secure it, then shrink it, then modernise it.
 
 ## 🧭 Later
 
-- MCP on the current spec (2026-07-28): standard client over Streamable HTTP and stdio, and an MCP server that exposes agents and workflows as tools
-- Human-in-the-loop steps: pause a workflow for approval, with notifications and timeouts
-- Durable, replayable runs; OpenTelemetry traces per run with tokens, cost and guardrail decisions
+- Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
+- Human-in-the-loop steps in workflows beyond tool approvals: pause for review or input, with notifications
+- Tokens, cost and guardrail decisions per run in the UI, from the traces
 - Per-template evaluation sets run in CI against each configured model
 - A 5-minute quickstart and more worked workflow examples
 
