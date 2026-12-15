@@ -24,6 +24,8 @@ class AgentCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
     type: AgentType = AgentType.CONVERSATIONAL
+    # Defaults to draft. The create wizard sends the status picked in its form.
+    status: Optional[AgentStatus] = None
     config: Dict[str, Any] = Field(default_factory=dict)
     system_prompt: Optional[str] = None
     llm_config: Optional[Dict[str, Any]] = None
@@ -200,6 +202,7 @@ async def create_agent(
             name=request.name,
             description=request.description,
             agent_type=request.type,
+            status=request.status,
             config=request.config,
             system_prompt=request.system_prompt,
             llm_config=request.llm_config,

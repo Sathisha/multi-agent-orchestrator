@@ -9401,6 +9401,16 @@
             "$ref": "#/components/schemas/AgentType",
             "default": "conversational"
           },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "config": {
             "additionalProperties": true,
             "type": "object",

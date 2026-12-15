@@ -3048,6 +3048,7 @@ export interface components {
             description?: string | null;
             /** @default conversational */
             type?: components["schemas"]["AgentType"];
+            status?: components["schemas"]["AgentStatus"] | null;
             /** Config */
             config?: Record<string, any>;
             /** System Prompt */
