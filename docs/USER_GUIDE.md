@@ -94,6 +94,16 @@ In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."
 ### 🧠 Memory
 Agents remember earlier conversations in the same session. Open an agent and choose the **Memory** tab to see what it has stored. Users who can manage agents can delete a single memory or **Clear all**. To stop an agent storing memories, turn off **Context Memory Enabled** on the **Configuration** tab. See [MEMORY.md](MEMORY.md).
 
+### 🧾 Structured Output
+To get data instead of prose, paste a JSON Schema into **Output schema** on the agent's **Prompt Engineering** tab. The root must be `"type": "object"`. The agent then answers with JSON that matches it:
+
+- The schema goes to the model provider's own structured output mode: `response_format` for OpenAI and Azure OpenAI, `output_config.format` for Anthropic, `response_json_schema` for Gemini, and `format` for Ollama. It is also described in the system prompt, for OpenAI-compatible servers that ignore the mode.
+- The answer is checked against the schema. If it doesn't match, the model is asked once more; if the second answer doesn't match either, the run fails rather than pass bad data on.
+- The run result has the parsed value under `structured` (as well as the text under `content`), so the next workflow step can use its fields.
+- For OpenAI's strict mode, list every property in `required` and set `"additionalProperties": false` on every object; other schemas are sent non-strict. Anthropic needs closed objects, so objects that don't say are sent with `"additionalProperties": false`.
+- The schema replaces the Standard Agent Communication Protocol envelope for that agent.
+- A workflow node's `output_schema` (set through the API) works the same way and wins over the agent's. A node schema that isn't an object schema is only added to the prompt, as before.
+
 ### 🛡️ Guardrails
 Every run is checked: your message before the model sees it, any documents, memories and tool results it retrieves, and the answer before it is shown. If something is unsafe the run stops with a **Blocked** notice saying which check stopped it. Guardrails can't be turned off, but an agent can relax PII handling or add blocked topics. See [GUARDRAILS.md](GUARDRAILS.md).
 

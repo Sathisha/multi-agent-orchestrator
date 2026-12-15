@@ -12,15 +12,25 @@ import {
     MenuItem,
     FormControl,
     InputLabel,
-    IconButton
+    IconButton,
+    Autocomplete
 } from '@mui/material'
 import { Delete as DeleteIcon, Add as AddIcon } from '@mui/icons-material'
+
+// Top-level keys of an agent node's output. With the standard response format the
+// output is {thought, status, data, message}; otherwise it has content.
+const FIELD_OPTIONS = ['content', 'status', 'message', 'data', 'metadata']
+
+// Older chains saved "equals" from this dialog; show them as "eq".
+const OPERATOR_ALIASES: Record<string, string> = { equals: 'eq', not_equals: 'neq' }
 
 interface Condition {
     field: string
     operator: string
     value: string
 }
+
+const NO_CONDITIONS: Condition[] = []
 
 interface EdgeConditionDialogProps {
     open: boolean
@@ -35,20 +45,24 @@ const EdgeConditionDialog: React.FC<EdgeConditionDialogProps> = ({
     onClose,
     onSave,
     initialLabel = '',
-    initialConditions = []
+    initialConditions = NO_CONDITIONS
 }) => {
     const [label, setLabel] = useState(initialLabel)
     const [conditions, setConditions] = useState<Condition[]>(initialConditions)
 
+    // Load the edge's settings each time the dialog opens. Only `open` triggers this, so a
+    // re-render of the parent (which passes a new array) doesn't wipe edits in progress.
     useEffect(() => {
+        if (!open) return
         setLabel(initialLabel)
-        setConditions(initialConditions.length > 0 ? initialConditions : [{ field: 'content', operator: 'contains', value: '' }])
-    }, [initialLabel, initialConditions, open])
+        setConditions(initialConditions.length > 0
+            ? initialConditions.map(c => ({ ...c, operator: OPERATOR_ALIASES[c.operator] ?? c.operator }))
+            : [{ field: 'content', operator: 'contains', value: '' }])
+    }, [open]) // eslint-disable-line react-hooks/exhaustive-deps
 
     const handleConditionChange = (index: number, field: keyof Condition, value: string) => {
-        const newConditions = [...conditions]
-        newConditions[index] = { ...newConditions[index], [field]: value }
-        setConditions(newConditions)
+        // Functional update: the field box can report a change from an earlier render's closure.
+        setConditions(prev => prev.map((c, i) => (i === index ? { ...c, [field]: value } : c)))
     }
 
     const addCondition = () => {
@@ -81,20 +95,17 @@ const EdgeConditionDialog: React.FC<EdgeConditionDialogProps> = ({
 
                     {conditions.map((condition, index) => (
                         <Box key={index} sx={{ display: 'flex', gap: 1, alignItems: 'center' }}>
-                            <FormControl size="small" sx={{ minWidth: 120 }}>
-                                <InputLabel>Field</InputLabel>
-                                <Select
-                                    label="Field"
-                                    value={condition.field}
-                                    onChange={(e) => handleConditionChange(index, 'field', e.target.value)}
-                                >
-                                    <MenuItem value="content">Content</MenuItem>
-                                    <MenuItem value="status">Status</MenuItem>
-                                    <MenuItem value="data">Data (JSON)</MenuItem>
-                                    <MenuItem value="message">Message</MenuItem>
-                                    <MenuItem value="metadata">Metadata</MenuItem>
-                                </Select>
-                            </FormControl>
+                            <Autocomplete
+                                freeSolo
+                                size="small"
+                                sx={{ minWidth: 160 }}
+                                options={FIELD_OPTIONS}
+                                value={condition.field}
+                                onInputChange={(_, value) => handleConditionChange(index, 'field', value)}
+                                renderInput={(params) => (
+                                    <TextField {...params} label="Field" helperText="Dots reach nested keys, e.g. data.category" />
+                                )}
+                            />
 
                             <FormControl size="small" sx={{ minWidth: 120 }}>
                                 <InputLabel>Operator</InputLabel>
@@ -104,9 +115,11 @@ const EdgeConditionDialog: React.FC<EdgeConditionDialogProps> = ({
                                     onChange={(e) => handleConditionChange(index, 'operator', e.target.value)}
                                 >
                                     <MenuItem value="contains">Contains</MenuItem>
-                                    <MenuItem value="equals">Equals</MenuItem>
+                                    <MenuItem value="eq">Equals</MenuItem>
+                                    <MenuItem value="neq">Not Equals</MenuItem>
                                     <MenuItem value="startswith">Starts With</MenuItem>
                                     <MenuItem value="endswith">Ends With</MenuItem>
+                                    <MenuItem value="exists">Exists</MenuItem>
                                 </Select>
                             </FormControl>
 

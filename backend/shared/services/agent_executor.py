@@ -44,6 +44,12 @@ from .model_router import (
     parse_fallback_model,
     parse_token_budget,
 )
+from .llm_providers.structured_output import (
+    OutputSchemaError,
+    check_output_schema,
+    parse_structured_output,
+    repair_instruction,
+)
 from opentelemetry import trace
 from opentelemetry.trace import Status, StatusCode
 from ..core.tracing import agent_span
@@ -623,8 +629,18 @@ class AgentExecutorService(BaseService):
                      system_prompt += f"FAILURE CRITERIA:\n{failure_criteria}\n\n"
                      system_prompt += "If the failure criteria are met, set the 'status' field in your JSON response to 'failure'.\n"
 
+            output_schema = agent_config.output_schema
+            if output_schema:
+                # Structured output replaces the SACP envelope: the answer is the
+                # schema's JSON. The schema also goes to the provider's own
+                # JSON-schema mode (structured_output.py); saying it here helps
+                # models and servers that ignore that mode.
+                system_prompt += (
+                    "\n\n### RESPONSE FORMAT\nAnswer with only a JSON value that matches this "
+                    "JSON Schema, with no other text:\n" + json.dumps(output_schema)
+                )
             # Inject Standard Agent Communication Protocol if enabled
-            if agent.config.get("use_standard_protocol") or agent.config.get("use_standard_response_format") or success_criteria or failure_criteria:
+            elif agent.config.get("use_standard_protocol") or agent.config.get("use_standard_response_format") or success_criteria or failure_criteria:
                 system_prompt += f"\n\n{SACP_INSTRUCTION}"
 
             def build_messages(prompt: str) -> List[Dict[str, Any]]:
@@ -670,8 +686,10 @@ class AgentExecutorService(BaseService):
 
             if not use_native_tools:
                 if available_tools:
+                    # Tool selection answers in its own format, not the agent's schema.
+                    selection_config = agent_config.model_copy(update={"output_schema": None})
                     tool_executions, tool_usage = await self._run_prompt_based_tools(
-                        user_content, available_tools, agent_config, custom_creds, context, gate=gate, llm=llm,
+                        user_content, available_tools, selection_config, custom_creds, context, gate=gate, llm=llm,
                     )
                 prompt = system_prompt + await self._tool_results_prompt(
                     tool_executions, guardrails, policy, audit_ctx
@@ -682,10 +700,17 @@ class AgentExecutorService(BaseService):
                 )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
 
+            repair_tokens = 0
+            if output_schema:
+                llm_response, repair_tokens = await self._ensure_structured_output(
+                    llm_response, build_messages(system_prompt), agent_config, custom_creds, context, llm=llm,
+                )
+
             return await self._finish_run(
                 context, start_time, guardrails, policy, audit_ctx, user_content, llm_response,
-                native_usage, tool_usage.get("total_tokens", 0),
-                tool_executions if use_native_tools else [], tool_calling_mode, llm=llm,
+                native_usage, tool_usage.get("total_tokens", 0) + repair_tokens,
+                tool_executions if use_native_tools else [], tool_calling_mode,
+                output_schema=output_schema, llm=llm,
             )
 
         except ToolApprovalRequired as request:
@@ -734,7 +759,9 @@ class AgentExecutorService(BaseService):
             model=merged_config.get("model_name", "llama3.2:latest"),
             temperature=merged_config.get("temperature", 0.7),
             max_tokens=merged_config.get("max_tokens", 2000),
-            llm_provider=raw_provider
+            llm_provider=raw_provider,
+            output_schema=self._output_schema(base_config, context.config),
+            output_schema_name=merged_config.get("output_schema_name") or agent.name,
         )
 
         custom_creds = await self._model_credentials(raw_provider, agent_config.model)
@@ -845,11 +872,61 @@ class AgentExecutorService(BaseService):
             logger.error(f"[EXEC-LOGIC] Failed to fetch model credentials: {e}", exc_info=True)
         return custom_creds
 
+    @staticmethod
+    def _output_schema(agent_config: Dict[str, Any], run_config: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """The run's structured-output schema, or None.
+
+        A schema in the run config (a workflow node's ``output_schema``) wins.
+        Workflow nodes had prompt-only schemas before, so one the providers
+        can't take is ignored with a warning (the node still adds it to the
+        prompt). An unusable schema on the agent itself fails the run.
+        """
+        node_schema = (run_config or {}).get("output_schema")
+        if node_schema:
+            try:
+                return check_output_schema(node_schema)
+            except OutputSchemaError as e:
+                logger.warning(f"[EXEC-LOGIC] Ignoring workflow node output_schema for structured output: {e}")
+        schema = (agent_config or {}).get("output_schema")
+        if not schema:
+            return None
+        try:
+            return check_output_schema(schema)
+        except OutputSchemaError as e:
+            raise ValueError(f"Agent output_schema is invalid: {e}") from e
+
+    async def _ensure_structured_output(self, llm_response, messages, agent_config, credentials, context, llm=None):
+        """Check the answer against the agent's output_schema; ask once more if it doesn't match.
+
+        Returns (response, extra tokens). Raises ValueError if the second answer
+        doesn't match either, so the run fails instead of passing bad data on.
+        """
+        schema = agent_config.output_schema
+        _, error = parse_structured_output(llm_response.content, schema)
+        if error is None:
+            return llm_response, 0
+        logger.warning(f"[EXEC-LOGIC] Answer for {context.execution_id} doesn't match output_schema ({error}); asking again")
+        retry_messages = [
+            *messages,
+            {"role": "assistant", "content": llm_response.content or ""},
+            {"role": "user", "content": repair_instruction(error)},
+        ]
+        retry = await asyncio.wait_for(
+            (llm or self.llm_service).generate_response(retry_messages, agent_config, stream=False, credentials=credentials),
+            timeout=context.timeout_seconds,
+        )
+        extra_tokens = retry.usage.total_tokens if retry.usage else 0
+        _, error = parse_structured_output(retry.content, schema)
+        if error is not None:
+            raise ValueError(f"The model's answer does not match the agent's output_schema: {error}")
+        return retry, extra_tokens
+
     # --- Finishing a run ------------------------------------------------------
 
     async def _finish_run(self, context, start_time, guardrails, policy, audit_ctx, user_content,
                           llm_response, native_usage, phase1_tokens, tool_executions,
                           tool_calling_mode: Optional[str] = None,
+                          output_schema: Optional[Dict[str, Any]] = None,
                           llm: Optional[RunModels] = None) -> AgentExecutionResult:
         """Output guardrail, memory, and the COMPLETED result."""
         # Output guardrail: before the answer is returned or stored.
@@ -857,6 +934,15 @@ class AgentExecutorService(BaseService):
             llm_response.content or "", GuardrailStage.OUTPUT, policy, "model_response", audit_ctx
         )
         response_content = output_decision.text
+
+        structured_fields: Dict[str, Any] = {}
+        if output_schema:
+            # Parse what passed the output guardrail, so redactions apply to the data too.
+            structured, error = parse_structured_output(response_content, output_schema)
+            if error is None:
+                structured_fields["structured"] = structured
+            else:
+                structured_fields["structured_error"] = f"Answer changed by the output guardrail: {error}"
 
         if memory_enabled_for(context.config) and context.session_id and self.memory_service is not None:
             await self.memory_service.store_memory(
@@ -886,6 +972,7 @@ class AgentExecutorService(BaseService):
                     for t in tool_executions
                 ]} if tool_executions else {}),
                 **({"tool_calling": tool_calling_mode} if tool_calling_mode else {}),
+                **structured_fields,
                 **({"model_fallback": llm.fallback} if llm is not None and llm.fallback else {}),
             },
             tokens_used=total_tokens_used,
@@ -1020,10 +1107,18 @@ class AgentExecutorService(BaseService):
                     context, start_time, loop_result.paused.request,
                     {**state, "loop": loop_result.paused.checkpoint},
                 )
+            llm_response, repair_tokens = loop_result.response, 0
+            if agent_config.output_schema:
+                llm_response, repair_tokens = await self._ensure_structured_output(
+                    llm_response,
+                    [{"role": "system", "content": agent.system_prompt or "You are a helpful assistant."},
+                     {"role": "user", "content": user_content}],
+                    agent_config, custom_creds, context, llm=llm,
+                )
             return await self._finish_run(
                 context, start_time, guardrails, policy, audit_ctx, user_content,
-                loop_result.response, loop_result.usage, state.get("phase1_tokens", 0),
-                loop_result.tool_executions, "native", llm=llm,
+                llm_response, loop_result.usage, state.get("phase1_tokens", 0) + repair_tokens,
+                loop_result.tool_executions, "native", output_schema=agent_config.output_schema, llm=llm,
             )
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)

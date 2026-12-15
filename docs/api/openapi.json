@@ -9368,6 +9368,29 @@
               }
             ],
             "title": "Failure Criteria"
+          },
+          "output_schema": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema"
+          },
+          "output_schema_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Output Schema Name"
           }
         },
         "type": "object",
@@ -9400,6 +9423,16 @@
           "type": {
             "$ref": "#/components/schemas/AgentType",
             "default": "conversational"
+          },
+          "status": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AgentStatus"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "config": {
             "additionalProperties": true,

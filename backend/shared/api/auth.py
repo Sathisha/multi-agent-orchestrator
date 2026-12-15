@@ -43,7 +43,7 @@ logger = logging.getLogger(__name__)
 
 # JWT settings
 settings = get_settings()
-SECRET_KEY = settings.security.secret_key if hasattr(settings, 'security') else "your-secret-key-change-in-production"
+SECRET_KEY = settings.security.secret_key
 ALGORITHM = "HS256"
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)

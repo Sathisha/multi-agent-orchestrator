@@ -10,6 +10,7 @@ except ImportError:
     raise ImportError("google-genai package is required. Install with: pip install google-genai")
 
 from .tools import from_gemini_response, gemini_tool_config_kwargs, to_gemini_contents
+from .structured_output import gemini_output_config_kwargs
 from .base import (
     BaseLLMProvider,
     LLMProviderConfig,
@@ -146,6 +147,7 @@ class GoogleProvider(BaseLLMProvider):
                 max_output_tokens=request.max_tokens,
                 system_instruction=system_instruction if system_instruction else None,
                 **gemini_tool_config_kwargs(request),
+                **gemini_output_config_kwargs(request),
             )
             
             self.logger.info(f"[Google SDK] Generating with model {model_name}")

@@ -8,7 +8,7 @@ import re
 from fastapi import APIRouter, Depends, HTTPException, Query, status, Request
 from .dependencies import requires_permission
 from sqlalchemy.ext.asyncio import AsyncSession
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from ..database.connection import get_async_db
 from ..services.agent import AgentService, AgentDeploymentService, AgentExecutionService, AgentMemoryService
@@ -19,17 +19,36 @@ from ..api.auth import get_current_user
 
 router = APIRouter(prefix="/agents", tags=["agents"])
 
+def _check_config(config: Optional[Dict[str, Any]]) -> Optional[Dict[str, Any]]:
+    """Refuse an unusable structured-output schema when the agent is saved, not at run time."""
+    from ..services.llm_providers.structured_output import OutputSchemaError, check_output_schema
+
+    if config and config.get("output_schema"):
+        try:
+            check_output_schema(config["output_schema"])
+        except OutputSchemaError as e:
+            raise ValueError(str(e)) from e
+    return config
+
+
 # Pydantic models for API requests/responses
 class AgentCreateRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     description: Optional[str] = None
     type: AgentType = AgentType.CONVERSATIONAL
+    # Defaults to draft. The create wizard sends the status picked in its form.
+    status: Optional[AgentStatus] = None
     config: Dict[str, Any] = Field(default_factory=dict)
     system_prompt: Optional[str] = None
     llm_config: Optional[Dict[str, Any]] = None
     available_tools: Optional[List[str]] = None
     capabilities: Optional[List[str]] = None
     tags: Optional[List[str]] = None
+
+    @field_validator("config")
+    @classmethod
+    def _check_config(cls, value):
+        return _check_config(value)
 
 
 class AgentUpdateRequest(BaseModel):
@@ -42,6 +61,11 @@ class AgentUpdateRequest(BaseModel):
     available_tools: Optional[List[str]] = None
     capabilities: Optional[List[str]] = None
     tags: Optional[List[str]] = None
+
+    @field_validator("config")
+    @classmethod
+    def _check_config(cls, value):
+        return _check_config(value)
 
 
 class AgentResponse(BaseModel):
@@ -211,6 +235,7 @@ async def create_agent(
             name=request.name,
             description=request.description,
             agent_type=request.type,
+            status=request.status,
             config=request.config,
             system_prompt=request.system_prompt,
             llm_config=request.llm_config,
