@@ -354,7 +354,10 @@ services:
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:8088:8088"
     environment:
-      - SUPERSET_SECRET_KEY=${SUPERSET_SECRET_KEY:-your-secret-key-here}
+      - SUPERSET_SECRET_KEY=${SUPERSET_SECRET_KEY:-}
+      - POSTGRES_USER=${POSTGRES_USER:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_DB=${POSTGRES_DB:-ai_agent_framework}
       - SUPERSET_CONFIG_PATH=/app/superset_config.py
       - SUPERSET_ADMIN_EMAIL=${SUPERSET_ADMIN_EMAIL:-admin@example.com}
       - SUPERSET_ADMIN_PASSWORD=${SUPERSET_ADMIN_PASSWORD:-}

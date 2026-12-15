@@ -36,7 +36,7 @@ settings = get_settings()
 pwd_context = CryptContext(schemes=["argon2"], deprecated="auto")
 
 # JWT settings
-SECRET_KEY = settings.security.secret_key if hasattr(settings, 'security') else "your-secret-key-change-in-production"
+SECRET_KEY = settings.security.secret_key
 ALGORITHM = "HS256"
 ACCESS_TOKEN_EXPIRE_MINUTES = 30
 REFRESH_TOKEN_EXPIRE_DAYS = 7
