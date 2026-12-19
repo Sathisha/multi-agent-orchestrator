@@ -30,12 +30,12 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - MCP on the current spec (2026-07-28): standard client over Streamable HTTP and stdio, OAuth for remote servers, rebuilt MCP screens, and an MCP server at `/mcp` that exposes agents and workflows as tools
 - OpenTelemetry traces per run (GenAI semantic conventions), opt-in
 - Memory tab on the agent page: view, delete and clear an agent's memories
+- Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
+- Fallback model and a token budget per agent or workflow step (per-step model choice through a node's `model_name`)
 
 ## 🔜 Next
 
 **Runtime**
-- Structured output through each provider's JSON-schema mode (in review)
-- Fallback model and a token budget per agent or workflow step (in review). Per-step model choice already works through a workflow node's `model_name`.
 - Cost budgets in currency, once every provider reports cost
 - Drop the prompt-based tool picker once the models people use all take native tools
 
