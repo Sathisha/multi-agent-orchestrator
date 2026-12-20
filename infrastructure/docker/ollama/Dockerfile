@@ -1,4 +1,4 @@
-FROM ollama/ollama:0.40.21
+FROM ollama/ollama:0.40.23
 
 # Basic metadata
 LABEL org.opencontainers.image.source=https://github.com/sathisha/multi-agent-orchestrator
