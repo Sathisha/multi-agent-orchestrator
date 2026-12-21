@@ -3,7 +3,7 @@ services:
   # Start it, and send container logs to it, with
   #   docker compose -f docker-compose.yml -f docker-compose.logging.yml --profile logging up -d
   fluentd:
-    image: fluent/fluentd:v1.16-debian-1
+    image: fluent/fluentd:v1.16-debian-1@sha256:5c63ed17a0c87a3c7c254ecdf0653b364c718bba6d33c234b3a84d235868a9ca
     profiles: ["logging"]
     container_name: ai-agent-framework-fluentd
     user: root
@@ -34,7 +34,7 @@ services:
 
   # PostgreSQL Database
   postgres:
-    image: postgres:15-alpine
+    image: postgres:15-alpine@sha256:9b8a3e9df409af98166c2faa940273f65a7a09fe4d5639c12027106aaaf3f8c1
     container_name: ai-agent-framework-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ai_agent_framework}
@@ -59,7 +59,7 @@ services:
   # Cache (Valkey: BSD-3-Clause, Redis-protocol compatible). The service keeps the
   # name "redis" so REDIS_URL and the redis client work unchanged.
   redis:
-    image: valkey/valkey:9.2.1-alpine
+    image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
     container_name: ai-agent-framework-redis
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:6379:6379"
@@ -78,7 +78,7 @@ services:
 
   # Keycloak Identity Management
   keycloak:
-    image: quay.io/keycloak/keycloak:22.0
+    image: keycloak/keycloak:22.0@sha256:bfa8852e52c279f0857fe8da239c0ad6bbd2cc07793a28a6770f7e24c1e25444
     profiles: ["extras"]
     container_name: ai-agent-framework-keycloak
     environment:
@@ -102,7 +102,7 @@ services:
 
   # Kong API Gateway
   kong:
-    image: kong:3.4
+    image: kong:3.4@sha256:6191ddb4bbeb6632bbf5192c93bdcfa9fd76ab03855e156152b369490cf3112b
     profiles: ["extras"]
     container_name: ai-agent-framework-kong
     environment:
@@ -289,7 +289,7 @@ services:
 
   # Ollama for local LLM models
   ollama:
-    image: ollama/ollama:0.40.21
+    image: ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
     container_name: ai-agent-framework-ollama
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:11434:11434"
@@ -329,7 +329,7 @@ services:
 
   # Prometheus Monitoring
   prometheus:
-    image: prom/prometheus:v2.47.0
+    image: prom/prometheus:v2.47.0@sha256:c5dd3503828713c4949ae1bccd1d8d69f382c33d441954674a6b78ebe69c3331
     container_name: ai-agent-framework-prometheus
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:9090:9090"
@@ -348,7 +348,7 @@ services:
 
   # Apache Superset for Visualization
   superset:
-    image: apache/superset:3.0.0
+    image: apache/superset:3.0.0@sha256:957cd5b2165cb95c6d873eaaf18ca6702aa41b9d5c7ebb8041714530df8842b0
     profiles: ["extras"]
     container_name: ai-agent-framework-superset
     ports:

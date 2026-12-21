@@ -23,10 +23,26 @@ These are left over from the first design and nothing in the application depends
 
 | Service | Image | Port | Note |
 |---|---|---|---|
-| `keycloak` (dev compose only) | `quay.io/keycloak/keycloak:22.0` | 8080 (loopback) | Login is the backend's own JWT |
+| `keycloak` (dev compose only) | `keycloak/keycloak:22.0` | 8080 (loopback) | Login is the backend's own JWT |
 | `kong` | `kong:3.4` | 8000 (loopback), 8002 admin (always loopback) | The frontend talks to the backend directly |
 | `superset` | `apache/superset:3.0.0` | 8088 (loopback) | Admin password from `SUPERSET_ADMIN_PASSWORD` (required); no default |
 | `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 (loopback) | `--profile logging`. Collects container logs into `./logs` when `docker-compose.logging.yml` is added; nothing reads them |
+
+## Pinned images
+
+Every third-party image in `docker-compose.yml`, `deployment/docker-compose.prod.yml` and the Dockerfiles is pinned by digest as `name:tag@sha256:<digest>`. Docker pulls exactly that digest and only uses the tag as a label, so a re-pushed or hijacked tag can't change what you run. The digest is the multi-platform index, so the same line works on amd64 and arm64. The tables above list the tags; the digests are in the files.
+
+Keycloak is pulled from Docker Hub (`keycloak/keycloak`), which the Keycloak project publishes alongside `quay.io/keycloak/keycloak`.
+
+**Updating.** Dependabot (`.github/dependabot.yml`, `docker` and `docker-compose` ecosystems) opens weekly PRs that change the tag, the digest or both; review and merge them like any other dependency update. To update one by hand, take the digest of the tag you want and replace the whole reference:
+
+```bash
+docker buildx imagetools inspect postgres:15-alpine --format '{{json .Manifest.Digest}}'
+# or, without buildx:
+docker pull postgres:15-alpine && docker inspect --format '{{index .RepoDigests 0}}' postgres:15-alpine
+```
+
+Use the index digest (what `imagetools inspect` prints), not a single-platform one. Keep the tag in front of `@sha256:` so readers, Dependabot and `make soup` still see the version. When you add a new image, pin it the same way and add it to `scripts/deps/soup-metadata.toml`. Images built here (`multi-agent-orchestrator-*`) are not pinned; the prod compose takes them from GHCR, where each is signed by digest (see below).
 
 ## Volumes
 

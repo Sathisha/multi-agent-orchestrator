@@ -115,7 +115,7 @@ ts-node = { purpose = "Runs the bridge from TypeScript source (the image's start
 "nginx" = { purpose = "Serves the frontend", risk = "high", reviewed = "2026-12-06" }
 "postgres" = { purpose = "Primary database", risk = "high", reviewed = "2026-12-06" }
 "valkey/valkey" = { purpose = "Cache (Redis-compatible)", risk = "medium", reviewed = "2026-12-07", notes = "BSD-3-Clause; replaces redis, whose 7.4+ images are RSALv2/SSPLv1 or AGPLv3" }
-"quay.io/keycloak/keycloak" = { purpose = "Identity provider", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the backend" }
+"keycloak/keycloak" = { purpose = "Identity provider", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the backend" }
 "kong" = { purpose = "API gateway", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the frontend" }
 "ollama/ollama" = { purpose = "Local model serving", risk = "medium", reviewed = "2026-12-06", notes = "Pinned to a release tag; bump deliberately" }
 "prom/prometheus" = { purpose = "Metrics", risk = "low", reviewed = "2026-12-06" }

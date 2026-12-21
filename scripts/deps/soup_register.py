@@ -137,7 +137,7 @@ def images(curated: dict) -> list[dict]:
             m = re.match(r"\s*(?:image:|FROM)\s+(\S+)", line, re.IGNORECASE)
             if not m or m.group(1).endswith(":local") or m.group(1) in {"base", "dependencies"}:
                 continue
-            ref = m.group(1)
+            ref = m.group(1).split("@", 1)[0]  # drop the @sha256 pin; the tag is the version
             name, _, tag = ref.rpartition(":") if ":" in ref.split("/")[-1] else (ref, "", "latest")
             found.setdefault((name, tag), set()).add(str(f.relative_to(ROOT)))
     rows = []
