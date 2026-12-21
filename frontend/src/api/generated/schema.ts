@@ -3709,6 +3709,16 @@ export interface components {
          */
         ChainExecutionListResponse: {
             /**
+             * Tokens Used
+             * @description Tokens used by the run's agent nodes
+             */
+            tokens_used?: number | null;
+            /**
+             * Cost
+             * @description Cost of the run's agent nodes (USD); null if any model has no known price
+             */
+            cost?: number | null;
+            /**
              * Id
              * Format: uuid
              */
@@ -3772,6 +3782,16 @@ export interface components {
          * @description Response schema for chain execution.
          */
         ChainExecutionResponse: {
+            /**
+             * Tokens Used
+             * @description Tokens used by the run's agent nodes
+             */
+            tokens_used?: number | null;
+            /**
+             * Cost
+             * @description Cost of the run's agent nodes (USD); null if any model has no known price
+             */
+            cost?: number | null;
             /**
              * Id
              * Format: uuid

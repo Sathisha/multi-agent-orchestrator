@@ -11290,6 +11290,30 @@
       },
       "ChainExecutionListResponse": {
         "properties": {
+          "tokens_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Used",
+            "description": "Tokens used by the run's agent nodes"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost",
+            "description": "Cost of the run's agent nodes (USD); null if any model has no known price"
+          },
           "id": {
             "type": "string",
             "format": "uuid",
@@ -11443,6 +11467,30 @@
       },
       "ChainExecutionResponse": {
         "properties": {
+          "tokens_used": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tokens Used",
+            "description": "Tokens used by the run's agent nodes"
+          },
+          "cost": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cost",
+            "description": "Cost of the run's agent nodes (USD); null if any model has no known price"
+          },
           "id": {
             "type": "string",
             "format": "uuid",

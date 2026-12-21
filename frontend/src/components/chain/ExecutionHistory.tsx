@@ -19,6 +19,7 @@ import {
     HourglassTop as WaitingIcon
 } from '@mui/icons-material'
 import { ChainExecutionListItem } from '../../types/chain'
+import { formatRunUsage } from '../../utils/runUsage'
 
 interface ExecutionHistoryProps {
     executions: ChainExecutionListItem[]
@@ -104,6 +105,11 @@ const ExecutionHistory: React.FC<ExecutionHistoryProps> = ({
                                             {exec.duration_seconds != null && (
                                                 <Typography variant="caption" color="text.secondary">
                                                     {Number(exec.duration_seconds).toFixed(2)}s
+                                                </Typography>
+                                            )}
+                                            {formatRunUsage(exec) && (
+                                                <Typography variant="caption" color="text.secondary">
+                                                    {formatRunUsage(exec)}
                                                 </Typography>
                                             )}
                                         </Box>

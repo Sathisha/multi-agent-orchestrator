@@ -129,6 +129,40 @@ async def test_token_budget_counts_every_call_and_stops_the_next():
     assert service.generate.await_count == 2 and service.generate_response.await_count == 0
 
 
+def _priced(content, tokens, cost):
+    response = _response(content, tokens=tokens)
+    response.usage.cost = cost
+    return response
+
+
+async def test_run_cost_sums_every_call():
+    models = RunModels(_service(_priced("a", 10, 0.002), _priced("b", 20, 0.003)))
+    await models.generate([], PRIMARY)
+    await models.generate([], PRIMARY)
+    assert models.used_cost == pytest.approx(0.005)
+
+
+async def test_run_cost_is_unknown_once_a_call_has_no_price():
+    models = RunModels(_service(_priced("a", 10, 0.002), _response("b", tokens=20)))
+    await models.generate([], PRIMARY)
+    await models.generate([], PRIMARY)
+    assert models.used_cost is None
+    assert models.used_tokens == 30
+
+
+async def test_executor_records_run_cost():
+    executor, context, settings = _executor()
+    executor.llm_service.generate = AsyncMock(side_effect=[
+        _priced("", 10, 0.001).model_copy(update={"tool_calls": [_call(expression="2+2")], "finish_reason": "tool_calls"}),
+        _priced("4", 15, 0.002),
+    ])
+    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
+         patch("shared.services.tool_executor.ToolExecutorService", return_value=_tool_service(4)):
+        result = await executor._execute_agent_logic(context)
+    assert result.tokens_used == 25
+    assert result.cost == pytest.approx(0.003)
+
+
 def test_other_attributes_come_from_the_service():
     service = MagicMock()
     service.get_request_statistics.return_value = {"n": 1}

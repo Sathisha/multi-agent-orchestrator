@@ -35,6 +35,7 @@ import Editor from '@monaco-editor/react'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
 import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
 import { isAwaitingApprovalStatus } from '../utils/approvals'
+import { formatCost, formatRunUsage } from '../utils/runUsage'
 import { isBlockedStatus } from '../utils/guardrails'
 import PermissionGuard from '../components/PermissionGuard'
 import AgentMemoryPanel from '../components/agents/AgentMemoryPanel'
@@ -95,7 +96,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const [showRefinementReview, setShowRefinementReview] = useState(false)
 
     // Chat state
-    const [chatMessages, setChatMessages] = useState<Array<{ role: string, content: string, status?: string, guardrails?: unknown, errorMessage?: string }>>([])
+    const [chatMessages, setChatMessages] = useState<Array<{ role: string, content: string, status?: string, guardrails?: unknown, errorMessage?: string, usage?: string | null }>>([])
     const [chatInput, setChatInput] = useState('')
     const [isExecuting, setIsExecuting] = useState(false)
     const [currentExecutionId, setCurrentExecutionId] = useState<string | null>(null)
@@ -336,6 +337,7 @@ const AgentDetailWorkspace: React.FC = () => {
                             if (lastMsg && lastMsg.role === 'assistant' && (lastMsg.status === 'thinking' || lastMsg.status === 'awaiting_approval')) {
                                 lastMsg.content = output;
                                 lastMsg.status = undefined;
+                                lastMsg.usage = formatRunUsage(status);
                             }
                             return newMessages;
                         });
@@ -732,6 +734,20 @@ const AgentDetailWorkspace: React.FC = () => {
                                         </Box>
                                         <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.05)' }} />
                                         <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <Typography variant="body2" sx={{ color: '#969696' }}>Total Tokens</Typography>
+                                            <Typography variant="h5" sx={{ fontWeight: 700 }}>
+                                                {stats && stats.total_executions > 0 ? stats.total_tokens_used.toLocaleString('en-US') : '-'}
+                                            </Typography>
+                                        </Box>
+                                        <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.05)' }} />
+                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                            <Typography variant="body2" sx={{ color: '#969696' }} title="Runs on models without a known price are not counted">Total Cost</Typography>
+                                            <Typography variant="h5" sx={{ fontWeight: 700 }}>
+                                                {stats && stats.total_executions > 0 ? formatCost(stats.total_cost) : '-'}
+                                            </Typography>
+                                        </Box>
+                                        <Divider sx={{ borderColor: 'rgba(255, 255, 255, 0.05)' }} />
+                                        <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                                             <Typography variant="body2" sx={{ color: '#969696' }}>Success Rate</Typography>
                                             <Typography variant="h5" sx={{ fontWeight: 700, color: '#007acc' }}>
                                                 {stats && stats.total_executions > 0 ? `${Math.round(stats.success_rate * 100)}%` : '-'}
@@ -946,6 +962,7 @@ const AgentDetailWorkspace: React.FC = () => {
                                         </Box>
                                         <Typography variant="caption" sx={{ color: '#555', mt: 0.5, mx: 6 }}>
                                             {msg.role === 'user' ? 'You' : agent.name}
+                                            {msg.usage ? ` · ${msg.usage}` : ''}
                                         </Typography>
                                     </Box>
                                 ))
