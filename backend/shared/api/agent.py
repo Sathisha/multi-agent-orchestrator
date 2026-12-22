@@ -210,7 +210,7 @@ class AgentRoleResponse(BaseModel):
 
 # Agent CRUD endpoints
 def _check_model_routing(config: Optional[Dict[str, Any]]) -> None:
-    """422 for an unusable fallback_model or max_total_tokens (see model_router.py)."""
+    """422 for an unusable fallback_model, max_total_tokens or max_cost_usd (see model_router.py)."""
     from ..services.model_router import ModelRoutingConfigError, check_routing_config
 
     try:

@@ -77,6 +77,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const [maxTokens, setMaxTokens] = useState(2000)
     const [fallbackModel, setFallbackModel] = useState('')
     const [tokenBudget, setTokenBudget] = useState('')
+    const [costBudget, setCostBudget] = useState('')
     const [successCriteria, setSuccessCriteria] = useState('')
     const [failureCriteria, setFailureCriteria] = useState('')
     const [outputSchemaText, setOutputSchemaText] = useState('')
@@ -151,6 +152,7 @@ const AgentDetailWorkspace: React.FC = () => {
         setModel(data.config?.model || data.config?.model_name || 'gpt-4')
         setFallbackModel(data.config?.fallback_model?.model_name || '')
         setTokenBudget(data.config?.max_total_tokens ? String(data.config.max_total_tokens) : '')
+        setCostBudget(data.config?.max_cost_usd ? String(data.config.max_cost_usd) : '')
         setTemperature(data.config?.temperature || 0.7)
         setMaxTokens(data.config?.max_tokens || 2000)
         setSuccessCriteria(data.config?.success_criteria || '')
@@ -217,7 +219,9 @@ const AgentDetailWorkspace: React.FC = () => {
             setSnackbar({ open: true, message: 'Agent updated successfully', severity: 'success' })
         },
         onError: (error: any) => {
-            setSnackbar({ open: true, message: `Failed to update agent: ${error.message || 'Unknown error'}`, severity: 'error' })
+            const detail = error.response?.data?.detail
+            const reason = typeof detail === 'string' ? detail : error.message || 'Unknown error'
+            setSnackbar({ open: true, message: `Failed to update agent: ${reason}`, severity: 'error' })
         },
     })
 
@@ -258,6 +262,7 @@ const AgentDetailWorkspace: React.FC = () => {
                     }
                     : null,
                 max_total_tokens: tokenBudget ? parseInt(tokenBudget, 10) : null,
+                max_cost_usd: parseFloat(costBudget) || null,
                 temperature,
                 max_tokens: maxTokens,
                 capabilities,
@@ -1090,6 +1095,16 @@ const AgentDetailWorkspace: React.FC = () => {
                                     onChange={(e) => { setTokenBudget(e.target.value.replace(/[^0-9]/g, '')); setHasUnsavedChanges(true) }}
                                     inputProps={{ min: 1, step: 1000 }}
                                     helperText="Optional. All model calls of one run (tool steps included) count; once it is used up the run stops with an error."
+                                />
+
+                                <TextField
+                                    fullWidth
+                                    type="number"
+                                    label="Cost Budget per Run (USD)"
+                                    value={costBudget}
+                                    onChange={(e) => { setCostBudget(e.target.value); setHasUnsavedChanges(true) }}
+                                    inputProps={{ min: 0, step: 'any' }}
+                                    helperText="Optional, e.g. 0.50. Works like the token budget, but only for models with a known price; others are refused."
                                 />
                             </Box>
                         </Grid>

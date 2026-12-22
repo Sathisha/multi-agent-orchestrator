@@ -10,6 +10,7 @@ from .tools import (
     from_anthropic_content,
     to_anthropic_messages,
 )
+from .pricing import call_cost
 from .structured_output import apply_anthropic_output_params
 from .base import (
     BaseLLMProvider, 
@@ -39,16 +40,6 @@ class AnthropicConfig(LLMProviderConfig):
 
 class AnthropicProvider(BaseLLMProvider):
     """Anthropic LLM provider implementation."""
-    
-    # Token pricing per 1M tokens (as of late 2023)
-    TOKEN_PRICING = {
-        "claude-3-opus": {"input": 15.0, "output": 75.0},
-        "claude-3-sonnet": {"input": 3.0, "output": 15.0},
-        "claude-3-haiku": {"input": 0.25, "output": 1.25},
-        "claude-2.1": {"input": 8.0, "output": 24.0},
-        "claude-2.0": {"input": 8.0, "output": 24.0},
-        "claude-instant-1.2": {"input": 0.8, "output": 2.4},
-    }
     
     def __init__(self, config: AnthropicConfig, credentials: Dict[str, Any]):
         super().__init__(config, credentials)
@@ -246,66 +237,12 @@ class AnthropicProvider(BaseLLMProvider):
             }
     
     async def estimate_cost(self, request: LLMRequest) -> Optional[float]:
-        """Estimate request cost based on token usage."""
-        try:
-            # Estimate input tokens
-            input_text = " ".join([msg.content for msg in request.messages])
-            estimated_input_tokens = len(input_text) // 4  # Rough estimation
-            
-            # Estimate output tokens (use max_tokens as upper bound)
-            estimated_output_tokens = request.max_tokens
-            
-            # Get pricing for model
-            model_key = self._get_model_pricing_key(request.model)
-            if model_key not in self.TOKEN_PRICING:
-                return None
-            
-            pricing = self.TOKEN_PRICING[model_key]
-            
-            # Calculate cost (pricing is per 1M tokens)
-            input_cost = (estimated_input_tokens / 1_000_000) * pricing["input"]
-            output_cost = (estimated_output_tokens / 1_000_000) * pricing["output"]
-            
-            return input_cost + output_cost
-            
-        except Exception:
-            return None
-    
+        """Estimate request cost (upper bound for output: max_tokens), or None if the price is unknown."""
+        input_text = " ".join([msg.content or "" for msg in request.messages])
+        return call_cost("anthropic", request.model, len(input_text) // 4, request.max_tokens or 0)
+
     def _calculate_cost(self, model: str, usage) -> Optional[float]:
-        """Calculate actual cost based on usage."""
+        """Cost of a call from its reported usage, or None if the price is unknown."""
         if not usage:
             return None
-        
-        try:
-            model_key = self._get_model_pricing_key(model)
-            if model_key not in self.TOKEN_PRICING:
-                return None
-            
-            pricing = self.TOKEN_PRICING[model_key]
-            
-            # Calculate cost (pricing is per 1M tokens)
-            input_cost = (usage.input_tokens / 1_000_000) * pricing["input"]
-            output_cost = (usage.output_tokens / 1_000_000) * pricing["output"]
-            
-            return input_cost + output_cost
-            
-        except Exception:
-            return None
-    
-    def _get_model_pricing_key(self, model: str) -> str:
-        """Get pricing key for model."""
-        # Map model names to pricing keys
-        if "claude-3-opus" in model:
-            return "claude-3-opus"
-        elif "claude-3-sonnet" in model:
-            return "claude-3-sonnet"
-        elif "claude-3-haiku" in model:
-            return "claude-3-haiku"
-        elif "claude-2.1" in model:
-            return "claude-2.1"
-        elif "claude-2.0" in model:
-            return "claude-2.0"
-        elif "claude-instant-1.2" in model:
-            return "claude-instant-1.2"
-        else:
-            return model  # Return as-is if no mapping found
+        return call_cost("anthropic", model, usage.input_tokens or 0, usage.output_tokens or 0)

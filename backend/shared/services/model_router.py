@@ -1,9 +1,10 @@
-"""Per-run model routing: an agent's fallback model and its token budget.
+"""Per-run model routing: an agent's fallback model and its token and cost budgets.
 
 Agent config (and a workflow node's config, which overrides it):
 
     "fallback_model": {"llm_provider": "anthropic", "model_name": "claude-sonnet-5-5"}
     "max_total_tokens": 20000
+    "max_cost_usd": 0.50
 
 ``RunModels`` wraps the LLM service for one run. Every model call of the run
 goes through it (tool selection, the native tool loop and the answer), so:
@@ -13,7 +14,11 @@ goes through it (tool selection, the native tool loop and the answer), so:
   fallback model, and the rest of the run stays on the fallback;
 * tokens are counted across all calls, and a call that would start after the
   budget is used up raises ``TokenBudgetExceeded``, so the run fails instead
-  of spending more.
+  of spending more;
+* cost is summed the same way, and a call that would start after
+  ``max_cost_usd`` is used up raises ``CostBudgetExceeded``. A cost budget only
+  works if every call reports a cost, so a model without a known price
+  (llm_providers/pricing.py) raises ``CostUnknown`` before it is called.
 
 Requests the model rejected as invalid (``LLMValidationError``, including
 "this model can't take tools") are not retried on the fallback: they are the
@@ -21,17 +26,31 @@ caller's to handle.
 """
 
 import logging
+import math
 from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
+from .agent_runtime import provider_key
 from .llm_providers.base import LLMError, LLMResponse, LLMValidationError
+from .llm_providers.pricing import has_known_cost
 
 logger = logging.getLogger(__name__)
 
 MAX_TOTAL_TOKENS_LIMIT = 10_000_000
+MAX_COST_USD_LIMIT = 10_000
 
 
-class TokenBudgetExceeded(Exception):
+def format_usd(amount: float) -> str:
+    """Dollars, with enough digits to tell small amounts apart ("$0.50", "$0.0012")."""
+    whole, _, decimals = f"{amount:.6f}".partition(".")
+    return f"${whole}.{decimals.rstrip('0').ljust(2, '0')}"
+
+
+class RunBudgetError(Exception):
+    """A budget stops the run: no further model call may start."""
+
+
+class TokenBudgetExceeded(RunBudgetError):
     """The run used its token budget (``max_total_tokens``)."""
 
     def __init__(self, used: int, budget: int):
@@ -40,8 +59,21 @@ class TokenBudgetExceeded(Exception):
         super().__init__(f"Token budget exceeded: the run used {used} of its {budget} tokens")
 
 
+class CostBudgetExceeded(RunBudgetError):
+    """The run used its cost budget (``max_cost_usd``)."""
+
+    def __init__(self, used: float, budget: float):
+        self.used = used
+        self.budget = budget
+        super().__init__(f"Cost budget exceeded: the run used {format_usd(used)} of its {format_usd(budget)}")
+
+
+class CostUnknown(RunBudgetError):
+    """The run has a cost budget, but what it spends can't be worked out."""
+
+
 class ModelRoutingConfigError(ValueError):
-    """``fallback_model`` or ``max_total_tokens`` is not usable."""
+    """``fallback_model``, ``max_total_tokens`` or ``max_cost_usd`` is not usable."""
 
 
 @dataclass
@@ -78,11 +110,42 @@ def parse_token_budget(value: Any) -> Optional[int]:
     return value
 
 
+def parse_cost_budget(value: Any) -> Optional[float]:
+    if value in (None, "") or (value == 0 and not isinstance(value, bool)):
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float, str)):
+        raise ModelRoutingConfigError("max_cost_usd must be an amount in US dollars")
+    try:
+        amount = float(value)
+    except (ValueError, OverflowError):
+        raise ModelRoutingConfigError("max_cost_usd must be an amount in US dollars") from None
+    if amount == 0:
+        return None
+    if not math.isfinite(amount) or amount < 0 or amount > MAX_COST_USD_LIMIT:
+        raise ModelRoutingConfigError(f"max_cost_usd must be above 0 and at most {MAX_COST_USD_LIMIT}")
+    return amount
+
+
+def _unpriced_message(provider: str, model: str) -> str:
+    return (
+        f"max_cost_usd needs models with a known price, and {provider}/{model} has none. "
+        "Use max_total_tokens for this model instead"
+    )
+
+
 def check_routing_config(config: Optional[Dict[str, Any]]) -> None:
-    """Raise ModelRoutingConfigError if the config's fallback or budget is unusable."""
+    """Raise ModelRoutingConfigError if the config's fallback or a budget is unusable."""
     config = config or {}
-    parse_fallback_model(config.get("fallback_model"))
+    fallback = parse_fallback_model(config.get("fallback_model"))
     parse_token_budget(config.get("max_total_tokens"))
+    if parse_cost_budget(config.get("max_cost_usd")) is None:
+        return
+    models = [(config.get("llm_provider"), config.get("model_name"))]
+    if fallback is not None:
+        models.append((fallback.llm_provider, fallback.model_name))
+    for provider, model in models:
+        if provider and model and not has_known_cost(provider_key(provider), model):
+            raise ModelRoutingConfigError(_unpriced_message(provider, model))
 
 
 def should_fall_back(error: BaseException) -> bool:
@@ -90,14 +153,15 @@ def should_fall_back(error: BaseException) -> bool:
 
 
 class RunModels:
-    """The LLM service for one run, with the agent's fallback model and token budget."""
+    """The LLM service for one run, with the agent's fallback model and budgets."""
 
     def __init__(self, llm_service, fallback_config=None, fallback_credentials=None,
-                 max_total_tokens: Optional[int] = None):
+                 max_total_tokens: Optional[int] = None, max_cost_usd: Optional[float] = None):
         self._llm = llm_service
         self._fallback_config = fallback_config  # an AgentConfig for the fallback model
         self._fallback_credentials = fallback_credentials
         self.max_total_tokens = max_total_tokens
+        self.max_cost_usd = max_cost_usd
         self.used_tokens = 0
         # Run cost in the providers' price units (USD); None once any call had no price.
         self._cost: Optional[float] = 0.0
@@ -125,9 +189,19 @@ class RunModels:
 
     # ------------------------------------------------------------------
 
-    def _check_budget(self) -> None:
+    def _check_budget(self, agent_config) -> None:
+        """Raise if a budget doesn't allow a call to this model to start."""
         if self.max_total_tokens is not None and self.used_tokens >= self.max_total_tokens:
             raise TokenBudgetExceeded(self.used_tokens, self.max_total_tokens)
+        if self.max_cost_usd is None:
+            return
+        if self._cost is None:
+            raise CostUnknown("Cost budget can't be checked: an earlier model call of the run reported no cost")
+        if self._cost >= self.max_cost_usd:
+            raise CostBudgetExceeded(self._cost, self.max_cost_usd)
+        provider = getattr(agent_config.llm_provider, "value", agent_config.llm_provider)
+        if not has_known_cost(provider_key(provider), agent_config.model):
+            raise CostUnknown(_unpriced_message(provider, agent_config.model))
 
     def _count(self, response: LLMResponse) -> LLMResponse:
         usage = getattr(response, "usage", None)
@@ -141,11 +215,20 @@ class RunModels:
         return self._cost
 
     def add_cost(self, cost: Optional[float]) -> None:
-        """Add one call's cost (also used for calls made before a run paused)."""
+        """Add one call's cost."""
         if cost is None or self._cost is None:
             self._cost = None
         else:
             self._cost += float(cost)
+
+    def spent(self) -> Dict[str, Any]:
+        """What the run has used so far, to keep while it is paused."""
+        return {"tokens": self.used_tokens, "cost": self._cost}
+
+    def add_spent(self, spent: Dict[str, Any]) -> None:
+        """Count what the run used before it paused."""
+        self.used_tokens += int(spent.get("tokens") or 0)
+        self.add_cost(spent.get("cost"))
 
     def _fallback_for(self, agent_config):
         """The caller's config with the fallback model swapped in (other settings kept)."""
@@ -155,9 +238,9 @@ class RunModels:
         })
 
     async def _route(self, call, agent_config, credentials) -> LLMResponse:
-        self._check_budget()
         if self.fallback is not None:
-            return self._count(await call(self._fallback_for(agent_config), self._fallback_credentials))
+            return await self._call_fallback(call, agent_config)
+        self._check_budget(agent_config)
         try:
             return self._count(await call(agent_config, credentials))
         except Exception as e:
@@ -167,4 +250,9 @@ class RunModels:
             target = f"{self._fallback_config.llm_provider}/{self._fallback_config.model}"
             logger.warning(f"[MODEL-ROUTER] {primary} failed ({e}); using fallback model {target}")
             self.fallback = {"from": primary, "to": target, "reason": str(e)[:500]}
-            return self._count(await call(self._fallback_for(agent_config), self._fallback_credentials))
+            return await self._call_fallback(call, agent_config)
+
+    async def _call_fallback(self, call, agent_config) -> LLMResponse:
+        config = self._fallback_for(agent_config)
+        self._check_budget(config)
+        return self._count(await call(config, self._fallback_credentials))
