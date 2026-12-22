@@ -20,6 +20,11 @@ goes through it (tool selection, the native tool loop and the answer), so:
   works if every call reports a cost, so a model without a known price
   (llm_providers/pricing.py) raises ``CostUnknown`` before it is called.
 
+A workflow can also have a cost budget for the whole run (``chains.max_cost_usd``).
+``WorkflowSpend`` holds what the workflow run has spent; every agent step's
+``RunModels`` checks it before a call and adds to it afterwards, so steps that
+run in parallel share one total.
+
 Requests the model rejected as invalid (``LLMValidationError``, including
 "this model can't take tools") are not retried on the fallback: they are the
 caller's to handle.
@@ -28,7 +33,7 @@ caller's to handle.
 import logging
 import math
 from dataclasses import dataclass
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 from .agent_runtime import provider_key
 from .llm_providers.base import LLMError, LLMResponse, LLMValidationError, raise_if_no_answer
@@ -66,6 +71,17 @@ class CostBudgetExceeded(RunBudgetError):
         self.used = used
         self.budget = budget
         super().__init__(f"Cost budget exceeded: the run used {format_usd(used)} of its {format_usd(budget)}")
+
+
+class WorkflowCostBudgetExceeded(RunBudgetError):
+    """The workflow run used its cost budget (``chains.max_cost_usd``)."""
+
+    def __init__(self, used: float, budget: float):
+        self.used = used
+        self.budget = budget
+        super().__init__(
+            f"Workflow cost budget exceeded: the run used {format_usd(used)} of its {format_usd(budget)}"
+        )
 
 
 class CostUnknown(RunBudgetError):
@@ -133,35 +149,86 @@ def _unpriced_message(provider: str, model: str) -> str:
     )
 
 
+def workflow_unpriced_message(provider: str, model: str) -> str:
+    return f"the workflow's cost budget needs models with a known price, and {provider}/{model} has none"
+
+
+def unpriced_models(config: Optional[Dict[str, Any]]) -> List[Tuple[str, str]]:
+    """The config's model and fallback model, those without a known price: (provider, model)."""
+    config = config or {}
+    models = [(config.get("llm_provider"), config.get("model_name"))]
+    fallback = parse_fallback_model(config.get("fallback_model"))
+    if fallback is not None:
+        models.append((fallback.llm_provider, fallback.model_name))
+    return [(p, m) for p, m in models if p and m and not has_known_cost(provider_key(p), m)]
+
+
 def check_routing_config(config: Optional[Dict[str, Any]]) -> None:
     """Raise ModelRoutingConfigError if the config's fallback or a budget is unusable."""
     config = config or {}
-    fallback = parse_fallback_model(config.get("fallback_model"))
     parse_token_budget(config.get("max_total_tokens"))
-    if parse_cost_budget(config.get("max_cost_usd")) is None:
-        return
-    models = [(config.get("llm_provider"), config.get("model_name"))]
-    if fallback is not None:
-        models.append((fallback.llm_provider, fallback.model_name))
-    for provider, model in models:
-        if provider and model and not has_known_cost(provider_key(provider), model):
-            raise ModelRoutingConfigError(_unpriced_message(provider, model))
+    budget = parse_cost_budget(config.get("max_cost_usd"))
+    unpriced = unpriced_models(config)
+    if budget is not None and unpriced:
+        raise ModelRoutingConfigError(_unpriced_message(*unpriced[0]))
 
 
 def should_fall_back(error: BaseException) -> bool:
     return isinstance(error, LLMError) and not isinstance(error, LLMValidationError)
 
 
+class WorkflowSpend:
+    """What one workflow run has spent on model calls, against its optional cost budget.
+
+    Shared by all agent steps of the run. ``to_dict`` is kept in the execution's
+    ``node_results["__spend__"]``, so a run that paused carries on from there.
+    """
+
+    def __init__(self, max_cost_usd: Optional[float] = None, tokens: int = 0, cost: Optional[float] = 0.0):
+        self.max_cost_usd = max_cost_usd
+        self.tokens = tokens
+        self.cost = cost  # None once any call had no known price
+        # Set when the budget stopped a step; the workflow then stops too.
+        self.stopped_by: Optional[RunBudgetError] = None
+
+    def check(self, provider: str, model: str) -> None:
+        """Raise if the budget doesn't allow a call to this model to start."""
+        if self.max_cost_usd is None:
+            return
+        error: Optional[RunBudgetError] = None
+        if self.cost is None:
+            error = CostUnknown(
+                "Workflow cost budget can't be checked: an earlier model call of the run reported no cost"
+            )
+        elif self.cost >= self.max_cost_usd:
+            error = WorkflowCostBudgetExceeded(self.cost, self.max_cost_usd)
+        elif not has_known_cost(provider_key(provider), model):
+            error = CostUnknown(workflow_unpriced_message(provider, model))
+        if error is not None:
+            self.stopped_by = error
+            raise error
+
+    def add(self, tokens: int, cost: Optional[float]) -> None:
+        """Count one model call."""
+        self.tokens += tokens
+        self.cost = None if cost is None or self.cost is None else self.cost + float(cost)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return {"tokens_used": self.tokens, "cost": self.cost}
+
+
 class RunModels:
     """The LLM service for one run, with the agent's fallback model and budgets."""
 
     def __init__(self, llm_service, fallback_config=None, fallback_credentials=None,
-                 max_total_tokens: Optional[int] = None, max_cost_usd: Optional[float] = None):
+                 max_total_tokens: Optional[int] = None, max_cost_usd: Optional[float] = None,
+                 workflow_spend: Optional[WorkflowSpend] = None):
         self._llm = llm_service
         self._fallback_config = fallback_config  # an AgentConfig for the fallback model
         self._fallback_credentials = fallback_credentials
         self.max_total_tokens = max_total_tokens
         self.max_cost_usd = max_cost_usd
+        self.workflow_spend = workflow_spend  # set when the run is a step of a workflow
         self.used_tokens = 0
         # Run cost in the providers' price units (USD); None once any call had no price.
         self._cost: Optional[float] = 0.0
@@ -193,20 +260,25 @@ class RunModels:
         """Raise if a budget doesn't allow a call to this model to start."""
         if self.max_total_tokens is not None and self.used_tokens >= self.max_total_tokens:
             raise TokenBudgetExceeded(self.used_tokens, self.max_total_tokens)
+        provider = getattr(agent_config.llm_provider, "value", agent_config.llm_provider)
+        if self.workflow_spend is not None:
+            self.workflow_spend.check(provider, agent_config.model)
         if self.max_cost_usd is None:
             return
         if self._cost is None:
             raise CostUnknown("Cost budget can't be checked: an earlier model call of the run reported no cost")
         if self._cost >= self.max_cost_usd:
             raise CostBudgetExceeded(self._cost, self.max_cost_usd)
-        provider = getattr(agent_config.llm_provider, "value", agent_config.llm_provider)
         if not has_known_cost(provider_key(provider), agent_config.model):
             raise CostUnknown(_unpriced_message(provider, agent_config.model))
 
     def _count(self, response: LLMResponse) -> LLMResponse:
         usage = getattr(response, "usage", None)
-        self.used_tokens += int(getattr(usage, "total_tokens", 0) or 0)
-        self.add_cost(getattr(usage, "cost", None))
+        tokens, cost = int(getattr(usage, "total_tokens", 0) or 0), getattr(usage, "cost", None)
+        self.used_tokens += tokens
+        self.add_cost(cost)
+        if self.workflow_spend is not None:
+            self.workflow_spend.add(tokens, cost)
         raise_if_no_answer(response)  # after counting: the call was paid for
         return response
 
@@ -227,7 +299,7 @@ class RunModels:
         return {"tokens": self.used_tokens, "cost": self._cost}
 
     def add_spent(self, spent: Dict[str, Any]) -> None:
-        """Count what the run used before it paused."""
+        """Count what the run used before it paused (its workflow's spend already has it)."""
         self.used_tokens += int(spent.get("tokens") or 0)
         self.add_cost(spent.get("cost"))
 

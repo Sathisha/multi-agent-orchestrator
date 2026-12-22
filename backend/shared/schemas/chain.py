@@ -7,6 +7,12 @@ from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 from shared.models.chain import ChainStatus, ChainNodeType, ChainExecutionStatus
 
+# Budget of a whole workflow run. The upper limit is the one agents have (model_router.py).
+_COST_BUDGET = dict(
+    gt=0, le=10_000, allow_inf_nan=False,
+    description="Cost budget in USD for one run of the whole workflow; null means no budget",
+)
+
 
 # ============================================================================
 # Node Schemas
@@ -73,6 +79,7 @@ class ChainCreateRequest(BaseModel):
     output_schema: Optional[Dict[str, Any]] = Field(None, description="JSON schema for outputs")
     status: ChainStatus = Field(ChainStatus.DRAFT, description="Chain status")
     metadata: Dict[str, Any] = Field(default_factory=dict, description="Additional metadata")
+    max_cost_usd: Optional[float] = Field(None, **_COST_BUDGET)
 
 
 class ChainUpdateRequest(BaseModel):
@@ -87,6 +94,7 @@ class ChainUpdateRequest(BaseModel):
     output_schema: Optional[Dict[str, Any]] = Field(None, description="JSON schema for outputs")
     status: Optional[ChainStatus] = Field(None, description="Chain status")
     metadata: Optional[Dict[str, Any]] = Field(None, description="Additional metadata")
+    max_cost_usd: Optional[float] = Field(None, **_COST_BUDGET)
 
 
 class ChainResponse(BaseModel):
@@ -107,6 +115,7 @@ class ChainResponse(BaseModel):
     created_at: datetime
     updated_at: datetime
     metadata: Dict[str, Any] = Field(default_factory=dict, alias="chain_metadata")
+    max_cost_usd: Optional[float] = Field(None, description="Cost budget in USD for one run of the whole workflow")
 
     model_config = ConfigDict(from_attributes=True, populate_by_name=True)
 
@@ -143,10 +152,15 @@ class ChainExecuteRequest(BaseModel):
 
 
 def chain_run_usage(node_results: Optional[Dict[str, Any]]) -> Tuple[Optional[int], Optional[float]]:
-    """Tokens and cost of a workflow run, summed over its agent nodes' recorded usage.
+    """Tokens and cost of a workflow run.
 
-    Cost is None when any agent node's model had no known price.
+    The run's own total (``__spend__``) covers every model call, also those of
+    failed and paused steps. Runs without one are summed over their agent nodes'
+    recorded usage. Cost is None when any model had no known price.
     """
+    spend = (node_results or {}).get("__spend__")
+    if isinstance(spend, dict):
+        return int(spend.get("tokens_used") or 0), spend.get("cost")
     usages = [
         entry["usage"] for key, entry in (node_results or {}).items()
         if not key.startswith("__") and isinstance(entry, dict) and isinstance(entry.get("usage"), dict)

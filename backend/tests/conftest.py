@@ -52,7 +52,7 @@ from httpx import AsyncClient
 from sqlalchemy import create_engine
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
+from sqlalchemy.pool import NullPool, StaticPool
 from sqlalchemy.ext.compiler import compiles
 import sqlalchemy.types
 from sqlalchemy.dialects import postgresql
@@ -139,6 +139,22 @@ async def async_engine():
     async with engine.begin() as conn:
         await conn.run_sync(Base.metadata.drop_all)
     
+    await engine.dispose()
+
+
+@pytest.fixture
+async def isolated_engine(tmp_path):
+    """A database whose sessions each have their own connection.
+
+    async_engine shares one in-memory connection between all sessions, so
+    workflow branches running in parallel break each other's transactions.
+    """
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path}/test.db", poolclass=NullPool, connect_args={"timeout": 30}
+    )
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    yield engine
     await engine.dispose()
 
 

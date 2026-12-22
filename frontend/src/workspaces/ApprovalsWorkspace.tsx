@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import {
     Alert, Box, Button, Chip, CircularProgress, Dialog, DialogActions, DialogContent, DialogTitle,
     Paper, Tab, Table, TableBody, TableCell, TableContainer, TableHead, TableRow, Tabs, TextField,
@@ -7,9 +7,9 @@ import {
 import { Check as ApproveIcon, Close as RejectIcon, Refresh as RefreshIcon } from '@mui/icons-material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { approveToolCall, listToolApprovals, rejectToolCall, ToolApproval, ToolApprovalStatus } from '../api/toolApprovals'
+import { APPROVALS_QUERY_KEY, PENDING_APPROVALS_COUNT_KEY } from '../hooks/usePendingApprovals'
 import { formatArguments, isWorkflowStep } from '../utils/approvals'
 
-export const APPROVALS_QUERY_KEY = ['toolApprovals']
 const POLL_MS = 10000
 
 const STATUS_COLOR: Record<string, 'default' | 'info' | 'success' | 'error' | 'warning'> = {
@@ -45,6 +45,12 @@ const ApprovalsWorkspace: React.FC = () => {
         queryFn: () => listToolApprovals(status, 100),
         refetchInterval: POLL_MS,
     })
+
+    // Keep the navigation badge in step with the list, which refreshes more often.
+    const waiting = tab === 'pending' ? data?.total : undefined
+    useEffect(() => {
+        if (waiting !== undefined) queryClient.setQueryData(PENDING_APPROVALS_COUNT_KEY, waiting)
+    }, [queryClient, waiting])
 
     const decide = useMutation({
         mutationFn: ({ approval, approve }: Decision) =>

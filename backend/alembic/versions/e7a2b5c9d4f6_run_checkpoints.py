@@ -4,7 +4,7 @@ run_checkpoints holds how far each running agent or workflow run got and which
 backend process runs it, so another one can carry on after a restart.
 
 Revision ID: e7a2b5c9d4f6
-Revises: c5e9f3a7b2d4
+Revises: d6f1a4b8c3e5
 Create Date: 2026-12-22 08:00:00
 
 """
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = 'e7a2b5c9d4f6'
-down_revision = 'c5e9f3a7b2d4'
+down_revision = 'd6f1a4b8c3e5'
 branch_labels = None
 depends_on = None
 

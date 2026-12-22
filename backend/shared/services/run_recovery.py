@@ -59,6 +59,8 @@ class Lease:
     token: str = field(default_factory=lambda: str(uuid.uuid4()))
     # The task doing the work, cancelled on shutdown.
     task: Optional[asyncio.Task] = None
+    # The row's state as this process knows it (workflow runs only).
+    state: Dict[str, Any] = field(default_factory=dict)
 
 
 # Leases this process keeps alive.
@@ -90,7 +92,7 @@ def _clean(value: Any) -> Any:
 
 async def begin(session: AsyncSession, run_id: Any, kind: str, state: Optional[Dict[str, Any]] = None) -> Lease:
     """Lease a run that starts now. Takes effect with the caller's commit."""
-    lease = Lease(_uuid(run_id))
+    lease = Lease(_uuid(run_id), state=dict(state or {}))
     await session.execute(insert(RunCheckpoint).values(
         run_id=lease.run_id, kind=kind, state=_clean(state or {}),
         lease_token=lease.token, heartbeat_at=_now(), attempts=0, created_at=_now(),
@@ -190,7 +192,9 @@ async def release_all(session_factory=None, timeout: float = 5.0) -> None:
 class AgentCheckpointer:
     """Saves one agent run's progress under its own lease or its workflow's."""
 
-    def __init__(self, lease: Lease, run_id: Any, chain_execution_id: Any = None, chain_node_id: Optional[str] = None):
+    def __init__(self, lease: Lease, run_id: Any, chain_execution_id: Any = None, chain_node_id: Optional[str] = None,
+                 workflow_spend: Any = None):
+        self.workflow_spend = workflow_spend
         self.lease = lease
         self.run_id = _uuid(run_id)
         self.chain_execution_id = _uuid(chain_execution_id) if chain_execution_id else None
@@ -202,7 +206,8 @@ class AgentCheckpointer:
         lease = held(context.chain_execution_id or context.execution_id)
         if lease is None:
             return None
-        return cls(lease, context.execution_id, context.chain_execution_id, context.chain_node_id)
+        return cls(lease, context.execution_id, context.chain_execution_id, context.chain_node_id,
+                   context.workflow_spend)
 
     async def save(self, session: AsyncSession, state: Dict[str, Any]) -> None:
         await self._write(session, state)
@@ -221,6 +226,15 @@ class AgentCheckpointer:
 
     async def _write(self, session: AsyncSession, state: Dict[str, Any]) -> None:
         await fence(session, self.lease)
+        if self.workflow_spend is not None:
+            # The total of all steps, read while fence holds the row's lock, so a
+            # parallel step can't put back an older one. See spend_so_far.
+            self.lease.state["spend"] = self.workflow_spend.to_dict()
+            await session.execute(
+                update(RunCheckpoint).where(RunCheckpoint.run_id == self.lease.run_id)
+                .values(state=_clean(self.lease.state))
+                .execution_options(synchronize_session=False)
+            )
         written = await session.execute(
             update(RunCheckpoint).where(RunCheckpoint.run_id == self.run_id).values(state=_clean(state))
             .execution_options(synchronize_session=False)
@@ -230,6 +244,13 @@ class AgentCheckpointer:
                 run_id=self.run_id, kind=KIND_AGENT, chain_execution_id=self.chain_execution_id,
                 chain_node_id=self.chain_node_id, state=_clean(state), attempts=0, created_at=_now(),
             ))
+
+
+def spend_so_far(run_id: Any) -> Optional[Dict[str, Any]]:
+    """What an interrupted workflow run had spent at its last step checkpoint
+    (WorkflowSpend.to_dict), including steps that hadn't ended."""
+    lease = held(run_id)
+    return lease.state.get("spend") if lease is not None else None
 
 
 async def step_checkpoint(session: AsyncSession, chain_execution_id: Any, node_id: str) -> Optional[Dict[str, Any]]:
@@ -295,6 +316,7 @@ async def _carry_on(lease: Lease, kind: str, session_factory) -> None:
             if row is None:
                 return
             state, attempts, created_at = row.state or {}, row.attempts, row.created_at
+            lease.state = dict(state)
             execution = await _execution(session, kind, lease.run_id)
             status = str(getattr(execution.status, "value", execution.status)) if execution else None
             if status not in ("pending", "running"):

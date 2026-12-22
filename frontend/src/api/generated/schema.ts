@@ -3597,6 +3597,11 @@ export interface components {
              * @description Additional metadata
              */
             metadata?: Record<string, any>;
+            /**
+             * Max Cost Usd
+             * @description Cost budget in USD for one run of the whole workflow; null means no budget
+             */
+            max_cost_usd?: number | null;
         };
         /**
          * ChainEdgeResponse
@@ -4103,6 +4108,11 @@ export interface components {
             updated_at: string;
             /** Chain Metadata */
             chain_metadata?: Record<string, any>;
+            /**
+             * Max Cost Usd
+             * @description Cost budget in USD for one run of the whole workflow
+             */
+            max_cost_usd?: number | null;
         };
         /**
          * ChainStatus
@@ -4162,6 +4172,11 @@ export interface components {
              * @description Additional metadata
              */
             metadata?: Record<string, any> | null;
+            /**
+             * Max Cost Usd
+             * @description Cost budget in USD for one run of the whole workflow; null means no budget
+             */
+            max_cost_usd?: number | null;
         };
         /**
          * ChainValidationResult

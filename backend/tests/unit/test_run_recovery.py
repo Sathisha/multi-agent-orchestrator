@@ -8,11 +8,9 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from sqlalchemy import func, select, update
-from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
-from sqlalchemy.pool import NullPool
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.config.settings import get_settings
-from shared.database.connection import Base
 from shared.models.agent import Agent, AgentExecution, AgentStatus, AgentType
 from shared.models.chain import Chain, ChainEdge, ChainExecution, ChainNode, ChainNodeType, ChainStatus
 from shared.models.chat import ChatMessage, ChatSession
@@ -94,15 +92,8 @@ class FakeLLM:
 
 
 @pytest.fixture
-async def async_engine(tmp_path):
-    """A file, not conftest's shared in-memory connection: parallel branches
-    and a second "process" need transactions of their own."""
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path}/test.db", poolclass=NullPool,
-                                 connect_args={"timeout": 30})
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
-    yield engine
-    await engine.dispose()
+def async_engine(isolated_engine):
+    return isolated_engine
 
 
 @pytest.fixture
@@ -395,6 +386,8 @@ async def test_workflow_carries_on_at_the_interrupted_step_and_answers_the_chat(
     assert sum(1 for c in world.model_calls if "go" in c and "echo" not in c) == 1  # step a ran once
     assert world.sent == ["ann", "bob"]
     assert await _checkpoints(factory) == 0
+    # One call in step a, three in step b, two of them before the restart: each counted once.
+    assert run.node_results["__spend__"]["tokens_used"] == 40
     message = await _only(factory, ChatMessage)
     assert message.session_id == chat_id and "ann" in message.content
 
@@ -446,7 +439,8 @@ async def test_routing_is_restored(factory):
 
     async def generate_response(self, messages, agent_config, **kwargs):
         if agent_config.name == "Slow" and not world.reached.is_set():
-            await asyncio.sleep(0.1)  # let the other branch finish
+            while "quick" not in (await _only(factory, ChainExecution)).completed_nodes:
+                await asyncio.sleep(0.01)  # until the other branch's result is stored
             world.reached.set()
             await asyncio.Event().wait()
         world.sent.append(agent_config.name)
