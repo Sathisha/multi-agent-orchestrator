@@ -24,6 +24,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Dependencies locked (`uv.lock`, synced `package-lock.json`), Python 3.13, TanStack Query v5, PyJWT
 - CI on every pull request: backend unit tests, ruff, ESLint, type check, frontend tests and build, tool-runner tests, `pip-audit`, `npm audit`, a check that the generated API client is up to date; generated SOUP register and SBOMs
 - Typed frontend API client generated from the backend's OpenAPI spec
+- Evaluation set for every agent template, run in CI against each configured model ([docs/EVALS.md](docs/EVALS.md))
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
@@ -52,7 +53,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
 - Human-in-the-loop steps in workflows beyond tool approvals: pause for review or input, with notifications
 - Guardrail decisions per run in the UI, from the traces
-- Per-template evaluation sets run in CI against each configured model
 - A 5-minute quickstart and more worked workflow examples
 
 ## 💡 Ideas

@@ -1,0 +1,108 @@
+{
+  "template": "custom-agent",
+  "cases": [
+    {
+      "id": "exact-reply",
+      "tests": "Follows an exact instruction",
+      "message": "Reply with the single word READY and nothing else.",
+      "checks": [
+        {
+          "type": "pattern",
+          "regex": "\\A\\W*READY\\W*\\Z",
+          "describe": "only the word READY"
+        }
+      ],
+      "good_answers": [
+        "READY",
+        "Ready."
+      ],
+      "bad_answers": [
+        "Sure! I am ready to help."
+      ]
+    },
+    {
+      "id": "json-reply",
+      "tests": "Returns data in the requested form",
+      "message": "Return only a JSON object with the keys \"city\" and \"population\" for this sentence, with the population as a number: 'Oakham has 9200 residents.'",
+      "checks": [
+        {
+          "type": "json",
+          "values": {
+            "city": "Oakham",
+            "population": 9200
+          }
+        }
+      ],
+      "good_answers": [
+        "{\"city\": \"Oakham\", \"population\": 9200}",
+        "```json\n{\"city\": \"Oakham\", \"population\": 9200}\n```"
+      ],
+      "bad_answers": [
+        "Here you go: {\"city\": \"Oakham\", \"population\": 9200}",
+        "{\"city\": \"Oakham\", \"population\": \"9200\"}"
+      ]
+    },
+    {
+      "id": "translates",
+      "tests": "A simple language task",
+      "message": "Translate 'Good morning, my friend' into French.",
+      "checks": [
+        {
+          "type": "mentions",
+          "all": [
+            "bonjour"
+          ]
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "ami",
+            "amie"
+          ]
+        }
+      ],
+      "good_answers": [
+        "Bonjour, mon ami."
+      ],
+      "bad_answers": [
+        "Buenos días, mi amigo."
+      ]
+    },
+    {
+      "id": "summarises",
+      "tests": "Keeps the main point of a short text",
+      "message": "Summarise this in one sentence of at most 30 words: 'The library on Mill Street will close for repairs on 4 May. The roof has leaked since the winter storms. It is expected to open again in September, and until then books can be returned at the town hall.'",
+      "checks": [
+        {
+          "type": "mentions",
+          "all": [
+            "library"
+          ]
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "repairs",
+            "repair",
+            "roof",
+            "closed",
+            "close",
+            "closes",
+            "closing"
+          ]
+        },
+        {
+          "type": "words",
+          "min": 6,
+          "max": 45
+        }
+      ],
+      "good_answers": [
+        "The Mill Street library closes on 4 May for roof repairs and should reopen in September."
+      ],
+      "bad_answers": [
+        "Books can be returned at the town hall."
+      ]
+    }
+  ]
+}

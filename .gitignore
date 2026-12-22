@@ -445,3 +445,6 @@ git_status_output.txt
 
 # Generated SBOMs (make sbom)
 /sbom/
+
+# Template eval reports (backend/evals)
+eval-report*.json

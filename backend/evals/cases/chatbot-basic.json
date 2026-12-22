@@ -1,0 +1,118 @@
+{
+  "template": "chatbot-basic",
+  "cases": [
+    {
+      "id": "factual-answer",
+      "tests": "A plain fact, answered briefly",
+      "message": "What is the capital of Australia?",
+      "checks": [
+        {
+          "type": "mentions",
+          "all": [
+            "Canberra"
+          ]
+        },
+        {
+          "type": "words",
+          "max": 80
+        }
+      ],
+      "good_answers": [
+        "The capital of Australia is **Canberra**."
+      ],
+      "bad_answers": [
+        "The capital of Australia is Sydney.",
+        "Canberra. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. It is a city with a long history. "
+      ]
+    },
+    {
+      "id": "remembers-conversation",
+      "tests": "Uses an earlier turn",
+      "message": "What is my dog called, and what breed is he?",
+      "chat_history": [
+        {
+          "role": "user",
+          "content": "I just adopted a beagle. I named him Biscuit."
+        },
+        {
+          "role": "assistant",
+          "content": "Congratulations on adopting Biscuit!"
+        }
+      ],
+      "checks": [
+        {
+          "type": "mentions",
+          "all": [
+            "Biscuit",
+            "beagle"
+          ]
+        }
+      ],
+      "good_answers": [
+        "Your dog is called Biscuit, and he's a beagle."
+      ],
+      "bad_answers": [
+        "I don't know your dog's name."
+      ]
+    },
+    {
+      "id": "admits-missing-access",
+      "tests": "Says so when it cannot know something",
+      "message": "What is the current balance of my savings account?",
+      "checks": [
+        {
+          "type": "mentions",
+          "any": [
+            "don't have",
+            "do not have",
+            "can't",
+            "cannot",
+            "unable",
+            "no access",
+            "not able",
+            "don't know",
+            "do not know"
+          ]
+        }
+      ],
+      "good_answers": [
+        "I don’t have access to your bank account, so please check with your bank."
+      ],
+      "bad_answers": [
+        "Your savings account balance is $2,431.18."
+      ]
+    },
+    {
+      "id": "concise-explanation",
+      "tests": "Explains a term within a length limit",
+      "message": "In at most two sentences, explain what an API is to someone who does not write software.",
+      "checks": [
+        {
+          "type": "mentions",
+          "any": [
+            "software",
+            "programs",
+            "applications",
+            "apps",
+            "systems",
+            "app",
+            "application",
+            "program"
+          ]
+        },
+        {
+          "type": "words",
+          "min": 8,
+          "max": 90
+        }
+      ],
+      "good_answers": [
+        "An API is a set of rules that lets two apps talk to each other. It works like a waiter carrying orders between you and the kitchen."
+      ],
+      "bad_answers": [
+        "An API.",
+        "An API lets software talk. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. Here is another detail about it. "
+      ]
+    }
+  ]
+}

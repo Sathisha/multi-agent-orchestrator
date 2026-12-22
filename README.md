@@ -207,6 +207,7 @@ Every route except login, registration, token refresh and `/health` needs `Autho
 | [Memory](docs/MEMORY.md) | Agent memory and embeddings |
 | [API](API.md) | REST API overview |
 | [Deployment](DEPLOYMENT.md), [Docker Images](DOCKER_IMAGES.md) | Running it for real |
+| [Template evals](docs/EVALS.md) | Checking the agent templates against real models |
 | [SOUP register](docs/SOUP.md) | Every third-party package and image, generated from the lock files |
 
 ## 📄 License & Attribution
