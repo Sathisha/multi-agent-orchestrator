@@ -436,3 +436,19 @@ async def test_gemini_sends_function_responses_back():
     }
     assert "toolConfig" not in bodies[0]
     assert response.content == "Paris 12C, Pune 31C." and response.tool_calls == []
+
+
+@pytest.mark.asyncio
+async def test_gemini_cost_includes_thinking_and_cached_tokens():
+    provider = _gemini_provider({
+        "candidates": [{"content": {"role": "model", "parts": [{"text": "4"}]}, "finishReason": "STOP"}],
+        "usageMetadata": {
+            "promptTokenCount": 1000, "cachedContentTokenCount": 400,
+            "candidatesTokenCount": 100, "thoughtsTokenCount": 900, "totalTokenCount": 2000,
+        },
+    }, [])
+    response = await provider.generate_response(
+        LLMRequest(messages=[LLMMessage(role="user", content="2+2?")], model="gemini-2.5-flash")
+    )
+    assert response.usage.completion_tokens == 1000 and response.usage.total_tokens == 2000
+    assert response.usage.cost == pytest.approx((600 * 0.30 + 400 * 0.03 + 1000 * 2.50) / 1_000_000)

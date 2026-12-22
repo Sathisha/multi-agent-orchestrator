@@ -6,6 +6,7 @@ import openai
 from openai import AsyncOpenAI
 
 from .tools import apply_openai_tool_params, from_openai_message, to_openai_messages
+from .pricing import call_cost
 from .structured_output import apply_openai_output_params
 from .base import (
     BaseLLMProvider, 
@@ -36,15 +37,6 @@ class OpenAIConfig(LLMProviderConfig):
 
 class OpenAIProvider(BaseLLMProvider):
     """OpenAI LLM provider implementation."""
-    
-    # Token pricing per 1K tokens (as of late 2023)
-    TOKEN_PRICING = {
-        "gpt-4": {"input": 0.03, "output": 0.06},
-        "gpt-4-32k": {"input": 0.06, "output": 0.12},
-        "gpt-4-turbo-preview": {"input": 0.01, "output": 0.03},
-        "gpt-3.5-turbo": {"input": 0.0015, "output": 0.002},
-        "gpt-3.5-turbo-16k": {"input": 0.003, "output": 0.004},
-    }
     
     def __init__(self, config: OpenAIConfig, credentials: Dict[str, Any]):
         super().__init__(config, credentials)
@@ -247,64 +239,17 @@ class OpenAIProvider(BaseLLMProvider):
             }
     
     async def estimate_cost(self, request: LLMRequest) -> Optional[float]:
-        """Estimate request cost based on token usage."""
-        try:
-            # Estimate input tokens
-            input_text = " ".join([msg.content for msg in request.messages])
-            estimated_input_tokens = len(input_text) // 4  # Rough estimation
-            
-            # Estimate output tokens (use max_tokens as upper bound)
-            estimated_output_tokens = request.max_tokens
-            
-            # Get pricing for model
-            model_key = self._get_model_pricing_key(request.model)
-            if model_key not in self.TOKEN_PRICING:
-                return None
-            
-            pricing = self.TOKEN_PRICING[model_key]
-            
-            # Calculate cost (pricing is per 1K tokens)
-            input_cost = (estimated_input_tokens / 1000) * pricing["input"]
-            output_cost = (estimated_output_tokens / 1000) * pricing["output"]
-            
-            return input_cost + output_cost
-            
-        except Exception:
-            return None
-    
+        """Estimate request cost (upper bound for output: max_tokens), or None if the price is unknown."""
+        input_text = " ".join([msg.content or "" for msg in request.messages])
+        return call_cost("openai", request.model, len(input_text) // 4, request.max_tokens or 0)
+
     def _calculate_cost(self, model: str, usage) -> Optional[float]:
-        """Calculate actual cost based on usage."""
+        """Cost of a call from its reported usage, or None if the price is unknown."""
         if not usage:
             return None
-        
-        try:
-            model_key = self._get_model_pricing_key(model)
-            if model_key not in self.TOKEN_PRICING:
-                return None
-            
-            pricing = self.TOKEN_PRICING[model_key]
-            
-            # Calculate cost (pricing is per 1K tokens)
-            input_cost = (usage.prompt_tokens / 1000) * pricing["input"]
-            output_cost = (usage.completion_tokens / 1000) * pricing["output"]
-            
-            return input_cost + output_cost
-            
-        except Exception:
-            return None
-    
-    def _get_model_pricing_key(self, model: str) -> str:
-        """Get pricing key for model."""
-        # Map model names to pricing keys
-        if "gpt-4-turbo" in model:
-            return "gpt-4-turbo-preview"
-        elif "gpt-4-32k" in model:
-            return "gpt-4-32k"
-        elif "gpt-4" in model:
-            return "gpt-4"
-        elif "gpt-3.5-turbo-16k" in model:
-            return "gpt-3.5-turbo-16k"
-        elif "gpt-3.5-turbo" in model:
-            return "gpt-3.5-turbo"
-        else:
-            return model  # Return as-is if no mapping found
+        details = getattr(usage, "prompt_tokens_details", None)
+        return call_cost(
+            "openai", model, usage.prompt_tokens or 0, usage.completion_tokens or 0,
+            cached_tokens=getattr(details, "cached_tokens", None) or 0,
+            cache_write_tokens=getattr(details, "cache_write_tokens", None) or 0,
+        )

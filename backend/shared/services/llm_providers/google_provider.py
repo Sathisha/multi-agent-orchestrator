@@ -10,6 +10,7 @@ except ImportError:
     raise ImportError("google-genai package is required. Install with: pip install google-genai")
 
 from .tools import from_gemini_response, gemini_tool_config_kwargs, to_gemini_contents
+from .pricing import call_cost
 from .structured_output import gemini_output_config_kwargs
 from .base import (
     BaseLLMProvider,
@@ -39,14 +40,6 @@ class GoogleConfig(LLMProviderConfig):
 
 class GoogleProvider(BaseLLMProvider):
     """Google Gemini LLM provider implementation via official SDK."""
-    
-    # Token pricing per 1M tokens (approximate)
-    TOKEN_PRICING = {
-        "gemini-1.5-pro": {"input": 1.25, "output": 5.00},
-        "gemini-1.5-flash": {"input": 0.075, "output": 0.30},
-        "gemini-2.0-flash": {"input": 0.075, "output": 0.30},
-        "gemini-pro": {"input": 0.50, "output": 1.50},
-    }
     
     def __init__(self, config: GoogleConfig, credentials: Dict[str, Any]):
         super().__init__(config, credentials)
@@ -180,19 +173,25 @@ class GoogleProvider(BaseLLMProvider):
                     error_code="NO_CONTENT"
                 )
             
-            # Extract usage metadata
-            prompt_tokens = 0
-            completion_tokens = 0
-            total_tokens = 0
-            
-            if hasattr(response, 'usage_metadata'):
-                usage = response.usage_metadata
-                prompt_tokens = getattr(usage, 'prompt_token_count', 0)
-                completion_tokens = getattr(usage, 'candidates_token_count', 0)
-                total_tokens = getattr(usage, 'total_token_count', 0)
-            
-            # Calculate cost
-            cost = self._calculate_cost(request.model, prompt_tokens, completion_tokens)
+            # Extract usage metadata. Thinking tokens are billed as output but
+            # reported apart from the candidates' tokens.
+            usage = getattr(response, 'usage_metadata', None)
+            prompt_tokens = (
+                (getattr(usage, 'prompt_token_count', None) or 0)
+                + (getattr(usage, 'tool_use_prompt_token_count', None) or 0)
+            )
+            completion_tokens = (
+                (getattr(usage, 'candidates_token_count', None) or 0)
+                + (getattr(usage, 'thoughts_token_count', None) or 0)
+            )
+            total_tokens = getattr(usage, 'total_token_count', None) or (prompt_tokens + completion_tokens)
+
+            cost = None
+            if usage is not None:
+                cost = call_cost(
+                    "google", model_name, prompt_tokens, completion_tokens,
+                    cached_tokens=getattr(usage, 'cached_content_token_count', None) or 0,
+                )
             
             llm_usage = LLMUsage(
                 prompt_tokens=prompt_tokens,
@@ -301,29 +300,6 @@ class GoogleProvider(BaseLLMProvider):
         return model
     
     async def estimate_cost(self, request: LLMRequest) -> Optional[float]:
-        """Estimate request cost."""
-        try:
-            input_text = " ".join([msg.content for msg in request.messages])
-            estimated_input_tokens = len(input_text) // 4
-            estimated_output_tokens = request.max_tokens
-            return self._calculate_cost(request.model, estimated_input_tokens, estimated_output_tokens)
-        except Exception:
-            return None
-            
-    def _calculate_cost(self, model: str, prompt_tokens: int, completion_tokens: int) -> Optional[float]:
-        try:
-            simple_name = self._resolve_model_name(model) 
-            pricing = None
-            for key in self.TOKEN_PRICING:
-                if key in simple_name:
-                    pricing = self.TOKEN_PRICING[key]
-                    break
-            
-            if not pricing:
-                return None
-            
-            input_cost = (prompt_tokens / 1_000_000) * pricing["input"]
-            output_cost = (completion_tokens / 1_000_000) * pricing["output"]
-            return input_cost + output_cost
-        except Exception:
-            return None
+        """Estimate request cost (upper bound for output: max_tokens), or None if the price is unknown."""
+        input_text = " ".join([msg.content or "" for msg in request.messages])
+        return call_cost("google", self._resolve_model_name(request.model), len(input_text) // 4, request.max_tokens or 0)

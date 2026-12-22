@@ -13,12 +13,16 @@ from shared.services.llm_providers.base import (
     LLMValidationError,
 )
 from shared.services.model_router import (
+    CostBudgetExceeded,
+    CostUnknown,
     ModelRoutingConfigError,
     RunModels,
     TokenBudgetExceeded,
     check_routing_config,
+    parse_cost_budget,
     parse_fallback_model,
     parse_token_budget,
+    format_usd,
 )
 
 from .test_agent_runtime import _call, _executor, _response, _tool_service
@@ -233,3 +237,111 @@ async def test_executor_refuses_invalid_routing_config():
         result = await executor._execute_agent_logic(context)
     assert result.status == ExecutionStatus.FAILED
     assert "fallback_model" in result.error_message
+
+
+# ------------------------------------------------------------ cost budget
+
+
+@pytest.mark.parametrize("value,expected", [
+    (None, None), ("", None), (0, None), ("0", None), (0.5, 0.5), ("0.50", 0.5), (2, 2.0),
+])
+def test_parse_cost_budget(value, expected):
+    assert parse_cost_budget(value) == expected
+
+
+@pytest.mark.parametrize("value", [-1, True, False, "lots", "nan", float("inf"), 10**6, [1]])
+def test_parse_cost_budget_refuses(value):
+    with pytest.raises(ModelRoutingConfigError):
+        parse_cost_budget(value)
+
+
+def test_format_usd():
+    assert [format_usd(v) for v in (0, 0.5, 0.015, 0.00012, 12)] == ["$0.00", "$0.50", "$0.015", "$0.00012", "$12.00"]
+
+
+def test_cost_budget_needs_priced_models():
+    gemma = {"llm_provider": "openai", "model_name": "gemma-4-12b"}
+    check_routing_config({**gemma, "max_total_tokens": 1000})
+    check_routing_config({"max_cost_usd": 0.5, "llm_provider": "Google Gemini", "model_name": "gemini-2.5-pro",
+                          "fallback_model": {"llm_provider": "ollama", "model_name": "llama3.2"}})
+    with pytest.raises(ModelRoutingConfigError, match="openai/gemma-4-12b has none"):
+        check_routing_config({**gemma, "max_cost_usd": 0.5})
+    with pytest.raises(ModelRoutingConfigError, match="openai/gemma-4-12b has none"):
+        check_routing_config({"max_cost_usd": 0.5, "llm_provider": "openai", "model_name": "gpt-4o",
+                              "fallback_model": gemma})
+
+
+async def test_cost_budget_stops_the_next_call():
+    service = _service(_priced("a", 10, 0.006), _priced("b", 10, 0.006), _priced("c", 10, 0.006))
+    models = RunModels(service, max_cost_usd=0.01)
+    await models.generate([], PRIMARY)
+    await models.generate([], PRIMARY)  # starts at $0.006
+    with pytest.raises(CostBudgetExceeded, match=r"used \$0.012 of its \$0.01"):
+        await models.generate_response([], PRIMARY)
+    assert service.generate_response.await_count == 0
+
+
+async def test_cost_budget_refuses_unpriced_model_before_calling_it():
+    service = _service(_response("never"))
+    models = RunModels(service, max_cost_usd=1)
+    with pytest.raises(CostUnknown):
+        await models.generate([], PRIMARY.model_copy(update={"model": "gemma-4-12b"}))
+    assert service.generate.await_count == 0
+
+
+async def test_cost_budget_refuses_unpriced_fallback():
+    service = _service(LLMConnectionError("down", provider="openai"), _response("never"))
+    models = RunModels(service, FALLBACK.model_copy(update={"model": "claude-unknown"}), {}, max_cost_usd=1)
+    with pytest.raises(CostUnknown):
+        await models.generate([], PRIMARY)
+    assert service.generate.await_count == 1
+
+
+async def test_cost_budget_stops_after_a_call_without_cost():
+    models = RunModels(_service(_response("no usage"), _response("never")), max_cost_usd=1)
+    await models.generate([], PRIMARY)
+    with pytest.raises(CostUnknown):
+        await models.generate([], PRIMARY)
+
+
+async def test_spending_before_a_pause_counts():
+    before = RunModels(_service(_priced("a", 60, 0.02)))
+    await before.generate([], PRIMARY)
+
+    for budget, error in (({"max_total_tokens": 50}, TokenBudgetExceeded), ({"max_cost_usd": 0.01}, CostBudgetExceeded)):
+        after = RunModels(_service(_response("never")), **budget)
+        after.add_spent(before.spent())
+        with pytest.raises(error):
+            await after.generate([], PRIMARY)
+
+
+async def test_executor_fails_run_over_cost_budget_and_records_what_it_spent():
+    from shared.services.agent_executor import ExecutionStatus
+
+    executor, context, settings = _executor()
+    _with_config(executor, llm_provider="openai", model_name="gpt-4o", max_cost_usd=0.001)
+    executor.llm_service.generate = AsyncMock(side_effect=[
+        _priced("", 10, 0.002).model_copy(update={"tool_calls": [_call(expression="2+2")], "finish_reason": "tool_calls"}),
+        _priced("never", 15, 0.002),
+    ])
+    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
+         patch("shared.services.tool_executor.ToolExecutorService", return_value=_tool_service(4)):
+        result = await executor._execute_agent_logic(context)
+    assert result.status == ExecutionStatus.FAILED
+    assert "Cost budget exceeded" in result.error_message
+    assert (result.tokens_used, result.cost) == (10, 0.002)
+    assert executor.llm_service.generate.await_count == 1
+
+
+async def test_run_resumed_after_an_approval_keeps_its_spending():
+    from shared.services.agent_runtime import _LoopState
+
+    executor, context, settings = _executor()
+    _with_config(executor, llm_provider="openai", model_name="gpt-4o", max_cost_usd=0.01)
+    state = {"mode": "native", "user_content": "2+2?", "loop": _LoopState(transcript=[]).to_checkpoint(),
+             "spent": {"tokens": 40, "cost": 0.02}}
+    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
+         patch("shared.services.tool_executor.ToolExecutorService", return_value=_tool_service(4)):
+        result = await executor._execute_agent_logic(context, resume_state=state)
+    assert "Cost budget exceeded: the run used $0.02 of its $0.01" in result.error_message
+    assert (result.tokens_used, result.cost) == (40, 0.02)

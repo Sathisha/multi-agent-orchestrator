@@ -83,13 +83,16 @@ Agents are the autonomous workers that execute tasks.
 7. **Tools**: Select tools the agent can use (e.g., `web_search`, `calculator`). Built-in tools always work; tools you write yourself only run when an admin has enabled custom tools (see [TOOLS.md](TOOLS.md)).
 8. Click **Create Agent**.
 
-### 🔁 Fallback Model and Token Budget
+### 🔁 Fallback Model, Token Budget and Cost Budget
 On the agent's **Configuration** tab:
 
 - **Fallback Model**: if the main model fails with a provider error (unreachable, rate limited, credentials refused, server error), the call is repeated on this model and the rest of the run stays on it. Requests the model rejects as invalid are not retried. The run result says so under `model_fallback` (`from`, `to`, `reason`). The fallback model's API key comes from its entry under **Models**.
 - **Token Budget per Run**: every model call of one run counts (tool selection, each tool-calling step and the answer). Once the budget is used up, the next call doesn't start and the run fails with "Token budget exceeded". A call already running finishes, so a run can end slightly over budget.
+- **Cost Budget per Run (USD)**: the same rule for money. Each call is priced from the providers' published prices, and once the total reaches the budget the next call doesn't start and the run fails with "Cost budget exceeded". Keep some margin: the call that crosses the budget still finishes, and costs are estimates of the standard rate. Models without a known price (Azure OpenAI deployments, OpenAI-compatible local servers, models missing from `backend/shared/services/llm_providers/pricing.py`) can't be used with a cost budget, neither as the main model nor as the fallback; set a token budget for them. Ollama models cost nothing.
 
-In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."}` and `max_total_tokens`. A workflow node's config can set either to override the agent's for that step, as it can for `model_name`.
+Both budgets apply to one agent run, so in a workflow each step has its own. Calls made before a run paused for a tool approval count.
+
+In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."}`, `max_total_tokens` and `max_cost_usd`. A workflow node's config can set any of them to override the agent's for that step, as it can for `model_name`.
 
 ### 🧠 Memory
 Agents remember earlier conversations in the same session. Open an agent and choose the **Memory** tab to see what it has stored. Users who can manage agents can delete a single memory or **Clear all**. To stop an agent storing memories, turn off **Context Memory Enabled** on the **Configuration** tab. See [MEMORY.md](MEMORY.md).

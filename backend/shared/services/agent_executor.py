@@ -39,6 +39,7 @@ from .llm_providers.base import LLMMessage, LLMToolsNotSupportedError
 from .model_router import (
     ModelRoutingConfigError,
     RunModels,
+    parse_cost_budget,
     parse_fallback_model,
     parse_token_budget,
 )
@@ -474,6 +475,7 @@ class AgentExecutorService(BaseService):
     async def _execute_agent_logic_traced(self, context: AgentExecutionContext) -> AgentExecutionResult:
         logger.info(f"[EXEC-LOGIC] Starting execution logic for {context.execution_id}")
         start_time = time.time()
+        llm: Optional[RunModels] = None
         try:
             logger.debug(f"[EXEC-LOGIC] Fetching agent {context.agent_id}")
             agent = await self._get_agent(context.agent_id)
@@ -654,6 +656,7 @@ class AgentExecutorService(BaseService):
                         "mode": "native",
                         "loop": loop_result.paused.checkpoint,
                         "user_content": user_content,
+                        "spent": llm.spent(),
                     })
                 llm_response = loop_result.response
                 native_usage = loop_result.usage
@@ -681,7 +684,7 @@ class AgentExecutorService(BaseService):
             return await self._blocked_result(context, start_time, e)
 
         except Exception as e:
-            return await self._failed_result(context, start_time, e)
+            return await self._failed_result(context, start_time, e, llm=llm)
         finally:
             logger.debug(f"[EXEC-LOGIC] Cleaning up execution {context.execution_id}")
             self._cleanup_execution(context.execution_id)
@@ -726,14 +729,15 @@ class AgentExecutorService(BaseService):
         return agent_config, custom_creds, raw_provider
 
     async def _run_models(self, agent: Agent, context: AgentExecutionContext, agent_config) -> RunModels:
-        """The run's model calls, with the agent's fallback model and token budget (model_router.py).
+        """The run's model calls, with the agent's fallback model and budgets (model_router.py).
 
         A workflow node's config overrides the agent's, as for the model itself.
         """
         merged_config = {**(agent.config or {}), **(context.config or {})}
         try:
             fallback = parse_fallback_model(merged_config.get("fallback_model"))
-            budget = parse_token_budget(merged_config.get("max_total_tokens"))
+            token_budget = parse_token_budget(merged_config.get("max_total_tokens"))
+            cost_budget = parse_cost_budget(merged_config.get("max_cost_usd"))
         except ModelRoutingConfigError as e:
             raise ValueError(f"Agent model settings are invalid: {e}") from e
         fallback_config = fallback_creds = None
@@ -742,7 +746,8 @@ class AgentExecutorService(BaseService):
                 "model": fallback.model_name, "llm_provider": fallback.llm_provider,
             })
             fallback_creds = await self._model_credentials(fallback.llm_provider, fallback.model_name)
-        return RunModels(self.llm_service, fallback_config, fallback_creds, max_total_tokens=budget)
+        return RunModels(self.llm_service, fallback_config, fallback_creds,
+                         max_total_tokens=token_budget, max_cost_usd=cost_budget)
 
     async def _model_credentials(self, raw_provider: str, model_name: str) -> Optional[Dict[str, Any]]:
         """Credentials for a configured LLM model (matched by provider and name), or None."""
@@ -953,12 +958,16 @@ class AgentExecutorService(BaseService):
         await self._update_execution_result(result)
         return result
 
-    async def _failed_result(self, context, start_time, e: Exception) -> AgentExecutionResult:
+    async def _failed_result(self, context, start_time, e: Exception, llm=None) -> AgentExecutionResult:
         logger.error(f"[EXEC-LOGIC] Execution {context.execution_id} failed: {e}", exc_info=True)
+        # What the run spent before it failed, e.g. when it ran out of budget.
+        called_model = llm is not None and llm.used_tokens > 0
         result = AgentExecutionResult(
             execution_id=context.execution_id,
             status=ExecutionStatus.FAILED,
             error_message=str(e),
+            tokens_used=llm.used_tokens if called_model else None,
+            cost=llm.used_cost if called_model else None,
             execution_time_ms=int((time.time() - start_time) * 1000),
             completed_at=datetime.utcnow()
         )
@@ -1032,6 +1041,7 @@ class AgentExecutorService(BaseService):
     async def _resume_native_traced(self, context: AgentExecutionContext,
                                     state: Dict[str, Any]) -> AgentExecutionResult:
         start_time = time.time()
+        llm: Optional[RunModels] = None
         try:
             agent = await self._get_agent(context.agent_id)
             if not agent:
@@ -1049,8 +1059,9 @@ class AgentExecutorService(BaseService):
             }
             agent_config, custom_creds, _ = await self._resolve_model(agent, context)
             llm = await self._run_models(agent, context, agent_config)
-            # Calls made before the pause count towards the run's cost.
-            llm.add_cost(((state.get("loop") or {}).get("usage") or {}).get("cost"))
+            # Calls made before the pause count towards the run's budgets and cost.
+            earlier = (state.get("loop") or {}).get("usage") or {}  # runs paused by older versions
+            llm.add_spent(state.get("spent") or {"tokens": earlier.get("total_tokens"), "cost": earlier.get("cost")})
             gate = await self._tool_gate(context)
             loop_result = await asyncio.wait_for(
                 self._run_native_tool_loop(
@@ -1063,7 +1074,7 @@ class AgentExecutorService(BaseService):
             if loop_result.paused:
                 return await self._pause_for_approval(
                     context, start_time, loop_result.paused.request,
-                    {**state, "loop": loop_result.paused.checkpoint},
+                    {**state, "loop": loop_result.paused.checkpoint, "spent": llm.spent()},
                 )
             llm_response, repair_tokens = loop_result.response, 0
             if agent_config.output_schema:
@@ -1081,7 +1092,7 @@ class AgentExecutorService(BaseService):
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)
         except Exception as e:
-            return await self._failed_result(context, start_time, e)
+            return await self._failed_result(context, start_time, e, llm=llm)
         finally:
             self._cleanup_execution(context.execution_id)
 
