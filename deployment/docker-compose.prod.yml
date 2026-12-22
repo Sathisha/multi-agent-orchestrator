@@ -253,7 +253,7 @@ services:
 
   # Kong API Gateway
   kong:
-    image: kong:3.4@sha256:6191ddb4bbeb6632bbf5192c93bdcfa9fd76ab03855e156152b369490cf3112b
+    image: kong:3.9@sha256:f39e2df1b00f104c8c430f423e6753b669a901da7bb420803524dafdf6594683
     profiles: ["extras"]
     container_name: ai-agent-framework-kong
     environment:
