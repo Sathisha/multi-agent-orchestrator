@@ -49,7 +49,9 @@ The `SECURITY_KEYCLOAK_*` variables are not used for login: sign-in is the backe
 
 ## LLM providers and embeddings
 
-Provider API keys for agents are entered per model on the **Models** page and stored encrypted. These variables cover embeddings and Ollama:
+Provider API keys for agents are entered per model on the **Models** page and stored encrypted. For an OpenAI-compatible server such as LM Studio or vLLM, choose the provider `openai` and enter the server's address, including `/v1`, as **API Base** (for example `http://host.docker.internal:1234/v1`); the API key can be any text if the server doesn't check it. Leave **API Base** empty for OpenAI itself.
+
+These variables cover embeddings and Ollama:
 
 | Variable | Default | Meaning |
 |---|---|---|

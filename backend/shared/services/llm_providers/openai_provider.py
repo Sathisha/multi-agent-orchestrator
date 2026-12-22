@@ -71,6 +71,10 @@ class OpenAIProvider(BaseLLMProvider):
         # Extract credentials
         self.api_key = credentials.get("api_key")
         self.organization = credentials.get("organization", config.organization)
+        # The model's API Base; None leaves it to OPENAI_BASE_URL or OpenAI itself
+        self.base_url = (credentials.get("base_url") or "").strip().rstrip("/") or None
+        if self.base_url == "https://api.openai.com":
+            self.base_url += "/v1"
         
         if not self.api_key:
             raise LLMError(
@@ -86,6 +90,7 @@ class OpenAIProvider(BaseLLMProvider):
             self._client = AsyncOpenAI(
                 api_key=self.api_key,
                 organization=self.organization,
+                base_url=self.base_url,
                 timeout=self.config.timeout
             )
             
