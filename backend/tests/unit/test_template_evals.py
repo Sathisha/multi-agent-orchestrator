@@ -128,6 +128,13 @@ async def test_runs_the_template_through_the_executor(monkeypatch, template):
         assert (config.temperature, config.max_tokens) == (defaults.temperature, defaults.max_tokens)
 
 
+async def test_repeats_every_case(monkeypatch):
+    calls = _answering(monkeypatch, lambda *a, **k: _response("READY"))
+    results = await run_set(SETS["custom-agent"], "openai", "x", repeat=3)
+    assert [r.case for r in results] == [c.id for c in SETS["custom-agent"].cases for _ in range(3)]
+    assert calls.await_count == 12
+
+
 async def test_a_wrong_answer_and_a_failed_run_are_told_apart(monkeypatch):
     def generate(messages, config, **_):
         if "READY" in messages[-1]["content"]:
@@ -185,5 +192,5 @@ def test_command_writes_the_report_and_summary(monkeypatch, tmp_path):
     assert data["passed"] is False
     assert [r["passed"] for r in data["results"]] == [True, False, False, False]
     text = summary.read_text()
-    assert "1 of 4 cases passed, 40 tokens, cost unknown" in text
+    assert "1 of 4 runs passed, 40 tokens, cost unknown" in text
     assert re.search(r"^\| custom-agent \| 1 of 4 \|", text, re.MULTILINE)

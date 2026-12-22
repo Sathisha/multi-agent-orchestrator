@@ -55,7 +55,7 @@ class AgentTemplateService:
             default_config=AgentConfig(
                 name="Content Generator",
                 model="claude-3-opus",
-                system_prompt="You are a creative content generator. Create engaging, well-structured content based on user requirements.",
+                system_prompt="You are a creative content generator. Create engaging, well-structured content based on user requirements. Follow the requested format exactly. Return only the content itself, with no introduction or closing remarks.",
                 temperature=0.9,
                 max_tokens=4000,
                 tools=["content_formatter", "style_analyzer"],

@@ -24,6 +24,13 @@ def _fraction(value: str) -> float:
     return number
 
 
+def _count(value: str) -> int:
+    number = int(value)
+    if number < 1:
+        raise argparse.ArgumentTypeError("must be at least 1")
+    return number
+
+
 def gate(results: Dict[str, List[CaseResult]], min_pass_rate: float) -> List[str]:
     """Why the evaluation fails; empty means it passes."""
     reasons = []
@@ -44,7 +51,7 @@ def summary_markdown(model: str, results: Dict[str, List[CaseResult]], reasons: 
     lines = [
         f"## Template evals: {model}",
         "",
-        f"{'Failed' if reasons else 'Passed'}. {sum(c.passed for c in cases)} of {len(cases)} cases passed, "
+        f"{'Failed' if reasons else 'Passed'}. {sum(c.passed for c in cases)} of {len(cases)} runs passed, "
         f"{sum(c.tokens for c in cases)} tokens, {cost}.",
         "",
         "| Template | Passed | Problems |",
@@ -74,7 +81,7 @@ async def _run(args, sets) -> int:
     results = {}
     for template in args.template or sorted(sets):
         print(template, flush=True)
-        results[template] = await run_set(sets[template], provider, model, on_result=_print_result)
+        results[template] = await run_set(sets[template], provider, model, args.repeat, on_result=_print_result)
 
     reasons = gate(results, args.min_pass_rate)
     print()
@@ -98,6 +105,7 @@ def main(argv=None) -> int:
     parser = argparse.ArgumentParser(prog="python -m evals", description="Run the agent template evaluation sets")
     parser.add_argument("--model", required=True, type=parse_model, help="provider/model, e.g. ollama/llama3.2")
     parser.add_argument("--template", action="append", choices=sorted(sets), help="only this template (repeatable)")
+    parser.add_argument("--repeat", type=_count, default=1, help="runs of each case (default: 1)")
     parser.add_argument("--min-pass-rate", type=_fraction, default=0.75, help="per template (default: 0.75)")
     parser.add_argument("--report", type=Path, help="write every answer and result to this JSON file")
     parser.add_argument("--summary", type=Path, help="append a Markdown table to this file")

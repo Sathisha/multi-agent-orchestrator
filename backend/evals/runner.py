@@ -110,12 +110,16 @@ async def run_case(executor: EvalExecutor, template_id: str, case: EvalCase) -> 
     return result
 
 
-async def run_set(eval_set: EvalSet, provider: str, model: str, on_result=None) -> List[CaseResult]:
+async def run_set(
+    eval_set: EvalSet, provider: str, model: str, repeat: int = 1, on_result=None
+) -> List[CaseResult]:
+    """Runs every case ``repeat`` times; one result per run."""
     executor = EvalExecutor(template_agent(eval_set.template, provider, model))
     results = []
     for case in eval_set.cases:
-        result = await run_case(executor, eval_set.template, case)
-        results.append(result)
-        if on_result:
-            on_result(result)
+        for _ in range(repeat):
+            result = await run_case(executor, eval_set.template, case)
+            results.append(result)
+            if on_result:
+                on_result(result)
     return results

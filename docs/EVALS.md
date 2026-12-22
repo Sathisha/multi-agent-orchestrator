@@ -21,18 +21,19 @@ GUARDRAILS_CLASSIFIER=none GUARDRAILS_ALLOW_RULES_ONLY=true OLLAMA_BASE_URL=http
 | Option | Default | Meaning |
 |---|---|---|
 | `--template ID` | all | Only this template; can be repeated |
-| `--min-pass-rate` | `0.75` | Share of a template's cases that must pass |
+| `--repeat` | `1` | Runs of each case |
+| `--min-pass-rate` | `0.75` | Share of a template's runs that must pass |
 | `--report FILE` | none | Write every answer and result as JSON |
 | `--summary FILE` | none | Append a Markdown table |
 
-The command exits with 1 if a template is below the pass rate, or if any run failed or was blocked. Models don't answer the same way every time, so one failed case out of four is tolerated.
+The command exits with 1 if a template is below the pass rate, or if any run failed or was blocked. Models don't answer the same way every time, so a quarter of a template's runs may miss a check, and CI runs each case three times.
 
 ## In CI
 
 `.github/workflows/template-evals.yml` runs one job per model:
 
 - **Pull requests** that change the templates or the evals: `ollama/llama3.2` on the runner. No keys, no cost.
-- **Weekly and by hand:** every model in the repository variable `EVAL_MODELS`, for example `ollama/llama3.2 openai/gpt-4o-mini anthropic/claude-haiku-4-5`. Without the variable it is `ollama/llama3.2` only. Add the keys as repository secrets with the names above. Hosted models cost money: a run is 20 short questions per model.
+- **Weekly and by hand:** every model in the repository variable `EVAL_MODELS`, for example `ollama/llama3.2 anthropic/claude-sonnet-4-6`. Without the variable it is `ollama/llama3.2` only. Add the keys as repository secrets with the names above. Hosted models cost money: a run is 60 short questions per model (20 cases, three times each).
 
 The answers of a run are in its `eval-report` artifact.
 

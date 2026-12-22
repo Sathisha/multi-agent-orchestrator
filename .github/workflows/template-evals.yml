@@ -1,7 +1,7 @@
 # Runs the agent templates' evaluation sets (backend/evals, docs/EVALS.md) against real models.
 #
 # Weekly and by hand: every model in the repository variable EVAL_MODELS, a space-separated list
-# such as "ollama/llama3.2 openai/gpt-4o-mini". Hosted models need their key as a repository
+# such as "ollama/llama3.2 anthropic/claude-sonnet-4-6". Hosted models need their key as a repository
 # secret: OPENAI_API_KEY, ANTHROPIC_API_KEY or GEMINI_API_KEY.
 # On pull requests that touch the templates or the evals: only ollama/llama3.2, which runs on the
 # runner itself, so a pull request never uses the keys or costs anything.
@@ -84,7 +84,7 @@ jobs:
           ANTHROPIC_API_KEY: ${{ github.event_name != 'pull_request' && secrets.ANTHROPIC_API_KEY || '' }}
           GEMINI_API_KEY: ${{ github.event_name != 'pull_request' && secrets.GEMINI_API_KEY || '' }}
         run: |
-          uv run --frozen --no-dev python -m evals --model "$MODEL" \
+          uv run --frozen --no-dev python -m evals --model "$MODEL" --repeat 3 \
             --report eval-report.json --summary "$GITHUB_STEP_SUMMARY"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
