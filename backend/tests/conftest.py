@@ -230,6 +230,7 @@ def rules_only_guardrails(monkeypatch):
     guardrails = get_settings().guardrails
     monkeypatch.setattr(guardrails, "classifier", "none")
     monkeypatch.setattr(guardrails, "allow_rules_only", True)
+    monkeypatch.setattr(guardrails, "injection_classifier", "none")
 
 
 @pytest.fixture(scope="function", autouse=True)

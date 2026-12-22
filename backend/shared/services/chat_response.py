@@ -7,12 +7,13 @@ approval, which post their reply to the chat later.
 import ast
 import json
 import logging
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.models.chat import ChatMessage, MessageRole
+from shared.services.tool_approval import describe_waiting
 
 logger = logging.getLogger(__name__)
 
@@ -91,10 +92,9 @@ def awaiting_approval_message(execution: Any) -> Dict[str, Any]:
             continue
         if result.get("awaiting_approval") and isinstance(result.get("approval"), dict):
             approvals.append(result["approval"])
-    names = ", ".join(sorted({a.get("tool_name") or "a tool" for a in approvals})) or "a tool"
     return {
         "content": (
-            f"Waiting for approval to run {names}. Someone with permission to approve tool calls "
+            f"Waiting for {describe_waiting(approvals)}. Someone with permission to approve "
             "has to approve or reject it on the Approvals page; the answer appears here afterwards."
         ),
         "message_metadata": {
@@ -103,6 +103,25 @@ def awaiting_approval_message(execution: Any) -> Dict[str, Any]:
             "chain_execution_id": str(execution.id),
         },
     }
+
+
+def chat_reply(execution: Any) -> Tuple[str, Dict[str, Any]]:
+    """Content and metadata of the chat message for a chain run in its current state."""
+    status = str(getattr(execution.status, "value", execution.status))
+    if status == "awaiting_approval":
+        waiting = awaiting_approval_message(execution)
+        content, metadata = waiting["content"], waiting["message_metadata"]
+    elif status == "completed":
+        content, metadata = response_text_from_output(execution.output_data or {}), {}
+    elif status == "blocked":
+        content = f"This request was blocked by guardrails. {execution.error_message or ''}".strip()
+        metadata = {"error": True, "blocked": True}
+    elif status == "cancelled":
+        content, metadata = execution.error_message or "This request was stopped.", {"rejected": True}
+    else:
+        content = f"Error executing request: {execution.error_message or status}"
+        metadata = {"error": True}
+    return content, metadata
 
 
 async def post_chat_followup(session: AsyncSession, execution: Any) -> Optional[ChatMessage]:
@@ -115,18 +134,7 @@ async def post_chat_followup(session: AsyncSession, execution: Any) -> Optional[
     previous = rows.scalars().first()
     if previous is None:
         return None
-    status = str(getattr(execution.status, "value", execution.status))
-    if status == "awaiting_approval":
-        waiting = awaiting_approval_message(execution)
-        content, metadata = waiting["content"], waiting["message_metadata"]
-    elif status == "completed":
-        content, metadata = response_text_from_output(execution.output_data or {}), {}
-    elif status == "blocked":
-        content = f"This request was blocked by guardrails. {execution.error_message or ''}".strip()
-        metadata = {"error": True, "blocked": True}
-    else:
-        content = f"Error executing request: {execution.error_message or status}"
-        metadata = {"error": True}
+    content, metadata = chat_reply(execution)
     message = ChatMessage(
         session_id=previous.session_id,
         role=MessageRole.ASSISTANT,

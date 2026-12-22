@@ -51,6 +51,7 @@ class ViolationStatsResponse(BaseModel):
 
 class GuardrailsStatusResponse(BaseModel):
     classifier: str
+    injection_classifier: str
     policy_version: str
     pii_mode: str
 
@@ -123,6 +124,11 @@ async def get_violation_stats(
 
 @router.get("/status", response_model=GuardrailsStatusResponse)
 async def guardrails_status(current_user=Depends(get_current_user)):
-    """Which classifier and policy version agent runs are checked against."""
+    """Which classifiers and policy version agent runs are checked against."""
     cfg = get_settings().guardrails
-    return GuardrailsStatusResponse(classifier=cfg.classifier, policy_version=cfg.policy_version, pii_mode=cfg.pii_mode)
+    return GuardrailsStatusResponse(
+        classifier=cfg.classifier,
+        injection_classifier=cfg.injection_classifier,
+        policy_version=cfg.policy_version,
+        pii_mode=cfg.pii_mode,
+    )

@@ -100,6 +100,8 @@ const ChainDetailWorkspace: React.FC = () => {
                 label: node.label,
                 agentId: node.agent_id,
                 nodeType: node.node_type,
+                // Saving the canvas sends these back, so they have to be loaded
+                config: node.config || {},
             },
         }))
         setNodes(flowNodes)
@@ -110,6 +112,7 @@ const ChainDetailWorkspace: React.FC = () => {
             source: edge.source_node_id,
             target: edge.target_node_id,
             label: edge.label,
+            data: { condition: edge.condition || {} },
             animated: true,
             style: edge.condition && Object.keys(edge.condition || {}).length > 0
                 ? { stroke: '#ff9800', strokeDasharray: '5,5', strokeWidth: 2 }
@@ -136,7 +139,7 @@ const ChainDetailWorkspace: React.FC = () => {
         refetchInterval: (query) => {
             const s = query.state.data?.status
             if (s === 'running' || s === 'pending') return 1000
-            // Paused for a tool approval: check now and then for the decision.
+            // Paused for an approval: check now and then for the decision.
             return s === 'awaiting_approval' ? 5000 : false
         },
     })
@@ -153,7 +156,7 @@ const ChainDetailWorkspace: React.FC = () => {
 
                 if (data.node_states && data.node_states[node.id]) {
                     const backendStatus = data.node_states[node.id].toLowerCase();
-                    if (['pending', 'running', 'completed', 'failed', 'blocked', 'awaiting_approval', 'skipped'].includes(backendStatus)) {
+                    if (['pending', 'running', 'completed', 'failed', 'blocked', 'awaiting_approval', 'rejected', 'skipped'].includes(backendStatus)) {
                         status = backendStatus as NodeRunStatus;
                     }
                 }
@@ -169,7 +172,7 @@ const ChainDetailWorkspace: React.FC = () => {
                     }
                 }
 
-                const errorMessage = status === 'failed' || status === 'blocked'
+                const errorMessage = status === 'failed' || status === 'blocked' || status === 'rejected'
                     ? data.error_message || undefined
                     : undefined
 
@@ -320,6 +323,17 @@ const ChainDetailWorkspace: React.FC = () => {
         setAddNodeDialogOpen(false)
     }
 
+    // Add a step where the workflow waits for a person
+    const handleAddApprovalStep = () => {
+        setNodes((nds) => [...nds, {
+            id: `approval-${Date.now()}`,
+            type: 'agentNode',
+            position: { x: 250, y: nds.length * 100 + 50 },
+            data: { label: 'Approval', nodeType: 'approval', config: { on_reject: 'stop' } },
+        }])
+        setAddNodeDialogOpen(false)
+    }
+
     if (isLoading) {
         return (
             <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
@@ -436,9 +450,14 @@ const ChainDetailWorkspace: React.FC = () => {
                     {executionStatus?.status === 'awaiting_approval' && (
                         <Box sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, maxWidth: 560 }}>
                             <AwaitingApprovalNotice
-                                title="This run waits for a tool approval"
+                                title="This run waits for approval"
                                 source={{ approvals: executionStatus.pending_approvals }}
                             />
+                        </Box>
+                    )}
+                    {executionStatus?.status === 'cancelled' && executionStatus.error_message && (
+                        <Box sx={{ position: 'absolute', top: 12, left: 12, right: 12, zIndex: 5, maxWidth: 560 }}>
+                            <Alert severity="warning">{executionStatus.error_message}</Alert>
                         </Box>
                     )}
                     {executionStatus?.status === 'blocked' && (
@@ -522,9 +541,15 @@ const ChainDetailWorkspace: React.FC = () => {
 
             {/* Add Node Dialog */}
             <Dialog open={addNodeDialogOpen} onClose={() => setAddNodeDialogOpen(false)} maxWidth="sm" fullWidth>
-                <DialogTitle>Add Agent Node</DialogTitle>
+                <DialogTitle>Add Node</DialogTitle>
                 <DialogContent>
                     <List>
+                        <ListItemButton onClick={handleAddApprovalStep} divider>
+                            <ListItemText
+                                primary="Approval step"
+                                secondary="The workflow waits here until a person approves or rejects"
+                            />
+                        </ListItemButton>
                         {agents.map((agent) => (
                             <ListItemButton
                                 key={agent.id}

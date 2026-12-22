@@ -13,7 +13,9 @@ dependencies = [
     "uvicorn[standard]>=0.32",
     "python-multipart>=0.0.18",
     # Database and ORM
-    "sqlalchemy>=2.0.36,<2.1",
+    # 2.1 makes psycopg (v3) the default driver for postgresql:// URLs; this app
+    # uses psycopg2. Move the URLs to postgresql+psycopg2:// before raising the cap.
+    "sqlalchemy[asyncio]>=2.0.36,<2.1",
     "alembic>=1.14",
     "psycopg2-binary>=2.9.10",
     "asyncpg>=0.30",

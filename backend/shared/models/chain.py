@@ -28,6 +28,7 @@ class ChainNodeType(str, Enum):
     PARALLEL_JOIN = "parallel_join"
     START = "start"
     END = "end"
+    APPROVAL = "approval"  # pauses the chain until a person approves or rejects
 
 
 class ChainExecutionStatus(str, Enum):
@@ -39,7 +40,7 @@ class ChainExecutionStatus(str, Enum):
     CANCELLED = "cancelled"
     PAUSED = "paused"
     BLOCKED = "blocked"  # stopped by guardrails at an agent node
-    AWAITING_APPROVAL = "awaiting_approval"  # an agent node waits for a tool approval
+    AWAITING_APPROVAL = "awaiting_approval"  # a tool call or an approval step waits for a person
 
 
 class Chain(SystemEntity):

@@ -198,7 +198,7 @@ const ChainCanvas: React.FC<ChainCanvasProps> = ({
                     <Panel position="top-right">
                         <Box sx={{ display: 'flex', gap: 1, backgroundColor: 'white', p: 1, borderRadius: 1, boxShadow: 1 }}>
                             {onAddNode && (
-                                <Tooltip title="Add Agent Node">
+                                <Tooltip title="Add Node">
                                     <IconButton
                                         size="small"
                                         onClick={onAddNode}

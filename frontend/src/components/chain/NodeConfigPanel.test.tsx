@@ -1,0 +1,38 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen } from '@testing-library/react'
+import type { Node } from 'reactflow'
+import { renderWithProviders } from '../../test/render'
+import NodeConfigPanel from './NodeConfigPanel'
+
+const step = (config = {}): Node => ({
+    id: 'approval-1', position: { x: 0, y: 0 }, data: { label: 'Sign-off', nodeType: 'approval', config },
+})
+
+describe('NodeConfigPanel for an approval step', () => {
+    it('saves the reviewer settings and no agent settings', () => {
+        const onSave = vi.fn()
+        renderWithProviders(<NodeConfigPanel node={step({ on_reject: 'continue' })} agents={[]} onClose={vi.fn()} onSave={onSave} />)
+
+        fireEvent.change(screen.getByLabelText('Instructions for the reviewer'), { target: { value: ' Check the tone ' } })
+        fireEvent.change(screen.getByLabelText('Expires after (hours)'), { target: { value: '0' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save & Close' }))
+
+        expect(onSave).toHaveBeenCalledTimes(1)
+        const [id, { data }] = onSave.mock.calls[0]
+        expect(id).toBe('approval-1')
+        expect(data.config).toEqual({ instructions: 'Check the tone', on_reject: 'continue', timeout_hours: 0 })
+        expect(data).not.toHaveProperty('agentId')
+    })
+
+    it('leaves the expiry to the server when empty', () => {
+        const onSave = vi.fn()
+        renderWithProviders(<NodeConfigPanel node={step({ timeout_hours: 4 })} agents={[]} onClose={vi.fn()} onSave={onSave} />)
+
+        fireEvent.change(screen.getByLabelText('Expires after (hours)'), { target: { value: '' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+
+        expect(onSave.mock.calls[0][1].data.config.timeout_hours).toBeUndefined()
+    })
+})

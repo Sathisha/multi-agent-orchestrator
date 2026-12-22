@@ -70,6 +70,12 @@ Guardrails run on every agent run and fail closed. Details in [GUARDRAILS.md](GU
 | `GUARDRAILS_CLASSIFIER` | `llama_guard` | `llama_guard` (local, via Ollama), `openai_moderation` or `none` |
 | `GUARDRAILS_LLAMA_GUARD_MODEL` | `llama-guard3:1b` | Must be pulled into Ollama |
 | `GUARDRAILS_OPENAI_API_KEY` | `OPENAI_API_KEY` | For `openai_moderation` |
+| `GUARDRAILS_INJECTION_CLASSIFIER` | `none` | `prompt_guard` screens retrieved documents, memories and tool results. Needs the `prompt-guard` Compose profile and `HF_TOKEN`; see [GUARDRAILS.md](GUARDRAILS.md#prompt-guard). |
+| `GUARDRAILS_PROMPT_GUARD_MODEL` | `meta-llama/Llama-Prompt-Guard-2-86M` | Model the `prompt-guard` service downloads |
+| `GUARDRAILS_PROMPT_GUARD_URL` | `http://prompt-guard:80` | Prompt Guard server |
+| `GUARDRAILS_PROMPT_GUARD_THRESHOLD` | `0.5` | Malicious score from which an item is dropped |
+| `GUARDRAILS_TIMEOUT_SECONDS` | `15` | Per-check classifier timeout; the run is blocked when it passes |
+| `HF_TOKEN` | empty | Hugging Face read token; only passed to the `prompt-guard` service |
 | `GUARDRAILS_PII_MODE` | `redact` | `redact`, `block` or `allow`; agents can override |
 | `GUARDRAILS_ALLOW_RULES_ONLY` | `false` | Required before `none` is accepted. Local development only. |
 
@@ -95,7 +101,7 @@ To check tool calling against your own models before relying on it, run `backend
 
 ## Tool approvals
 
-A tool can be marked **Needs approval** (tool page, or `requires_approval: true` in `POST`/`PUT /api/v1/tools`). When an agent calls it, the call does not run: the run stops with status `awaiting_approval` and the call appears on the **Tool Approvals** page (`GET /api/v1/tool-approvals`). A user with the `tool.approve` permission approves or rejects it, optionally with a reason, and the run carries on by itself:
+A tool can be marked **Needs approval** (tool page, or `requires_approval: true` in `POST`/`PUT /api/v1/tools`). When an agent calls it, the call does not run: the run stops with status `awaiting_approval` and the call appears on the **Approvals** page (`GET /api/v1/tool-approvals`). A user with the `tool.approve` permission approves or rejects it, optionally with a reason, and the run carries on by itself:
 
 - **Approved:** the tool runs once with the arguments shown, and the agent continues with the result.
 - **Rejected or expired:** the tool does not run; the agent is told so (with the reason) and finishes its answer.
@@ -111,7 +117,21 @@ Tools discovered on an MCP server need approval by default unless the server mar
 | `TOOL_APPROVAL_TIMEOUT_HOURS` | `24` | Hours a call waits before it counts as rejected (`expired`). `0` means it waits until someone decides. |
 | `TOOL_APPROVAL_ALLOW_SELF_APPROVAL` | `true` | Whether the user who started the run may decide its calls. Set `false` to require a second person. |
 
+Both settings also apply to approval steps in workflows; a step can set its own expiry.
+
 Every request and decision is written to the audit log (`tool_approval_requested`, `tool_approval_decided`; arguments are recorded as a SHA-256 hash only), and the `tool_executed` record of an approved call carries `approval_id` and `approved_by`.
+
+### Approval steps in workflows
+
+A workflow can have a step of type `approval`: it waits there until someone with `tool.approve` approves or rejects it on the same **Approvals** page and API (`kind` is `workflow_step`, `tool_name` the step's label, `arguments` the data that reached the step). Set it up in the workflow editor or in the node's `config`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `instructions` | none | What the reviewer should check. |
+| `on_reject` | `stop` | `stop` ends the run as `cancelled`, with the reviewer's reason. `continue` goes on with the decision in the step's output. An expired step counts as rejected. |
+| `timeout_hours` | `TOOL_APPROVAL_TIMEOUT_HOURS` | Hours until the step expires; `0` waits until someone decides. |
+
+The step passes its input on and adds `approval`: `{"decision": "approved" | "rejected" | "expired", "reason", "decided_by", "decided_at"}`. With `on_reject: continue`, put a condition on the outgoing edges (field `approval.decision`, equals `approved` or `rejected`); an edge without a condition is followed whatever the decision.
 
 ## MCP servers
 

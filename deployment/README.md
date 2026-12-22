@@ -57,7 +57,7 @@ Kong, Superset and Fluentd are optional and don't start unless you pass `--profi
 ## Configuration notes
 
 - **OpenAI embeddings instead of Ollama:** set `MEMORY_EMBEDDING_PROVIDER=openai`, `MEMORY_EMBEDDING_MODEL=text-embedding-3-small` and `OPENAI_API_KEY`. Do this before storing data; switching later makes existing memories unsearchable.
-- **Guardrails:** mandatory and fail closed. The default `GUARDRAILS_CLASSIFIER=llama_guard` uses the bundled Ollama; to use OpenAI moderation instead, set `GUARDRAILS_CLASSIFIER=openai_moderation` and `OPENAI_API_KEY` (or `GUARDRAILS_OPENAI_API_KEY`). `GUARDRAILS_PII_MODE` is `redact` (default), `block` or `allow`. The prod compose file doesn't accept `GUARDRAILS_CLASSIFIER=none`. See [docs/GUARDRAILS.md](../docs/GUARDRAILS.md).
+- **Guardrails:** mandatory and fail closed. The default `GUARDRAILS_CLASSIFIER=llama_guard` uses the bundled Ollama; to use OpenAI moderation instead, set `GUARDRAILS_CLASSIFIER=openai_moderation` and `OPENAI_API_KEY` (or `GUARDRAILS_OPENAI_API_KEY`). `GUARDRAILS_PII_MODE` is `redact` (default), `block` or `allow`. The prod compose file doesn't accept `GUARDRAILS_CLASSIFIER=none`. To also screen documents, memories and tool results for prompt injection, turn on [Prompt Guard](../docs/GUARDRAILS.md#prompt-guard). See [docs/GUARDRAILS.md](../docs/GUARDRAILS.md).
 - **No GPU:** remove the `deploy.resources.reservations.devices` blocks from the backend and Ollama services.
 - **User-written tools:** off by default. Set `TOOL_RUNNER_TOKEN` and `CUSTOM_TOOLS_ENABLED=true` (and on Linux, gVisor with `TOOL_SANDBOX_RUNTIME=runsc`). See [docs/CUSTOM_TOOL_SANDBOX.md](../docs/CUSTOM_TOOL_SANDBOX.md).
 

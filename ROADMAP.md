@@ -16,8 +16,10 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Custom tool code runs in a sandbox (one container per call, no secrets, resource limits, optional gVisor, warm pool), with an egress proxy, per-tool host allow-lists and per-tool secrets, all editable on the tool page; user-written tools off by default
 - Audit record for every tool run, including blocked network requests
 - Approval step for side-effecting tools: the run pauses until someone with `tool.approve` decides, with a timeout
+- Approval steps in workflows: a run pauses for a reviewer, then continues, stops or takes another branch
 - Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
+- Optional prompt-injection classifier (Llama Prompt Guard 2) for retrieved documents, memories and tool results, next to the rule pre-filter
 
 **Clean-up and quality**
 - Multi-tenant, billing, BPMN and other dead code removed; schema and seed data only through Alembic
@@ -41,9 +43,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 **Runtime**
 - Cost budgets for a whole workflow run (today each step has its own)
 
-**Security**
-- Prompt-injection classifier (Prompt Guard) for retrieved documents and tool results, next to the rule pre-filter
-
 **Quality**
 - More frontend tests
 - Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
@@ -51,7 +50,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 ## 🧭 Later
 
 - Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
-- Human-in-the-loop steps in workflows beyond tool approvals: pause for review or input, with notifications
+- Notifications when something waits for approval, and workflow steps that ask a person for input or edits
 - Guardrail decisions per run in the UI, from the traces
 - A 5-minute quickstart and more worked workflow examples
 

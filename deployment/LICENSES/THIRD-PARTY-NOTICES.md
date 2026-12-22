@@ -37,6 +37,13 @@ Ollama downloads the following models on first startup:
 - **License URL**: https://www.llama.com/llama3_2/license/
 - **Notes**: Pulled on Ollama start by both the development `docker-compose.yml` and the published Ollama image, unless another guardrail classifier is configured.
 
+## Optional: Prompt Guard
+
+Only with `--profile prompt-guard`:
+
+- **Text Embeddings Inference** (`ghcr.io/huggingface/text-embeddings-inference`), Apache License 2.0, https://github.com/huggingface/text-embeddings-inference
+- **Llama Prompt Guard 2** (~1.1GB for the 86M model), Llama 4 Community License (Meta), https://huggingface.co/meta-llama/Llama-Prompt-Guard-2-86M. Gated: you accept the licence with your own Hugging Face account. It includes a "Built with Llama" notice requirement.
+
 ## Important Notes on Model Licensing
 
 > **⚠️ User Responsibility**: When you pull additional models using `ollama pull <model>`, you are responsible for reviewing and complying with each model's individual license terms.

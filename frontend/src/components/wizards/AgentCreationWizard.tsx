@@ -151,15 +151,19 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
         const stopSeqArray = stopSequences
             ? stopSequences.split(',').map(s => s.trim()).filter(s => s)
             : undefined
+        const llmModel = models?.find((m: LLMModel) => m.id === llmModelId)
 
         onCreate({
             name,
             description,
             type,
             status,
-            llm_model_id: llmModelId,
             system_prompt: systemPrompt,
             config: {
+                // Agent runs find the model by provider and name; `model` is what the agent page shows.
+                llm_provider: llmModel?.provider,
+                model: llmModel?.name,
+                model_name: llmModel?.name,
                 temperature,
                 max_tokens: maxTokens,
                 top_p: topP !== '' ? topP : undefined,

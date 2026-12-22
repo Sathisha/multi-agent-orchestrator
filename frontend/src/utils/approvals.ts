@@ -1,8 +1,8 @@
 /**
- * Helpers for runs that wait for a person to approve a tool call.
+ * Helpers for runs that wait for a person to approve a tool call or a workflow step.
  *
  * The backend marks an agent run or a chain execution `awaiting_approval` when an
- * agent calls a tool marked "needs approval", and records the call:
+ * agent calls a tool marked "needs approval" or a workflow reaches an approval step, and records it:
  * - agent runs: `output_data.approval`
  * - chain nodes: `node_results[nodeId].approval` (with `awaiting_approval: true`)
  * - chat messages: `message_metadata.approvals` (with `awaiting_approval: true`)
@@ -10,7 +10,10 @@
 
 export interface PendingCall {
     id?: string
+    /** `workflow_step` for an approval step; tool_name is then the step's label. */
+    kind?: 'tool_call' | 'workflow_step'
     tool_name?: string
+    instructions?: string | null
     arguments?: Record<string, unknown>
     status?: string
     expires_at?: string | null
@@ -35,10 +38,18 @@ export const pendingCalls = (source: unknown): PendingCall[] => {
         .flatMap(([, value]) => pendingCalls(value))
 }
 
-/** One sentence naming the tools a run waits for. */
+export const isWorkflowStep = (item: { kind?: string | null }): boolean => item.kind === 'workflow_step'
+
+/** One sentence naming the tools and steps a run waits for. */
 export const describePendingCalls = (calls: PendingCall[]): string => {
-    const names = Array.from(new Set(calls.map((c) => c.tool_name || 'a tool'))).sort()
-    const list = names.length ? names.join(', ') : 'a tool'
+    const names = (items: PendingCall[], fallback: string) =>
+        Array.from(new Set(items.map((c) => c.tool_name || fallback))).sort().join(', ')
+    const steps = names(calls.filter(isWorkflowStep), 'a step')
+    const tools = names(calls.filter((c) => !isWorkflowStep(c)), 'a tool')
+    const list = [
+        ...(tools || !steps ? [tools || 'a tool'] : []),
+        ...(steps ? [`the workflow step ${steps}`] : []),
+    ].join(' and ')
     return `Waiting for someone to approve ${list}. The run continues on its own after the decision.`
 }
 

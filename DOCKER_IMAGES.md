@@ -28,6 +28,12 @@ These are left over from the first design and nothing in the application depends
 | `superset` | `apache/superset:3.0.0` | 8088 (loopback) | Admin password from `SUPERSET_ADMIN_PASSWORD` (required); no default |
 | `fluentd` | `fluent/fluentd:v1.16-debian-1` | 24224 (loopback) | `--profile logging`. Collects container logs into `./logs` when `docker-compose.logging.yml` is added; nothing reads them |
 
+Prompt Guard is optional too, but the application does use it once it is on: `docker compose --profile prompt-guard up -d`, see [docs/GUARDRAILS.md](docs/GUARDRAILS.md#prompt-guard).
+
+| Service | Image | Port | Note |
+|---|---|---|---|
+| `prompt-guard` | `ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1` | none | Prompt-injection classifier for retrieved documents, memories and tool results. Needs `HF_TOKEN`. amd64 only. |
+
 ## Pinned images
 
 Every third-party image in `docker-compose.yml`, `deployment/docker-compose.prod.yml` and the Dockerfiles is pinned by digest as `name:tag@sha256:<digest>`. Docker pulls exactly that digest and only uses the tag as a label, so a re-pushed or hijacked tag can't change what you run. The digest is the multi-platform index, so the same line works on amd64 and arm64. The tables above list the tags; the digests are in the files.
@@ -46,7 +52,7 @@ Use the index digest (what `imagetools inspect` prints), not a single-platform o
 
 ## Volumes
 
-`postgres_data`, `valkey_data` (cache; replaces `redis_data`, which Valkey can't read), `chroma_data` (vector store), `ollama_data` (models), `prometheus_data`, `superset_data`.
+`postgres_data`, `valkey_data` (cache; replaces `redis_data`, which Valkey can't read), `chroma_data` (vector store), `ollama_data` (models), `prompt_guard_data` (Prompt Guard model), `prometheus_data`, `superset_data`.
 
 ## Networks
 
