@@ -233,13 +233,3 @@ async def test_executor_refuses_invalid_routing_config():
         result = await executor._execute_agent_logic(context)
     assert result.status == ExecutionStatus.FAILED
     assert "fallback_model" in result.error_message
-
-
-async def test_prompt_based_tool_selection_uses_the_run_models():
-    executor, context, settings = _executor(provider="openai", native=False)
-    _with_config(executor, max_total_tokens=1000)
-    service = _tool_service(4)
-    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
-         patch("shared.services.tool_executor.ToolExecutorService", return_value=service) as cls:
-        await executor._execute_agent_logic(context)
-    assert isinstance(cls.call_args.kwargs["llm_service"], RunModels)

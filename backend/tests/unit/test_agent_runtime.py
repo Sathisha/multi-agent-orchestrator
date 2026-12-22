@@ -197,7 +197,7 @@ def test_provider_key(raw, key, native):
 # ------------------------------------------------------------------ executor
 
 
-def _executor(provider="openai", native=True):
+def _executor(provider="openai"):
     from shared.services.agent_executor import AgentExecutionContext, AgentExecutorService
 
     session = MagicMock()
@@ -220,7 +220,7 @@ def _executor(provider="openai", native=True):
         execution_id="exec-1", agent_id="agent-1", input_data={"message": "What is 2+2?"},
         config={"memory_enabled": False}, started_at=datetime.utcnow(),
     )
-    settings = SimpleNamespace(agent_runtime=AgentRuntimeSettings(native_tools=native), guardrails=SimpleNamespace(pii_mode="redact"))
+    settings = SimpleNamespace(agent_runtime=AgentRuntimeSettings(), guardrails=SimpleNamespace(pii_mode="redact"))
     return executor, context, settings
 
 
@@ -231,11 +231,10 @@ def _tool_service(output):
          "input_schema": {"type": "object", "properties": {"expression": {"type": "string"}}}},
     ])
     service.execute_tool_by_name = AsyncMock(return_value={"status": "success", "output": output})
-    service.analyze_and_execute_tools = AsyncMock(return_value=([], {"total_tokens": 0}))
     return service
 
 
-async def test_executor_uses_native_tools_when_enabled():
+async def test_executor_uses_native_tools():
     from shared.services.agent_executor import ExecutionStatus
 
     executor, context, settings = _executor()
@@ -250,7 +249,6 @@ async def test_executor_uses_native_tools_when_enabled():
         {"tool": "calculator", "parameters": {"expression": "2+2"}, "status": "success", "withheld": False}
     ]
     assert result.tokens_used == 25
-    service.analyze_and_execute_tools.assert_not_called()  # no prompt-based tool selection
     service.execute_tool_by_name.assert_awaited_once()
     executor.llm_service.generate_response.assert_not_called()
     assert executor.llm_service.generate.call_args_list[0].kwargs["tools"][0].name == "calculator"
@@ -268,37 +266,28 @@ async def test_executor_drops_injected_tool_result():
     assert result.output_data["tool_calls"][0]["withheld"] is True
 
 
-@pytest.mark.parametrize("provider,native", [("mock", True), ("openai", False)])
-async def test_executor_keeps_prompt_based_tools_otherwise(provider, native):
-    executor, context, settings = _executor(provider=provider, native=native)
-    service = _tool_service(4)
-    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
-         patch("shared.services.tool_executor.ToolExecutorService", return_value=service):
+async def test_executor_fails_when_provider_has_no_tool_calling():
+    from shared.services.agent_executor import ExecutionStatus
+
+    executor, context, settings = _executor(provider="mock")
+    with patch("shared.services.agent_executor.get_settings", return_value=settings):
         result = await executor._execute_agent_logic(context)
 
-    assert result.output_data["content"] == "plain path"
-    service.analyze_and_execute_tools.assert_awaited_once()
+    assert result.status == ExecutionStatus.FAILED
+    assert "mock/gpt-4o can't call tools" in result.error_message
     executor.llm_service.generate.assert_not_called()
-    assert result.output_data["tool_calling"] == "prompt"
+    executor.llm_service.generate_response.assert_not_called()
 
 
-def test_native_tools_are_on_by_default(monkeypatch):
-    monkeypatch.delenv("AGENT_RUNTIME_NATIVE_TOOLS", raising=False)
-    assert AgentRuntimeSettings().native_tools is True
-    monkeypatch.setenv("AGENT_RUNTIME_NATIVE_TOOLS", "false")
-    assert AgentRuntimeSettings().native_tools is False
+async def test_provider_without_tool_calling_still_runs_agents_without_tools():
+    executor, context, settings = _executor(provider="mock")
+    executor._get_agent.return_value.available_tools = []
+    with patch("shared.services.agent_executor.get_settings", return_value=settings):
+        result = await executor._execute_agent_logic(context)
+    assert result.output_data["content"] == "plain path"
 
 
-@pytest.fixture
-def no_remembered_models():
-    from shared.services import agent_executor
-
-    agent_executor._NATIVE_TOOLS_UNSUPPORTED.clear()
-    yield agent_executor._NATIVE_TOOLS_UNSUPPORTED
-    agent_executor._NATIVE_TOOLS_UNSUPPORTED.clear()
-
-
-async def test_executor_falls_back_to_prompt_tools_when_model_rejects_tools(no_remembered_models):
+async def test_executor_fails_when_model_rejects_tools():
     from shared.services.agent_executor import ExecutionStatus
     from shared.services.llm_providers.base import LLMToolsNotSupportedError
 
@@ -306,32 +295,19 @@ async def test_executor_falls_back_to_prompt_tools_when_model_rejects_tools(no_r
     executor.llm_service.generate = AsyncMock(side_effect=LLMToolsNotSupportedError(
         message="Model 'gemma3' does not support tools", provider="ollama"))
     service = _tool_service(4)
-    service.analyze_and_execute_tools = AsyncMock(return_value=(
-        [{"tool_name": "calculator", "parameters": {"expression": "2+2"}, "result": {"status": "success", "output": 4}}],
-        {"total_tokens": 7},
-    ))
-    service.format_tool_results_for_context = MagicMock(return_value="calculator returned 4")
     with patch("shared.services.agent_executor.get_settings", return_value=settings), \
          patch("shared.services.tool_executor.ToolExecutorService", return_value=service):
         result = await executor._execute_agent_logic(context)
 
-        assert result.status == ExecutionStatus.COMPLETED
-        assert result.output_data["content"] == "plain path"
-        assert result.output_data["tool_calling"] == "prompt_fallback"
-        service.analyze_and_execute_tools.assert_awaited_once()
-        service.execute_tool_by_name.assert_not_called()
-        prompt = executor.llm_service.generate_response.call_args.args[0][0]["content"]
-        assert "calculator returned 4" in prompt
-        assert ("ollama", "gpt-4o") in no_remembered_models
-
-        # The next run of the same model skips the doomed native call.
-        executor.llm_service.generate.reset_mock()
-        result = await executor._execute_agent_logic(context)
-        executor.llm_service.generate.assert_not_called()
-        assert result.output_data["tool_calling"] == "prompt"
+    assert result.status == ExecutionStatus.FAILED
+    assert "ollama/gpt-4o can't call tools" in result.error_message
+    assert "Model 'gemma3' does not support tools" in result.error_message
+    executor.llm_service.generate.assert_awaited_once()
+    executor.llm_service.generate_response.assert_not_called()  # no answer without the tools
+    service.execute_tool_by_name.assert_not_called()
 
 
-async def test_executor_does_not_fall_back_after_a_tool_ran(no_remembered_models):
+async def test_executor_fails_when_tools_are_rejected_after_a_tool_ran():
     from shared.services.agent_executor import ExecutionStatus
     from shared.services.llm_providers.base import LLMToolsNotSupportedError
 
@@ -347,5 +323,3 @@ async def test_executor_does_not_fall_back_after_a_tool_ran(no_remembered_models
 
     assert result.status == ExecutionStatus.FAILED
     service.execute_tool_by_name.assert_awaited_once()
-    service.analyze_and_execute_tools.assert_not_called()  # tools are not run a second time
-    assert not no_remembered_models
