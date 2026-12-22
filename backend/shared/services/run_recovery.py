@@ -199,6 +199,8 @@ class AgentCheckpointer:
         self.run_id = _uuid(run_id)
         self.chain_execution_id = _uuid(chain_execution_id) if chain_execution_id else None
         self.chain_node_id = chain_node_id
+        # The run's last saved state: where a repeated workflow step carries on.
+        self.progress: Optional[Dict[str, Any]] = None
 
     @classmethod
     def for_run(cls, context: Any) -> Optional["AgentCheckpointer"]:
@@ -210,19 +212,23 @@ class AgentCheckpointer:
                    context.workflow_spend)
 
     async def save(self, session: AsyncSession, state: Dict[str, Any]) -> None:
+        self.progress = state
         await self._write(session, state)
         await session.commit()
 
-    async def finish(self, session: AsyncSession, result: Any) -> None:
+    async def finish(self, session: AsyncSession, result: Any, retry: Optional[Dict[str, Any]] = None) -> None:
         """Record the end (or pause) of the run. Commits with the caller.
 
         An agent step keeps its result until the workflow has stored it:
-        without that, a restart in between would run the step again.
+        without that, a restart in between would run the step again. ``retry``
+        is the state another attempt at a failed step starts from.
         """
         if self.chain_execution_id is None:
             await finish(session, self.lease)
         else:
-            await self._write(session, {"mode": "done", "result": result.model_dump(mode="json")})
+            await self._write(session, {
+                "mode": "done", "result": result.model_dump(mode="json"), **({"retry": retry} if retry else {}),
+            })
 
     async def _write(self, session: AsyncSession, state: Dict[str, Any]) -> None:
         await fence(session, self.lease)

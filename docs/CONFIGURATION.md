@@ -143,6 +143,25 @@ A workflow can have a step of type `approval`: it waits there until someone with
 
 The step passes its input on and adds `approval`: `{"decision": "approved" | "rejected" | "expired", "reason", "decided_by", "decided_at"}`. With `on_reject: continue`, put a condition on the outgoing edges (field `approval.decision`, equals `approved` or `rejected`); an edge without a condition is followed whatever the decision.
 
+## Step timeouts and retries
+
+An agent step in a workflow can have its own time limit and be tried again when it fails. Set them under **Advanced Settings** in the workflow editor's step panel, or in the node's `config`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `timeout` | none | Seconds one attempt may take. Empty or `0` means no limit of its own. Time spent waiting for a person's approval doesn't count; the clock starts again after the decision. |
+| `retryAttempts` | `0` | How often the step is tried again after it failed or timed out, 0 to 5. |
+| `retryDelay` | `1` | Seconds to wait before each new attempt, 0 to 60. |
+
+- **The whole run is limited to 300 seconds**, which includes every attempt and delay.
+- **Tool calls are not repeated.** A new attempt carries on after the last tool call instead of starting the step again. If the timeout cut off a tool call, the agent is told that its result was lost and that it may have taken effect, as after a [restart](#runs-and-restarts). The agent can still decide to call the tool again.
+- **Every attempt counts towards the budgets** (tokens and cost, of the step and of the workflow). A model call cut off by the timeout is the exception: it returned no usage, so it is not counted, although the provider may bill it.
+- **Not tried again:** steps blocked by guardrails or out of budget, and errors that would come back every time (credentials refused, a request the model rejects as invalid, a model without tool calling for an agent with tools).
+- After a restart the step goes on with the attempt it was at.
+- If the last attempt fails too, the workflow goes on as it does for any failed step: the next step gets `{"error": true, "error_message": ..., "status": "failed"}`, which an edge condition can route on.
+
+Each new attempt adds a `node_retry` entry to the run's log.
+
 ## Runs and restarts
 
 A run that is in progress when the backend stops (deploy, crash, out of memory) carries on by itself: at once after a clean shutdown, and within about 75 seconds of a crash. With several backend processes on one database, any of them can take it over.

@@ -94,7 +94,7 @@ async def test_agent_span_marks_failed_runs(spans):
     executor._execute_agent_logic_traced = AsyncMock(return_value=AgentExecutionResult(
         execution_id="e1", status=ExecutionStatus.BLOCKED, error_message="blocked by guardrails", tokens_used=0,
     ))
-    context = SimpleNamespace(agent_id="agent-1", execution_id="e1", session_id="s1")
+    context = SimpleNamespace(agent_id="agent-1", execution_id="e1", session_id="s1", step_timeout_seconds=None)
 
     result = await executor._execute_agent_logic(context)
 

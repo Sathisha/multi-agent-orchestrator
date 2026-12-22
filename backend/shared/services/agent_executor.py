@@ -37,9 +37,15 @@ from .agent_runtime import (
 )
 from . import run_recovery
 from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
-from .llm_providers.base import LLMMessage, LLMToolsNotSupportedError
+from .llm_providers.base import (
+    LLMAuthenticationError,
+    LLMMessage,
+    LLMToolsNotSupportedError,
+    LLMValidationError,
+)
 from .model_router import (
     ModelRoutingConfigError,
+    RunBudgetError,
     RunModels,
     WorkflowSpend,
     parse_cost_budget,
@@ -58,6 +64,22 @@ from ..core.tracing import agent_span
 from ..config.settings import get_settings
 
 logger = logging.getLogger(__name__)
+
+
+class AgentSetupError(ValueError):
+    """The agent can't run as it is configured, so trying again won't help."""
+
+
+class StepTimeoutError(Exception):
+    """A workflow step's attempt took longer than the step's timeout."""
+
+    def __init__(self, seconds: float):
+        super().__init__(f"The step timed out after {seconds:g} seconds")
+
+
+def _worth_retrying(error: Exception) -> bool:
+    """Whether another attempt at a workflow step could end differently."""
+    return not isinstance(error, (AgentSetupError, RunBudgetError, LLMAuthenticationError, LLMValidationError))
 
 
 def _tools_unsupported_message(model: str, detail: str = "") -> str:
@@ -144,6 +166,9 @@ class AgentExecutionContext(BaseModel):
     # continue the chain.
     chain_execution_id: Optional[str] = None
     chain_node_id: Optional[str] = None
+    # Workflow steps: how long one attempt may take (None: no limit), and which attempt this is.
+    step_timeout_seconds: Optional[float] = None
+    attempt: int = 1
     # The workflow run's shared spend. Not saved with a paused run: the
     # workflow keeps it and passes it in again.
     workflow_spend: Optional[WorkflowSpend] = Field(None, exclude=True)
@@ -271,6 +296,9 @@ class AgentExecutorService(BaseService):
 
     # Saves the current run's progress (run_recovery.py); None if it isn't durable.
     _checkpointer: Optional[run_recovery.AgentCheckpointer] = None
+    # The running attempt's time limit and model calls.
+    _deadline: Optional[asyncio.Timeout] = None
+    _llm: Optional[RunModels] = None
 
     def __init__(self, session: AsyncSession):
         super().__init__(session=session, model_class=AgentExecution)
@@ -344,6 +372,7 @@ class AgentExecutorService(BaseService):
         chain_execution_id: Optional[str] = None,
         chain_node_id: Optional[str] = None,
         workflow_spend: Optional[WorkflowSpend] = None,
+        step_timeout_seconds: Optional[float] = None,
     ) -> AgentExecutionResult:
         """Execute agent synchronously/inline and return result.
 
@@ -361,6 +390,7 @@ class AgentExecutorService(BaseService):
             chain_execution_id=chain_execution_id,
             chain_node_id=chain_node_id,
             workflow_spend=workflow_spend,
+            step_timeout_seconds=step_timeout_seconds,
         )
         
         # Track it
@@ -511,10 +541,7 @@ class AgentExecutorService(BaseService):
         the decided call is then answered from its record (ToolGate).
         """
         with agent_span(context.agent_id, None, context.execution_id, session_id=context.session_id) as span:
-            if resume_state and resume_state.get("mode") == "native":
-                result = await self._resume_native_traced(context, resume_state)
-            else:
-                result = await self._execute_agent_logic_traced(context)
+            result = await self._run_within_deadline(context, resume_state)
             status = getattr(result.status, "value", result.status)
             span.set_attribute("app.execution.status", str(status))
             if result.tokens_used:
@@ -524,7 +551,38 @@ class AgentExecutorService(BaseService):
                 span.set_status(Status(StatusCode.ERROR, (result.error_message or str(status))[:200]))
             return result
 
-    async def _execute_agent_logic_traced(self, context: AgentExecutionContext) -> AgentExecutionResult:
+    async def _run_within_deadline(self, context: AgentExecutionContext,
+                                   resume_state: Optional[Dict[str, Any]]) -> AgentExecutionResult:
+        """Run the agent, for at most ``context.step_timeout_seconds``. A run that takes longer fails."""
+        start_time = time.time()
+        self._llm = None
+        try:
+            async with asyncio.timeout(context.step_timeout_seconds) as self._deadline:
+                if resume_state and resume_state.get("mode") == "native":
+                    return await self._resume_native_traced(context, resume_state)
+                return await self._execute_agent_logic_traced(context, spent=(resume_state or {}).get("spent"))
+        except TimeoutError:
+            # Only the deadline gets here: the run handles its own timeouts.
+            error = StepTimeoutError(context.step_timeout_seconds)
+        finally:
+            self._deadline = None
+        try:
+            return await self._failed_result(context, start_time, error, llm=self._llm)
+        except run_recovery.RunLeaseLost:
+            raise
+        except Exception as e:
+            # It was cut off in the middle of a database call, which spoils the transaction.
+            logger.warning(f"[EXEC-LOGIC] Rolling back timed out execution {context.execution_id}: {e}")
+            await self.session.rollback()
+            return await self._failed_result(context, start_time, error, llm=self._llm)
+
+    def _stop_clock(self) -> None:
+        """The outcome is known and about to be saved, which a timeout must not cut off."""
+        if self._deadline is not None and not self._deadline.expired():
+            self._deadline.reschedule(None)
+
+    async def _execute_agent_logic_traced(self, context: AgentExecutionContext,
+                                          spent: Optional[Dict[str, Any]] = None) -> AgentExecutionResult:
         logger.info(f"[EXEC-LOGIC] Starting execution logic for {context.execution_id}")
         start_time = time.time()
         llm: Optional[RunModels] = None
@@ -532,7 +590,7 @@ class AgentExecutorService(BaseService):
             logger.debug(f"[EXEC-LOGIC] Fetching agent {context.agent_id}")
             agent = await self._get_agent(context.agent_id)
             if not agent:
-                raise ValueError(f"Agent {context.agent_id} not found")
+                raise AgentSetupError(f"Agent {context.agent_id} not found")
             logger.debug(f"[EXEC-LOGIC] Agent {context.agent_id} found: {agent.name}")
             current_span = trace.get_current_span()
             current_span.update_name(f"invoke_agent {agent.name}")
@@ -629,11 +687,13 @@ class AgentExecutorService(BaseService):
             
             agent_config, custom_creds, raw_provider = await self._resolve_model(agent, context)
             llm = await self._run_models(agent, context, agent_config)
+            if spent:
+                llm.add_spent(spent)  # by earlier attempts at this step
 
             # Check if agent has tools configured
             available_tools = agent.available_tools or []
             if available_tools and not supports_native_tools(raw_provider):
-                raise ValueError(_tools_unsupported_message(f"{raw_provider}/{agent_config.model}"))
+                raise AgentSetupError(_tools_unsupported_message(f"{raw_provider}/{agent_config.model}"))
             # Tools marked requires_approval pause the run (see tool_approval.py).
             gate = await self._tool_gate(context) if available_tools else None
 
@@ -789,16 +849,17 @@ class AgentExecutorService(BaseService):
             token_budget = parse_token_budget(merged_config.get("max_total_tokens"))
             cost_budget = parse_cost_budget(merged_config.get("max_cost_usd"))
         except ModelRoutingConfigError as e:
-            raise ValueError(f"Agent model settings are invalid: {e}") from e
+            raise AgentSetupError(f"Agent model settings are invalid: {e}") from e
         fallback_config = fallback_creds = None
         if fallback is not None:
             fallback_config = agent_config.model_copy(update={
                 "model": fallback.model_name, "llm_provider": fallback.llm_provider,
             })
             fallback_creds = await self._model_credentials(fallback.llm_provider, fallback.model_name)
-        return RunModels(self.llm_service, fallback_config, fallback_creds,
-                         max_total_tokens=token_budget, max_cost_usd=cost_budget,
-                         workflow_spend=context.workflow_spend)
+        self._llm = RunModels(self.llm_service, fallback_config, fallback_creds,
+                              max_total_tokens=token_budget, max_cost_usd=cost_budget,
+                              workflow_spend=context.workflow_spend)
+        return self._llm
 
     async def _model_credentials(self, raw_provider: str, model_name: str) -> Optional[Dict[str, Any]]:
         """Credentials for a configured LLM model (matched by provider and name), or None."""
@@ -907,7 +968,7 @@ class AgentExecutorService(BaseService):
         try:
             return check_output_schema(schema)
         except OutputSchemaError as e:
-            raise ValueError(f"Agent output_schema is invalid: {e}") from e
+            raise AgentSetupError(f"Agent output_schema is invalid: {e}") from e
 
     async def _ensure_structured_output(self, llm_response, messages, agent_config, credentials, context, llm=None):
         """Check the answer against the agent's output_schema; ask once more if it doesn't match.
@@ -971,6 +1032,8 @@ class AgentExecutorService(BaseService):
         else:
             answer_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
         total_tokens_used = answer_tokens + repair_tokens
+        if llm is not None and context.attempt > 1:
+            total_tokens_used = llm.used_tokens  # with the attempts before this one
         logger.info(f"[EXEC-LOGIC] Token usage - answer: {answer_tokens}, schema repair: {repair_tokens}, total: {total_tokens_used}")
 
         result = AgentExecutionResult(
@@ -1013,16 +1076,24 @@ class AgentExecutorService(BaseService):
         logger.error(f"[EXEC-LOGIC] Execution {context.execution_id} failed: {e}", exc_info=True)
         # What the run spent before it failed, e.g. when it ran out of budget.
         called_model = llm is not None and llm.used_tokens > 0
+        message = str(e)
+        if isinstance(e, TimeoutError) and not message:
+            message = f"The model did not answer within {context.timeout_seconds} seconds"
+        retry = None
+        if self._checkpointer is not None and _worth_retrying(e):
+            retry = dict(self._checkpointer.progress or {"mode": "start", "context": context.model_dump(mode="json")})
+            if llm is not None:
+                retry["spent"] = llm.spent()
         result = AgentExecutionResult(
             execution_id=context.execution_id,
             status=ExecutionStatus.FAILED,
-            error_message=str(e),
+            error_message=message,
             tokens_used=llm.used_tokens if called_model else None,
             cost=llm.used_cost if called_model else None,
             execution_time_ms=int((time.time() - start_time) * 1000),
             completed_at=datetime.utcnow()
         )
-        await self._update_execution_result(result)
+        await self._update_execution_result(result, retry=retry)
         return result
 
     # --- Tool approvals -------------------------------------------------------
@@ -1048,6 +1119,7 @@ class AgentExecutorService(BaseService):
         """Record the call that needs approval and stop the run in AWAITING_APPROVAL."""
         from .tool_approval import ToolApprovalService, approval_summary
 
+        self._stop_clock()
         await self._ensure_execution_row(context)
         approval = await ToolApprovalService(self.session).create_request(
             context, request, {**resume_state, "context": context.model_dump(mode="json")}
@@ -1095,6 +1167,24 @@ class AgentExecutorService(BaseService):
         if it hadn't called a tool yet."""
         context = AgentExecutionContext(**state["context"], workflow_spend=workflow_spend)
         self._checkpointer = run_recovery.AgentCheckpointer.for_run(context)
+        if self._checkpointer is not None:
+            self._checkpointer.progress = state
+        return await self._carry_on(context, state)
+
+    async def retry_step(self, state: Dict[str, Any], lease: run_recovery.Lease,
+                         workflow_spend: Optional[WorkflowSpend] = None) -> AgentExecutionResult:
+        """Make the attempt at a failed workflow step that ``state`` describes.
+
+        It carries on from the step's last checkpoint, like a run interrupted by a
+        restart: tool calls that ended keep their results, and one that was cut off
+        is not repeated. Tokens and cost of the earlier attempts still count.
+        Raises RunLeaseLost if the workflow run has ended meanwhile.
+        """
+        context = AgentExecutionContext(**state["context"], workflow_spend=workflow_spend)
+        self._checkpointer = run_recovery.AgentCheckpointer(
+            lease, context.execution_id, context.chain_execution_id, context.chain_node_id, workflow_spend,
+        )
+        await self._checkpointer.save(self.session, state)
         return await self._carry_on(context, state)
 
     async def _carry_on(self, context: AgentExecutionContext, resume_state: Dict[str, Any]) -> AgentExecutionResult:
@@ -1111,7 +1201,7 @@ class AgentExecutorService(BaseService):
         try:
             agent = await self._get_agent(context.agent_id)
             if not agent:
-                raise ValueError(f"Agent {context.agent_id} not found")
+                raise AgentSetupError(f"Agent {context.agent_id} not found")
             trace.get_current_span().update_name(f"invoke_agent {agent.name}")
             guardrails = self._get_guardrails()
             policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
@@ -1193,7 +1283,7 @@ class AgentExecutorService(BaseService):
                 model = f"{provider}/{agent_config.model}"
                 if llm is not None and llm.fallback:
                     model = llm.fallback["to"]
-                raise ValueError(_tools_unsupported_message(model, e.message)) from e
+                raise AgentSetupError(_tools_unsupported_message(model, e.message)) from e
 
         async def run_tool(name, arguments):
             return await tool_service.execute_tool_by_name(name, arguments, tool_user_id, agent_id=context.agent_id)
@@ -1348,9 +1438,10 @@ class AgentExecutorService(BaseService):
         await self.session.execute(stmt)
         await self.session.commit()
 
-    async def _update_execution_result(self, result: AgentExecutionResult):
+    async def _update_execution_result(self, result: AgentExecutionResult, retry: Optional[Dict[str, Any]] = None):
+        self._stop_clock()
         if self._checkpointer is not None:
-            await self._checkpointer.finish(self.session, result)
+            await self._checkpointer.finish(self.session, result, retry)
         stmt = update(AgentExecution).where(AgentExecution.id == result.execution_id).values(
             status=result.status.value,
             output_data=result.output_data,

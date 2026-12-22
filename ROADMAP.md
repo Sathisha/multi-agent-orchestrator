@@ -38,6 +38,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
 - Fallback model, a token budget and a cost budget (USD) per agent or workflow step (per-step model choice through a node's `model_name`), and a cost budget for a whole workflow run
 - Durable runs: agent and workflow runs interrupted by a restart or crash carry on from their last checkpoint, without repeating tool calls ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#runs-and-restarts))
+- A timeout and retries per workflow step, without repeating tool calls ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#step-timeouts-and-retries))
 - Tokens and cost per run on the agent test chat, the agent's Performance card, workflow run history and each workflow node (cost only for models with a known price)
 
 ## 🔜 Next
