@@ -137,7 +137,8 @@ const AgentWorkspace: React.FC = () => {
       description: template.description,
       type: template.agent_type,
       system_prompt: template.default_config.system_prompt ?? undefined,
-      config: template.default_config
+      // The template names its model `model`; agent runs read `model_name`.
+      config: { ...template.default_config, model_name: template.default_config.model }
     })
   }
 

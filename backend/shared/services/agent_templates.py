@@ -36,7 +36,7 @@ class AgentTemplateService:
             agent_type=AgentType.CHATBOT,
             default_config=AgentConfig(
                 name="Advanced Chatbot",
-                model="gpt-4",
+                model="gpt-6-luna",
                 system_prompt="You are an advanced AI assistant with specialized capabilities for query analysis and knowledge synthesis.",
                 temperature=0.8,
                 max_tokens=2000,
@@ -54,7 +54,7 @@ class AgentTemplateService:
             agent_type=AgentType.CONTENT_GENERATION,
             default_config=AgentConfig(
                 name="Content Generator",
-                model="claude-3-opus",
+                model="claude-sonnet-4-6",
                 system_prompt="You are a creative content generator. Create engaging, well-structured content based on user requirements.",
                 temperature=0.9,
                 max_tokens=4000,
@@ -72,7 +72,7 @@ class AgentTemplateService:
             agent_type=AgentType.DATA_ANALYSIS,
             default_config=AgentConfig(
                 name="Data Analyst",
-                model="phi",
+                model="llama3.2",
                 system_prompt="You are a data analyst. Analyze data, identify patterns, and provide actionable insights.",
                 temperature=0.3,
                 max_tokens=3000,
