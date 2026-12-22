@@ -19,8 +19,24 @@ This release closes the open API, sandboxes custom tools, makes guardrails manda
    ```
    Changing `SECURITY_SECRET_KEY` signs everyone out once. `SECURITY_SECRET_KEY` is now required: Compose stops without it, and the backend refuses the old placeholder outside `ENVIRONMENT=development`.
 3. **Add a tool-runner token** if you use custom tools: `TOOL_RUNNER_TOKEN=$(openssl rand -hex 32)` in `.env`.
+4. **Set `POSTGRES_PASSWORD`**, which Compose now requires. See [below](#set-the-database-password) if you never set one.
 
 See [CONFIGURATION.md](CONFIGURATION.md) for every variable.
+
+#### Set the database password
+
+Compose used to fall back to the password `postgres`. It now stops until `POSTGRES_PASSWORD` is in `.env`. If yours is already set there, nothing changes.
+
+Postgres only reads the variable when it creates the volume, so an existing database keeps its old password until you change it inside Postgres. If you never set one:
+
+1. Put the current password in `.env`, `POSTGRES_PASSWORD=postgres`, and start the stack as usual. That is enough to upgrade.
+2. Then replace it. Generate one with `openssl rand -hex 32` (letters and digits only, because it goes into a URL) and set it in the database:
+   ```bash
+   docker compose exec postgres psql -U postgres -d ai_agent_framework -c "ALTER USER postgres PASSWORD '<new password>'"
+   ```
+3. Put the same value in `.env` and run `docker compose up -d`.
+
+For the production package, add `-f docker-compose.prod.yml` to each command. If you changed `POSTGRES_USER` or `POSTGRES_DB`, use those names instead.
 
 ### Upgrade
 

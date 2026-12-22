@@ -27,7 +27,7 @@ Prerequisites: Docker 20.10+ with Compose v2, 16 GB RAM recommended, NVIDIA GPU 
 
    - `SECURITY_SECRET_KEY`: `openssl rand -hex 32`
    - `SECURITY_ENCRYPTION_KEY`: `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. Keep it with your backups; stored LLM API keys can't be read without it.
-   - `POSTGRES_PASSWORD`
+   - `POSTGRES_PASSWORD`: `openssl rand -hex 32` (letters and digits only). For an existing database, see [docs/UPGRADING.md](../docs/UPGRADING.md#set-the-database-password).
    - `TOOL_RUNNER_TOKEN`: `openssl rand -hex 32`. Without it, custom tools don't run in the sandbox.
 
    Every variable is described in [docs/CONFIGURATION.md](../docs/CONFIGURATION.md).

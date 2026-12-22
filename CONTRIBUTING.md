@@ -15,7 +15,7 @@ The full stack runs in Docker Compose. Unit tests and the frontend also run on t
 ```bash
 git clone https://github.com/Sathisha/multi-agent-orchestrator.git
 cd multi-agent-orchestrator
-cp .env.example .env          # fill in any API keys you need
+cp .env.example .env          # set POSTGRES_PASSWORD, SECURITY_SECRET_KEY and any API keys
 make help                     # list the available targets
 docker compose up -d          # start the stack
 ```

@@ -136,7 +136,7 @@ cd multi-agent-orchestrator
 cp .env.example .env
 ```
 
-Edit `.env` and set at least `SECURITY_SECRET_KEY`, `SECURITY_ENCRYPTION_KEY` and `TOOL_RUNNER_TOKEN` (commands to generate each are in the file and in [docs/CONFIGURATION.md](docs/CONFIGURATION.md)). Then:
+Edit `.env` and set at least `POSTGRES_PASSWORD`, `SECURITY_SECRET_KEY`, `SECURITY_ENCRYPTION_KEY` and `TOOL_RUNNER_TOKEN` (commands to generate each are in the file and in [docs/CONFIGURATION.md](docs/CONFIGURATION.md)). Then:
 
 ```bash
 docker compose up -d --build     # or: make build && make deploy

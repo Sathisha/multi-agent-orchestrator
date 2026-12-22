@@ -39,7 +39,7 @@ services:
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-ai_agent_framework}
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (existing installs - see docs/UPGRADING.md)}
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:5432:5432"
     volumes:
@@ -87,7 +87,7 @@ services:
       KC_DB: postgres
       KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
       KC_DB_USERNAME: ${POSTGRES_USER:-postgres}
-      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (existing installs - see docs/UPGRADING.md)}
       KC_HOSTNAME_STRICT: "false"
       KC_HTTP_ENABLED: "true"
     ports:
@@ -131,8 +131,8 @@ services:
     image: multi-agent-orchestrator-backend:local
     container_name: ai-agent-framework-backend
     environment:
-      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_agent_framework}
-      - DATABASE_ASYNC_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-postgres}@postgres:5432/${POSTGRES_DB:-ai_agent_framework}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (existing installs - see docs/UPGRADING.md)}@postgres:5432/${POSTGRES_DB:-ai_agent_framework}
+      - DATABASE_ASYNC_URL=postgresql+asyncpg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (existing installs - see docs/UPGRADING.md)}@postgres:5432/${POSTGRES_DB:-ai_agent_framework}
       - REDIS_URL=redis://redis:6379/0
       - CHROMA_DB_PATH=/app/data/chroma
       - ENVIRONMENT=production
@@ -356,7 +356,7 @@ services:
     environment:
       - SUPERSET_SECRET_KEY=${SUPERSET_SECRET_KEY:-}
       - POSTGRES_USER=${POSTGRES_USER:-postgres}
-      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-postgres}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env (existing installs - see docs/UPGRADING.md)}
       - POSTGRES_DB=${POSTGRES_DB:-ai_agent_framework}
       - SUPERSET_CONFIG_PATH=/app/superset_config.py
       - SUPERSET_ADMIN_EMAIL=${SUPERSET_ADMIN_EMAIL:-admin@example.com}
