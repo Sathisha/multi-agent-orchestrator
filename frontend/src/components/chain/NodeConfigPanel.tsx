@@ -8,7 +8,6 @@ import {
     FormControl,
     InputLabel,
     Button,
-    Divider,
     Accordion,
     AccordionSummary,
     AccordionDetails,
@@ -37,6 +36,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
     const [retryAttempts, setRetryAttempts] = useState<number>(0)
     const [retryDelay, setRetryDelay] = useState<number>(1)
     const [description, setDescription] = useState('')
+    const [instructions, setInstructions] = useState('')
+    const [onReject, setOnReject] = useState<'stop' | 'continue'>('stop')
+    const [timeoutHours, setTimeoutHours] = useState('')
 
     useEffect(() => {
         if (node) {
@@ -49,6 +51,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
             setTimeout(config.timeout || 30)
             setRetryAttempts(config.retryAttempts || 0)
             setRetryDelay(config.retryDelay || 1)
+            setInstructions(config.instructions || '')
+            setOnReject(config.on_reject === 'continue' ? 'continue' : 'stop')
+            setTimeoutHours(config.timeout_hours == null ? '' : String(config.timeout_hours))
         }
     }, [node])
 
@@ -56,51 +61,46 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
         return null
     }
 
-    const handleSave = () => {
-        const selectedAgent = agents.find(a => a.id === selectedAgentId)
+    const isApprovalNode = node.data.nodeType === 'approval'
 
-        const updates: Partial<Node> = {
+    const applyChanges = () => {
+        const selectedAgent = agents.find(a => a.id === selectedAgentId)
+        const hours = timeoutHours.trim()
+
+        onSave(node.id, {
             data: {
                 ...node.data,
                 label,
-                agentId: selectedAgentId,
-                agentName: selectedAgent?.name || node.data.agentName,
                 description,
-                config: {
-                    ...node.data.config,
-                    timeout,
-                    retryAttempts,
-                    retryDelay
-                }
+                ...(isApprovalNode ? {
+                    config: {
+                        ...node.data.config,
+                        instructions: instructions.trim(),
+                        on_reject: onReject,
+                        // Empty means the server's default
+                        timeout_hours: hours === '' ? undefined : Number(hours),
+                    }
+                } : {
+                    agentId: selectedAgentId || undefined,
+                    agentName: selectedAgent?.name || node.data.agentName,
+                    config: {
+                        ...node.data.config,
+                        timeout,
+                        retryAttempts,
+                        retryDelay
+                    }
+                })
             }
-        }
+        })
+    }
 
-        onSave(node.id, updates)
+    const handleSave = () => {
+        applyChanges()
         onClose()
     }
 
-    const handleApply = () => {
-        const selectedAgent = agents.find(a => a.id === selectedAgentId)
-
-        const updates: Partial<Node> = {
-            data: {
-                ...node.data,
-                label,
-                agentId: selectedAgentId,
-                agentName: selectedAgent?.name || node.data.agentName,
-                description,
-                config: {
-                    ...node.data.config,
-                    timeout,
-                    retryAttempts,
-                    retryDelay
-                }
-            }
-        }
-
-        onSave(node.id, updates)
-        // Don't close panel - allows continuing to edit
-    }
+    // Doesn't close the panel, so editing can continue
+    const handleApply = applyChanges
 
     const isAgentNode = node.data.nodeType === 'agent'
     const nodeTypeLabel = node.data.nodeType || 'Unknown'
@@ -193,6 +193,48 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                         </FormControl>
                     )}
 
+                    {isApprovalNode && (
+                        <>
+                            <TextField
+                                label="Instructions for the reviewer"
+                                fullWidth
+                                multiline
+                                rows={3}
+                                size="small"
+                                value={instructions}
+                                onChange={(e) => setInstructions(e.target.value)}
+                                placeholder="What should the reviewer check?"
+                                sx={{ mb: 2 }}
+                            />
+                            <TextField
+                                select
+                                label="If rejected or expired"
+                                fullWidth
+                                size="small"
+                                value={onReject}
+                                onChange={(e) => setOnReject(e.target.value as 'stop' | 'continue')}
+                                helperText={onReject === 'continue'
+                                    ? 'Route on the edge field approval.decision (approved, rejected, expired). Edges without a condition are always followed.'
+                                    : 'The run ends as cancelled.'}
+                                sx={{ mb: 2 }}
+                            >
+                                <MenuItem value="stop">Stop the workflow</MenuItem>
+                                <MenuItem value="continue">Continue with the decision</MenuItem>
+                            </TextField>
+                            <TextField
+                                label="Expires after (hours)"
+                                type="number"
+                                fullWidth
+                                size="small"
+                                value={timeoutHours}
+                                onChange={(e) => setTimeoutHours(e.target.value)}
+                                inputProps={{ min: 0, max: 8760 }}
+                                helperText="Empty uses the server default, 0 waits forever"
+                                sx={{ mb: 2 }}
+                            />
+                        </>
+                    )}
+
                     <TextField
                         label="Description (Optional)"
                         fullWidth
@@ -205,10 +247,8 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                     />
                 </Box>
 
-                <Divider sx={{ my: 2 }} />
-
                 {/* Advanced Settings */}
-                <Accordion defaultExpanded={false} elevation={0}>
+                {!isApprovalNode && <Accordion defaultExpanded={false} elevation={0}>
                     <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                         <Typography variant="subtitle2" fontWeight="bold">
                             Advanced Settings
@@ -254,7 +294,7 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                             )}
                         </Box>
                     </AccordionDetails>
-                </Accordion>
+                </Accordion>}
             </Box>
 
             {/* Footer Actions */}

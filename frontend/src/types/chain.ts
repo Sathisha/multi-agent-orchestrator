@@ -12,6 +12,7 @@ export enum ChainNodeType {
     PARALLEL_JOIN = 'parallel_join',
     START = 'start',
     END = 'end',
+    APPROVAL = 'approval',
 }
 
 export enum ChainStatus {
@@ -28,7 +29,7 @@ export enum ChainExecutionStatus {
     CANCELLED = 'cancelled',
     PAUSED = 'paused',
     BLOCKED = 'blocked', // stopped by guardrails at an agent node
-    AWAITING_APPROVAL = 'awaiting_approval', // an agent node waits for a tool approval
+    AWAITING_APPROVAL = 'awaiting_approval', // a tool call or an approval step waits for a person
 }
 
 // ============================================================================
@@ -151,6 +152,7 @@ export function toChainEdgeSchema(edge: ChainEdge): ChainEdgeSchema {
 function getNodeTypeForReactFlow(nodeType: ChainNodeType): string {
     switch (nodeType) {
         case ChainNodeType.AGENT:
+        case ChainNodeType.APPROVAL:
             return 'agentNode'
         case ChainNodeType.CONDITION:
             return 'conditionNode'

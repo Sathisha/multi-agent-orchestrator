@@ -16,6 +16,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Custom tool code runs in a sandbox (one container per call, no secrets, resource limits, optional gVisor, warm pool), with an egress proxy, per-tool host allow-lists and per-tool secrets, all editable on the tool page; user-written tools off by default
 - Audit record for every tool run, including blocked network requests
 - Approval step for side-effecting tools: the run pauses until someone with `tool.approve` decides, with a timeout
+- Approval steps in workflows: a run pauses for a reviewer, then continues, stops or takes another branch
 - Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
 
@@ -50,7 +51,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 ## 🧭 Later
 
 - Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
-- Human-in-the-loop steps in workflows beyond tool approvals: pause for review or input, with notifications
+- Notifications when something waits for approval, and workflow steps that ask a person for input or edits
 - Guardrail decisions per run in the UI, from the traces
 - Per-template evaluation sets run in CI against each configured model
 - A 5-minute quickstart and more worked workflow examples

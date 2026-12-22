@@ -32,6 +32,7 @@ from ..database import get_database_session
 from ..logging.config import get_logger
 from ..models.agent import Agent, AgentStatus
 from ..models.chain import Chain, ChainExecutionStatus, ChainStatus
+from .tool_approval import describe_waiting
 
 logger = get_logger(__name__)
 
@@ -176,10 +177,9 @@ def _text_result(text: str, structured: Optional[Dict[str, Any]] = None, is_erro
 
 
 def _waiting_text(approvals) -> str:
-    names = ", ".join(sorted({a.get("tool_name") or "a tool" for a in approvals})) or "a tool"
     return (
-        f"The run is waiting for a person to approve {names}. It continues on its own once "
-        "someone approves or rejects the call."
+        f"The run is waiting for {describe_waiting(approvals)}. It continues on its own once "
+        "someone approves or rejects it."
     )
 
 

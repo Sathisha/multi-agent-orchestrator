@@ -398,3 +398,178 @@ async def test_chain_pauses_and_posts_the_answer_to_chat(approval_env, factory):
         )).scalars().all()
         assert len(messages) == 2
         assert "deleted" in messages[-1].content
+
+
+# ------------------------------------------------------------------ workflow approval steps
+
+
+async def _step_chain(session, config=None, extra_nodes=(), extra_edges=()):
+    """start -> check (approval) -> end, plus whatever a test adds."""
+    chain = Chain(name="Newsletter", status=ChainStatus.ACTIVE)
+    session.add(chain)
+    await session.flush()
+    nodes = [("start", ChainNodeType.START, None), ("check", ChainNodeType.APPROVAL, config or {}),
+             ("end", ChainNodeType.END, None), *extra_nodes]
+    edges = [("e1", "start", "check", None), ("e2", "check", "end", None), *extra_edges]
+    for node_id, node_type, node_config in nodes:
+        session.add(ChainNode(chain_id=chain.id, node_id=node_id, node_type=node_type, label=node_id,
+                              config=node_config or {}))
+    for edge_id, source, target, condition in edges:
+        session.add(ChainEdge(chain_id=chain.id, edge_id=edge_id, source_node_id=source, target_node_id=target,
+                              condition=condition))
+    await session.commit()
+    return chain
+
+
+async def _run_to_step(factory, **kwargs):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    async with factory() as session:
+        chain = await _step_chain(session, **kwargs)
+        execution = await ChainOrchestratorService(session_maker=factory).execute_chain(
+            session, chain.id, {"message": "Draft"}, user_id=uuid.uuid4()
+        )
+        assert execution.status == "awaiting_approval"
+        return execution.id, uuid.UUID(execution.node_results["check"]["approval"]["id"])
+
+
+async def _decide_and_resume(factory, approval_id, approve, reason=None):
+    async with factory() as session:
+        await ToolApprovalService(session).decide(
+            approval_id, SimpleNamespace(id=uuid.uuid4()), approve=approve, reason=reason
+        )
+    await resume_run(approval_id)
+
+
+async def test_workflow_step_waits_then_passes_its_input_on(approval_env, factory):
+    execution_id, approval_id = await _run_to_step(factory, config={"instructions": "Check the tone", "timeout_hours": 2})
+    async with factory() as session:
+        approval = await session.get(ToolApproval, approval_id)
+        assert (approval.kind, approval.tool_name, approval.instructions) == ("workflow_step", "check", "Check the tone")
+        assert approval.arguments == {"message": "Draft"}
+        assert approval.agent_execution_id is None and approval.chain_execution_id == execution_id
+        expires = approval.expires_at.replace(tzinfo=approval.expires_at.tzinfo or timezone.utc)
+        assert timedelta(hours=1) < expires - datetime.now(timezone.utc) <= timedelta(hours=2)
+
+    await _decide_and_resume(factory, approval_id, True, "ship it")
+    await resume_run(approval_id)  # a second resume is a no-op
+
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "completed"
+        assert execution.output_data["message"] == "Draft"
+        assert execution.output_data["approval"]["decision"] == "approved"
+        assert execution.output_data["approval"]["reason"] == "ship it"
+        assert execution.completed_nodes == ["start", "check", "end"]
+        events = (await session.execute(
+            select(AuditLog.resource_type).where(AuditLog.source_service == "tool_approval")
+        )).scalars().all()
+        assert events == ["workflow", "workflow"]
+
+
+async def test_rejected_step_stops_the_workflow(approval_env, factory):
+    from shared.services.chat_response import chat_reply
+
+    execution_id, approval_id = await _run_to_step(factory)
+    await _decide_and_resume(factory, approval_id, False, "wrong list")
+
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "cancelled"
+        assert "wrong list" in execution.error_message
+        assert execution.node_results["__states__"]["check"] == "REJECTED"
+        assert "end" not in execution.completed_nodes
+        assert chat_reply(execution)[0] == execution.error_message
+
+
+async def test_expired_step_stops_the_workflow(approval_env, factory):
+    execution_id, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        (await session.get(ToolApproval, approval_id)).expires_at = datetime.now(timezone.utc) - timedelta(minutes=1)
+        await session.commit()
+        await ToolApprovalService(session).expire_overdue()
+    await resume_run(approval_id)
+
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "cancelled" and "in time" in execution.error_message
+
+
+def _decision_is(value):
+    return {"rules": [{"field": "approval.decision", "operator": "eq", "value": value}]}
+
+
+async def test_rejection_can_route_to_another_branch(approval_env, factory):
+    async with factory() as session:
+        from shared.services.chain_orchestrator import ChainOrchestratorService
+
+        chain = Chain(name="Routes", status=ChainStatus.ACTIVE)
+        session.add(chain)
+        await session.flush()
+        for node_id, node_type, config in (
+            ("check", ChainNodeType.APPROVAL, {"on_reject": "continue"}),
+            ("send", ChainNodeType.PARALLEL_SPLIT, {}), ("rework", ChainNodeType.PARALLEL_SPLIT, {}),
+        ):
+            session.add(ChainNode(chain_id=chain.id, node_id=node_id, node_type=node_type, label=node_id, config=config))
+        for target, decision in (("send", "approved"), ("rework", "rejected")):
+            session.add(ChainEdge(chain_id=chain.id, edge_id=f"to-{target}", source_node_id="check",
+                                  target_node_id=target, condition=_decision_is(decision)))
+        await session.commit()
+        execution = await ChainOrchestratorService(session_maker=factory).execute_chain(
+            session, chain.id, {"message": "Draft"}
+        )
+        execution_id = execution.id
+        approval_id = uuid.UUID(execution.node_results["check"]["approval"]["id"])
+
+    await _decide_and_resume(factory, approval_id, False)
+
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "completed"
+        assert execution.completed_nodes == ["check", "rework"]
+        assert execution.node_results["__states__"]["send"] == "SKIPPED"
+
+
+async def test_decision_made_while_another_branch_runs_is_not_lost(approval_env, factory, monkeypatch):
+    """The resume such a decision starts finds the chain still running and does nothing."""
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    original = ChainOrchestratorService._run_execution_logic
+    decided = []
+
+    async def decide_before_the_chain_pauses(self, session, execution, *args, **kwargs):
+        if not decided:
+            pause = self._execute_chain_internal
+
+            async def internal(*a, **k):
+                try:
+                    return await pause(*a, **k)
+                finally:
+                    decided.append(uuid.UUID(execution.node_results["check"]["approval"]["id"]))
+                    await _decide_and_resume(factory, decided[0], True)
+
+            with patch.object(self, "_execute_chain_internal", internal):
+                return await original(self, session, execution, *args, **kwargs)
+        return await original(self, session, execution, *args, **kwargs)
+
+    monkeypatch.setattr(ChainOrchestratorService, "_run_execution_logic", decide_before_the_chain_pauses)
+    async with factory() as session:
+        chain = await _step_chain(session)
+        execution = await ChainOrchestratorService(session_maker=factory).execute_chain(
+            session, chain.id, {"message": "Draft"}
+        )
+        assert decided and execution.status == "completed"
+
+
+@pytest.mark.parametrize("config, ok", [
+    ({}, True), ({"timeout_hours": 0, "on_reject": "continue", "instructions": "x"}, True),
+    ({"timeout_hours": None}, True), ({"timeout_hours": -1}, False), ({"timeout_hours": "4"}, False),
+    ({"timeout_hours": True}, False), ({"on_reject": "maybe"}, False), ({"instructions": 3}, False),
+])
+async def test_step_config_is_validated(factory, config, ok):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    async with factory() as session:
+        chain = await _step_chain(session, config=config)
+        result = await ChainOrchestratorService().validate_chain(session, chain.id)
+    assert result.is_valid is ok, result.errors

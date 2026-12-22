@@ -1,7 +1,7 @@
 import React, { memo } from 'react'
 import { Handle, Position, NodeProps } from 'reactflow'
 import { Box, Typography, Chip, Tooltip } from '@mui/material'
-import { SmartToy as AgentIcon, GppBad as BlockedIcon } from '@mui/icons-material'
+import { SmartToy as AgentIcon, GppBad as BlockedIcon, HowToReg as ApprovalIcon } from '@mui/icons-material'
 import { describeBlockedRun, isBlockedRecord } from '../../utils/guardrails'
 
 interface AgentNodeData {
@@ -15,13 +15,14 @@ interface AgentNodeData {
     errorMessage?: string
 }
 
-export type NodeRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'awaiting_approval' | 'skipped'
+export type NodeRunStatus = 'pending' | 'running' | 'completed' | 'failed' | 'blocked' | 'awaiting_approval' | 'rejected' | 'skipped'
 
 const getStatusColor = (status?: string) => {
     switch (status) {
         case 'running': return '#2196f3'
         case 'completed': return '#4caf50'
-        case 'failed': return '#f44336'
+        case 'failed':
+        case 'rejected': return '#f44336'
         case 'blocked': return '#ff9800'
         case 'awaiting_approval': return '#29b6f6'
         case 'skipped': return '#9e9e9e'
@@ -34,6 +35,7 @@ const getNodeColor = (nodeType: string) => {
         case 'start': return { bg: '#5b9bd5', border: '#4a90e2', icon: '#fff', text: '#fff' }
         case 'end': return { bg: '#ff9563', border: '#ff8142', icon: '#fff', text: '#fff' }
         case 'agent': return { bg: '#5ec97a', border: '#4caf50', icon: '#fff', text: '#fff' }
+        case 'approval': return { bg: '#7e57c2', border: '#673ab7', icon: '#fff', text: '#fff' }
         default: return { bg: '#ff9563', border: '#ff8142', icon: '#fff', text: '#fff' }
     }
 }
@@ -42,6 +44,7 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
     const statusColor = getStatusColor(data.status)
     const isRunning = data.status === 'running'
     const colors = getNodeColor(data.nodeType)
+    const NodeIcon = data.nodeType === 'approval' ? ApprovalIcon : AgentIcon
 
     // Override background based on status
     let backgroundColor = colors.bg
@@ -50,7 +53,7 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
     if (data.status === 'completed') {
         backgroundColor = '#4caf50'
         borderColor = '#388e3c'
-    } else if (data.status === 'failed') {
+    } else if (data.status === 'failed' || data.status === 'rejected') {
         backgroundColor = '#ef5350'
         borderColor = '#d32f2f'
     } else if (data.status === 'blocked') {
@@ -133,7 +136,7 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
 
                 {/* Node Icon and Label */}
                 <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 1 }}>
-                    <AgentIcon sx={{ color: colors.icon, fontSize: 40, mb: 0.5 }} />
+                    <NodeIcon sx={{ color: colors.icon, fontSize: 40, mb: 0.5 }} />
                     <Typography
                         variant="subtitle1"
                         fontWeight="700"

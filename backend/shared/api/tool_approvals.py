@@ -1,4 +1,4 @@
-"""Approve or reject tool calls that wait for a person.
+"""Approve or reject tool calls and workflow steps that wait for a person.
 
 Mounted with tool.approve for reads and writes (shared/api/__init__.py).
 See shared/services/tool_approval.py for how a run pauses and continues.
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..api.auth import get_current_user
 from ..database.connection import get_async_db
 from ..models.agent import Agent
+from ..models.chain import Chain, ChainExecution
 from ..models.tool_approval import (
     ToolApproval,
     ToolApprovalDecision,
@@ -42,18 +43,28 @@ _resume_tasks: set = set()
 async def _responses(session: AsyncSession, approvals: list[ToolApproval]) -> list[ToolApprovalResponse]:
     agent_ids = {a.agent_id for a in approvals if a.agent_id}
     user_ids = {u for a in approvals for u in (a.requested_by, a.decided_by) if u}
+    chain_run_ids = {a.chain_execution_id for a in approvals if a.chain_execution_id}
     agents = {}
     users = {}
+    chains = {}
     if agent_ids:
         rows = await session.execute(select(Agent.id, Agent.name).where(Agent.id.in_(agent_ids)))
         agents = dict(rows.all())
     if user_ids:
         rows = await session.execute(select(User.id, User.email).where(User.id.in_(user_ids)))
         users = dict(rows.all())
+    if chain_run_ids:
+        rows = await session.execute(
+            select(ChainExecution.id, Chain.name)
+            .join(Chain, Chain.id == ChainExecution.chain_id)
+            .where(ChainExecution.id.in_(chain_run_ids))
+        )
+        chains = dict(rows.all())
     out = []
     for approval in approvals:
         item = ToolApprovalResponse.model_validate(approval)
         item.agent_name = agents.get(approval.agent_id)
+        item.chain_name = chains.get(approval.chain_execution_id)
         item.requested_by_email = users.get(approval.requested_by)
         item.decided_by_email = users.get(approval.decided_by)
         out.append(item)
@@ -67,7 +78,7 @@ async def list_tool_approvals(
     offset: int = Query(0, ge=0),
     session: AsyncSession = Depends(get_async_db),
 ):
-    """Tool calls waiting for, or past, a decision. Newest first."""
+    """Tool calls and workflow steps waiting for, or past, a decision. Newest first."""
     service = ToolApprovalService(session)
     items, total = await service.list_approvals(
         status_filter.value if status_filter else None, limit=limit, offset=offset
@@ -109,7 +120,7 @@ async def approve_tool_call(
     session: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Run the call and let the paused run continue."""
+    """Run the call, or pass the workflow step, and let the paused run continue."""
     return await _decide(approval_id, True, body, session, current_user)
 
 
@@ -120,5 +131,8 @@ async def reject_tool_call(
     session: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Don't run the call; the run continues and the model is told it was rejected."""
+    """Don't run the call; the run continues and the model is told it was rejected.
+
+    A rejected workflow step stops the workflow, or continues it with the decision
+    in its output when the step is set to ``on_reject: continue``."""
     return await _decide(approval_id, False, body, session, current_user)

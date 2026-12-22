@@ -1,4 +1,4 @@
-"""Human approval for tool calls (tools marked requires_approval).
+"""Human approval for tool calls (tools marked requires_approval) and workflow steps.
 
 Flow:
 
@@ -13,6 +13,10 @@ Flow:
    (an approved call runs once, its result is kept).
 4. A rejected or expired call is not run; the model gets an error result
    saying so and finishes the run.
+
+An approval step in a workflow (chain node of type ``approval``) uses the same
+table, permission, expiry and resume: ``create_step_request`` records it and
+the chain orchestrator routes on the decision.
 
 Everything is in the database, so paused runs survive a restart, and
 ``resume_decided_runs`` (run by the lifecycle monitor) picks up decisions
@@ -30,6 +34,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..config.settings import get_settings
 from ..models.audit import AuditEventType, AuditLog, AuditOutcome, AuditSeverity
 from ..models.tool_approval import (
+    ApprovalKind,
     ToolApproval,
     ToolApprovalStatus,
     arguments_hash,
@@ -65,11 +70,30 @@ def approval_summary(approval: ToolApproval) -> Dict[str, Any]:
     """What a paused run's output says about the call it waits for."""
     return {
         "id": str(approval.id),
+        "kind": approval.kind,
         "tool_name": approval.tool_name,
+        "instructions": approval.instructions,
         "arguments": approval.arguments or {},
         "status": approval.status,
         "expires_at": approval.expires_at.isoformat() if approval.expires_at else None,
     }
+
+
+def describe_waiting(approvals: List[Dict[str, Any]]) -> str:
+    """What a paused run waits for, from its approval summaries.
+    Completes the sentence "waiting for ..."."""
+    steps = sorted({
+        a.get("tool_name") or "a step" for a in approvals if a.get("kind") == ApprovalKind.WORKFLOW_STEP.value
+    })
+    tools = sorted({
+        a.get("tool_name") or "a tool" for a in approvals if a.get("kind") != ApprovalKind.WORKFLOW_STEP.value
+    })
+    parts = []
+    if tools or not steps:
+        parts.append(f"approval to run {', '.join(tools) or 'a tool'}")
+    if steps:
+        parts.append(f"approval at the workflow step {', '.join(steps)}")
+    return " and ".join(parts)
 
 
 def not_run_result(approval: ToolApproval) -> Dict[str, Any]:
@@ -139,6 +163,7 @@ class ToolApprovalService:
                 tool_id = None
         approval = ToolApproval(
             id=uuid.uuid4(),
+            kind=ApprovalKind.TOOL_CALL.value,
             status=ToolApprovalStatus.PENDING.value,
             tool_id=tool_id,
             tool_name=request.tool_name,
@@ -153,10 +178,35 @@ class ToolApprovalService:
             expires_at=_now() + timedelta(hours=hours) if hours else None,
             resume_state=resume_state,
         )
+        return await self._add_request(approval)
+
+    async def create_step_request(self, *, label: str, data: Dict[str, Any], instructions: Optional[str],
+                                  chain_execution_id: Any, chain_node_id: str, user_id: Any,
+                                  timeout_hours: Optional[float] = None) -> ToolApproval:
+        """Record a workflow approval step waiting for a person. Commits with the
+        caller's next commit. ``timeout_hours`` None uses the global setting, 0 never expires."""
+        hours = get_settings().tool_approval.timeout_hours if timeout_hours is None else timeout_hours
+        return await self._add_request(ToolApproval(
+            id=uuid.uuid4(),
+            kind=ApprovalKind.WORKFLOW_STEP.value,
+            status=ToolApprovalStatus.PENDING.value,
+            tool_name=label,
+            instructions=instructions or None,
+            arguments=data,
+            arguments_hash=arguments_hash(data),
+            chain_execution_id=_uuid_or_none(chain_execution_id),
+            chain_node_id=chain_node_id,
+            requested_by=_uuid_or_none(user_id),
+            created_by=_uuid_or_none(user_id),
+            expires_at=_now() + timedelta(hours=hours) if hours else None,
+            resume_state={},
+        ))
+
+    async def _add_request(self, approval: ToolApproval) -> ToolApproval:
         self.session.add(approval)
         self.session.add(self._audit(
             approval, AuditEventType.TOOL_APPROVAL_REQUESTED, approval.requested_by,
-            AuditOutcome.SUCCESS, f"Tool {approval.tool_name} waits for approval",
+            AuditOutcome.SUCCESS, f"{_subject(approval)} waits for approval",
         ))
         await self.session.flush()
         return approval
@@ -186,7 +236,7 @@ class ToolApprovalService:
             raise ApprovalNotFound()
         await self._expire_if_overdue(approval)
         if approval.status != ToolApprovalStatus.PENDING.value:
-            raise ApprovalConflict(f"This call is already {approval.status}")
+            raise ApprovalConflict(f"This request is already {approval.status}")
         if (
             not get_settings().tool_approval.allow_self_approval
             and approval.requested_by is not None
@@ -205,10 +255,10 @@ class ToolApprovalService:
         )
         if changed.rowcount != 1:
             await self.session.rollback()
-            raise ApprovalConflict("This call was decided by someone else")
+            raise ApprovalConflict("This request was decided by someone else")
         self.session.add(self._audit(
             approval, AuditEventType.TOOL_APPROVAL_DECIDED, user.id, AuditOutcome.SUCCESS,
-            f"Tool {approval.tool_name} call {new_status.value}",
+            f"{_subject(approval)} {new_status.value}",
             extra={"decision": new_status.value, "reason": reason or None},
         ))
         await self.session.commit()
@@ -241,7 +291,7 @@ class ToolApprovalService:
             approval.decided_at = _now()
             self.session.add(self._audit(
                 approval, AuditEventType.TOOL_APPROVAL_DECIDED, None, AuditOutcome.FAILURE,
-                f"Tool {approval.tool_name} call expired without a decision",
+                f"{_subject(approval)} expired without a decision",
                 extra={"decision": "expired"},
             ))
             if commit:
@@ -266,6 +316,7 @@ class ToolApprovalService:
         # Arguments may hold personal data; the audit row names the call only.
         details = {
             "approval_id": str(approval.id),
+            "kind": approval.kind,
             "tool_id": str(approval.tool_id) if approval.tool_id else None,
             "tool_name": approval.tool_name,
             "arguments_sha256": approval.arguments_hash,
@@ -279,10 +330,10 @@ class ToolApprovalService:
         return AuditLog(
             event_type=event.value,
             event_id=str(uuid.uuid4()),
-            correlation_id=approval.agent_execution_id,
+            correlation_id=approval.agent_execution_id or str(approval.chain_execution_id or ""),
             user_id=user_id,
             source_service="tool_approval",
-            resource_type="tool",
+            resource_type="workflow" if approval.kind == ApprovalKind.WORKFLOW_STEP.value else "tool",
             resource_id=str(approval.tool_id) if approval.tool_id else None,
             resource_name=approval.tool_name,
             action="approval_requested" if event == AuditEventType.TOOL_APPROVAL_REQUESTED else "approval_decided",
@@ -292,6 +343,12 @@ class ToolApprovalService:
             details=details,
             compliance_tags=["tool_approval"],
         )
+
+
+def _subject(approval: ToolApproval) -> str:
+    if approval.kind == ApprovalKind.WORKFLOW_STEP.value:
+        return f"Workflow step {approval.tool_name}"
+    return f"Tool {approval.tool_name} call"
 
 
 def _uuid_or_none(value: Any) -> Optional[uuid.UUID]:

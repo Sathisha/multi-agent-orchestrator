@@ -8581,7 +8581,7 @@
           "tool-approvals"
         ],
         "summary": "List Tool Approvals",
-        "description": "Tool calls waiting for, or past, a decision. Newest first.",
+        "description": "Tool calls and workflow steps waiting for, or past, a decision. Newest first.",
         "operationId": "list_tool_approvals_api_v1_tool_approvals_get",
         "security": [
           {
@@ -8707,7 +8707,7 @@
           "tool-approvals"
         ],
         "summary": "Approve Tool Call",
-        "description": "Run the call and let the paused run continue.",
+        "description": "Run the call, or pass the workflow step, and let the paused run continue.",
         "operationId": "approve_tool_call_api_v1_tool_approvals__approval_id__approve_post",
         "security": [
           {
@@ -8773,7 +8773,7 @@
           "tool-approvals"
         ],
         "summary": "Reject Tool Call",
-        "description": "Don't run the call; the run continues and the model is told it was rejected.",
+        "description": "Don't run the call; the run continues and the model is told it was rejected.\n\nA rejected workflow step stops the workflow, or continues it with the decision\nin its output when the step is set to ``on_reject: continue``.",
         "operationId": "reject_tool_call_api_v1_tool_approvals__approval_id__reject_post",
         "security": [
           {
@@ -10405,6 +10405,14 @@
         "type": "object",
         "title": "AgentUpdateRequest"
       },
+      "ApprovalKind": {
+        "type": "string",
+        "enum": [
+          "tool_call",
+          "workflow_step"
+        ],
+        "title": "ApprovalKind"
+      },
       "AuditEventType": {
         "type": "string",
         "enum": [
@@ -11747,7 +11755,7 @@
               }
             ],
             "title": "Node States",
-            "description": "Status of each node (pending, running, completed, failed, blocked, awaiting_approval, skipped)"
+            "description": "Status of each node (pending, running, completed, failed, blocked, awaiting_approval, rejected, skipped)"
           },
           "pending_approvals": {
             "items": {
@@ -11756,7 +11764,7 @@
             },
             "type": "array",
             "title": "Pending Approvals",
-            "description": "Tool calls the run waits for when status is awaiting_approval (id, tool_name, arguments, expires_at)"
+            "description": "Tool calls and approval steps the run waits for when status is awaiting_approval (id, kind, tool_name, instructions, arguments, expires_at)"
           },
           "progress_percentage": {
             "type": "number",
@@ -12045,7 +12053,8 @@
           "parallel_split",
           "parallel_join",
           "start",
-          "end"
+          "end",
+          "approval"
         ],
         "title": "ChainNodeType",
         "description": "Types of nodes in a chain."
@@ -14554,6 +14563,22 @@
           "status": {
             "$ref": "#/components/schemas/ToolApprovalStatus"
           },
+          "kind": {
+            "$ref": "#/components/schemas/ApprovalKind",
+            "default": "tool_call"
+          },
+          "instructions": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Instructions",
+            "description": "What to check (workflow steps only)"
+          },
           "tool_id": {
             "anyOf": [
               {
@@ -14568,12 +14593,14 @@
           },
           "tool_name": {
             "type": "string",
-            "title": "Tool Name"
+            "title": "Tool Name",
+            "description": "The tool, or the step's label for a workflow step"
           },
           "arguments": {
             "additionalProperties": true,
             "type": "object",
             "title": "Arguments",
+            "description": "The call's arguments, or the data a workflow step shows the reviewer",
             "default": {}
           },
           "agent_id": {
@@ -14600,7 +14627,14 @@
             "title": "Agent Name"
           },
           "agent_execution_id": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Agent Execution Id"
           },
           "chain_execution_id": {
@@ -14614,6 +14648,17 @@
               }
             ],
             "title": "Chain Execution Id"
+          },
+          "chain_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Chain Name"
           },
           "chain_node_id": {
             "anyOf": [
@@ -14742,7 +14787,6 @@
           "id",
           "status",
           "tool_name",
-          "agent_execution_id",
           "created_at"
         ],
         "title": "ToolApprovalResponse"

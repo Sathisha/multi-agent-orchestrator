@@ -11,7 +11,7 @@ from sqlalchemy.orm import selectinload
 
 from shared.database.connection import get_async_db
 from shared.models.chat import ChatSession, ChatMessage, MessageRole
-from shared.models.chain import Chain, ChainExecutionStatus
+from shared.models.chain import Chain
 from shared.schemas.chat import (
     ChatSessionCreate, ChatSessionResponse, 
     ChatMessageCreate, ChatMessageResponse
@@ -19,7 +19,7 @@ from shared.schemas.chat import (
 from shared.api.auth import get_current_user
 from shared.models.user import User
 from shared.services.chain_orchestrator import ChainOrchestratorService, ChainExecutionError, ChainNodeBlockedError
-from shared.services.chat_response import awaiting_approval_message, response_text_from_output
+from shared.services.chat_response import chat_reply
 from shared.api.v1.endpoints.chains import get_chain_orchestrator_service
 
 logger = logging.getLogger(__name__)
@@ -172,27 +172,14 @@ async def send_message(
         # Check execution status
         await session.refresh(execution)
         
-        if execution.status == ChainExecutionStatus.AWAITING_APPROVAL:
-            waiting = awaiting_approval_message(execution)
-            msg = ChatMessage(
-                session_id=session_id,
-                role=MessageRole.ASSISTANT,
-                content=waiting["content"],
-                execution_id=execution.id,
-                message_metadata=waiting["message_metadata"],
-            )
-            session.add(msg)
-            await session.commit()
-            await session.refresh(msg)
-            return msg
-
-        response_text = response_text_from_output(execution.output_data or {})
+        content, metadata = chat_reply(execution)
 
         assistant_msg = ChatMessage(
             session_id=session_id,
             role=MessageRole.ASSISTANT,
-            content=response_text,
-            execution_id=execution.id
+            content=content,
+            execution_id=execution.id,
+            message_metadata=metadata,
         )
         session.add(assistant_msg)
         await session.commit()

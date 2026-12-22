@@ -7,7 +7,7 @@ import {
 import { Check as ApproveIcon, Close as RejectIcon, Refresh as RefreshIcon } from '@mui/icons-material'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { approveToolCall, listToolApprovals, rejectToolCall, ToolApproval, ToolApprovalStatus } from '../api/toolApprovals'
-import { formatArguments } from '../utils/approvals'
+import { formatArguments, isWorkflowStep } from '../utils/approvals'
 
 export const APPROVALS_QUERY_KEY = ['toolApprovals']
 const POLL_MS = 10000
@@ -31,7 +31,7 @@ interface Decision {
     approve: boolean
 }
 
-/** Tool calls that wait for a person, and the decisions made on earlier ones. */
+/** Tool calls and workflow steps that wait for a person, and the decisions made on earlier ones. */
 const ApprovalsWorkspace: React.FC = () => {
     const queryClient = useQueryClient()
     const [tab, setTab] = useState<'pending' | 'all'>('pending')
@@ -52,7 +52,9 @@ const ApprovalsWorkspace: React.FC = () => {
         onSuccess: (result) => {
             setMessage({
                 severity: 'success',
-                text: `${result.tool_name} ${result.status}. The run continues in the background.`,
+                text: isWorkflowStep(result)
+                    ? `${result.tool_name} ${result.status}.`
+                    : `${result.tool_name} ${result.status}. The run continues in the background.`,
             })
             setDecision(null)
             setReason('')
@@ -70,7 +72,7 @@ const ApprovalsWorkspace: React.FC = () => {
     return (
         <Box sx={{ p: 3, height: '100%', overflow: 'auto' }}>
             <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 1 }}>
-                <Typography variant="h5" sx={{ color: '#cccccc' }}>Tool approvals</Typography>
+                <Typography variant="h5" sx={{ color: '#cccccc' }}>Approvals</Typography>
                 <Tooltip title="Refresh">
                     <span>
                         <Button size="small" startIcon={<RefreshIcon />} onClick={() => refetch()} disabled={isFetching}>
@@ -81,7 +83,8 @@ const ApprovalsWorkspace: React.FC = () => {
             </Box>
             <Typography variant="body2" sx={{ color: '#969696', mb: 2 }}>
                 Agents stop and wait here before they run a tool marked &ldquo;Needs approval&rdquo;. Approving runs the call
-                once; rejecting tells the agent it was not run. Either way the run then finishes on its own.
+                once; rejecting tells the agent it was not run. Workflows also wait here at their approval steps: approving
+                lets the workflow continue, rejecting stops it unless the step says otherwise.
             </Typography>
 
             <Tabs value={tab} onChange={(_, v) => setTab(v)} sx={{ mb: 2 }}>
@@ -100,16 +103,16 @@ const ApprovalsWorkspace: React.FC = () => {
                 <Box sx={{ display: 'flex', justifyContent: 'center', p: 4 }}><CircularProgress /></Box>
             ) : items.length === 0 ? (
                 <Typography sx={{ color: '#969696' }}>
-                    {tab === 'pending' ? 'Nothing is waiting for approval.' : 'No tool calls have needed approval yet.'}
+                    {tab === 'pending' ? 'Nothing is waiting for approval.' : 'Nothing has needed approval yet.'}
                 </Typography>
             ) : (
                 <TableContainer component={Paper} sx={{ backgroundColor: '#252526' }}>
                     <Table size="small">
                         <TableHead>
                             <TableRow>
-                                <TableCell>Tool</TableCell>
-                                <TableCell>Arguments</TableCell>
-                                <TableCell>Agent</TableCell>
+                                <TableCell>Tool or step</TableCell>
+                                <TableCell>Details</TableCell>
+                                <TableCell>Agent or workflow</TableCell>
                                 <TableCell>Requested</TableCell>
                                 <TableCell>Status</TableCell>
                                 <TableCell align="right">Decision</TableCell>
@@ -118,17 +121,27 @@ const ApprovalsWorkspace: React.FC = () => {
                         <TableBody>
                             {items.map((a) => (
                                 <TableRow key={a.id} data-testid="approval-row">
-                                    <TableCell><Chip size="small" label={a.tool_name} /></TableCell>
+                                    <TableCell>
+                                        <Chip size="small" label={a.tool_name} />
+                                        {isWorkflowStep(a) && (
+                                            <Typography variant="caption" component="div" sx={{ color: '#969696' }}>
+                                                workflow step
+                                            </Typography>
+                                        )}
+                                    </TableCell>
                                     <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.75rem', maxWidth: 360, wordBreak: 'break-all' }}>
+                                        {a.instructions && (
+                                            <Typography variant="body2" sx={{ mb: 0.5 }}>{a.instructions}</Typography>
+                                        )}
                                         <Tooltip title={<pre style={{ margin: 0 }}>{JSON.stringify(a.arguments, null, 2)}</pre>}>
                                             <span>{formatArguments(a.arguments)}</span>
                                         </Tooltip>
                                     </TableCell>
                                     <TableCell>
-                                        {a.agent_name || '—'}
-                                        {a.chain_node_id && (
+                                        {a.agent_name || (isWorkflowStep(a) && a.chain_name) || '—'}
+                                        {a.chain_node_id && !isWorkflowStep(a) && (
                                             <Typography variant="caption" component="div" sx={{ color: '#969696' }}>
-                                                workflow node {a.chain_node_id}
+                                                {a.chain_name ? `${a.chain_name}, ` : ''}workflow node {a.chain_node_id}
                                             </Typography>
                                         )}
                                     </TableCell>
@@ -175,10 +188,17 @@ const ApprovalsWorkspace: React.FC = () => {
                 </DialogTitle>
                 <DialogContent>
                     <Typography variant="body2" sx={{ mb: 1 }}>
-                        {decision?.approve
-                            ? 'The tool runs once with these arguments, then the agent carries on.'
-                            : 'The tool does not run. The agent is told it was rejected, with your reason.'}
+                        {decision && isWorkflowStep(decision.approval)
+                            ? decision.approve
+                                ? 'The workflow continues with the data below. Your reason is passed along.'
+                                : 'The workflow stops here, unless this step is set to continue with the decision.'
+                            : decision?.approve
+                                ? 'The tool runs once with these arguments, then the agent carries on.'
+                                : 'The tool does not run. The agent is told it was rejected, with your reason.'}
                     </Typography>
+                    {decision?.approval.instructions && (
+                        <Alert severity="info" sx={{ mb: 1 }}>{decision.approval.instructions}</Alert>
+                    )}
                     <Box component="pre" sx={{ fontSize: '0.75rem', p: 1, backgroundColor: 'rgba(0,0,0,0.2)', overflow: 'auto', maxHeight: 200 }}>
                         {JSON.stringify(decision?.approval.arguments ?? {}, null, 2)}
                     </Box>

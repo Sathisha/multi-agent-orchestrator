@@ -43,7 +43,7 @@ Each router has a read permission (for GET) and a write permission (for other me
 
 The frontend asks `GET /api/v1/auth/me/permissions` and hides pages and buttons the user can't use. Its table in `frontend/src/auth/permissions.ts` must match the backend's `_mount` calls.
 
-`tool.approve` lets a user decide on tool calls that wait for approval (see [CONFIGURATION.md](CONFIGURATION.md#tool-approvals)). With `TOOL_APPROVAL_ALLOW_SELF_APPROVAL=false` the user who started a run can't decide its own calls (403). Marking a tool as needing approval is a tool change, so it needs `system.configure`.
+`tool.approve` lets a user decide on tool calls and workflow approval steps that wait for approval (see [CONFIGURATION.md](CONFIGURATION.md#tool-approvals)). With `TOOL_APPROVAL_ALLOW_SELF_APPROVAL=false` the user who started a run can't decide its own calls (403). Marking a tool as needing approval is a tool change, so it needs `system.configure`.
 
 Agents, workflows and knowledge-base sources can also be shared with specific roles (`/agents/{id}/roles`, `/workflows/{id}/roles`, `/rag/sources/{id}/roles`).
 

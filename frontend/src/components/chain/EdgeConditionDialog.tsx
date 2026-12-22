@@ -19,7 +19,8 @@ import { Delete as DeleteIcon, Add as AddIcon } from '@mui/icons-material'
 
 // Top-level keys of an agent node's output. With the standard response format the
 // output is {thought, status, data, message}; otherwise it has content.
-const FIELD_OPTIONS = ['content', 'status', 'message', 'data', 'metadata']
+// approval.decision is set by an approval step: approved, rejected or expired.
+const FIELD_OPTIONS = ['content', 'status', 'message', 'data', 'metadata', 'approval.decision']
 
 // Older chains saved "equals" from this dialog; show them as "eq".
 const OPERATOR_ALIASES: Record<string, string> = { equals: 'eq', not_equals: 'neq' }
