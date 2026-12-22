@@ -167,6 +167,7 @@ async def send_message(
             timeout_seconds=300,
             model_override=model_override,
             user_id=current_user.id,
+            chat_session_id=session_id,
         )
         
         # Check execution status

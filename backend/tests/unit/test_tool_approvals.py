@@ -220,6 +220,11 @@ class FakeLLM:
 
 
 @pytest.fixture
+def async_engine(isolated_engine):
+    return isolated_engine
+
+
+@pytest.fixture
 def factory(async_engine):
     def make():
         return AsyncSession(async_engine, expire_on_commit=False)

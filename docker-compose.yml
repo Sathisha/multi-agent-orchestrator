@@ -161,6 +161,9 @@ services:
       # Tool approvals: calls to tools marked "needs approval" wait for a person (docs/CONFIGURATION.md)
       - TOOL_APPROVAL_TIMEOUT_HOURS=${TOOL_APPROVAL_TIMEOUT_HOURS:-24}
       - TOOL_APPROVAL_ALLOW_SELF_APPROVAL=${TOOL_APPROVAL_ALLOW_SELF_APPROVAL:-true}
+      # Runs interrupted by a backend restart carry on (docs/CONFIGURATION.md)
+      - RUN_RECOVERY_MAX_ATTEMPTS=${RUN_RECOVERY_MAX_ATTEMPTS:-5}
+      - RUN_RECOVERY_MAX_AGE_HOURS=${RUN_RECOVERY_MAX_AGE_HOURS:-24}
       - MEMORY_VECTOR_DB_PATH=/app/data/chroma
       - FORCE_SEEDING=${FORCE_SEEDING:-true}
       # First admin account. With no password set, a random one is generated and printed once in the backend log.

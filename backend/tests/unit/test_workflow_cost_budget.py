@@ -122,6 +122,11 @@ class PricedLLM:
 
 
 @pytest.fixture
+def async_engine(isolated_engine):
+    return isolated_engine
+
+
+@pytest.fixture
 def factory(async_engine):
     return lambda: AsyncSession(async_engine, expire_on_commit=False)
 

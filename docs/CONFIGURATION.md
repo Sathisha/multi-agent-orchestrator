@@ -143,6 +143,23 @@ A workflow can have a step of type `approval`: it waits there until someone with
 
 The step passes its input on and adds `approval`: `{"decision": "approved" | "rejected" | "expired", "reason", "decided_by", "decided_at"}`. With `on_reject: continue`, put a condition on the outgoing edges (field `approval.decision`, equals `approved` or `rejected`); an edge without a condition is followed whatever the decision.
 
+## Runs and restarts
+
+A run that is in progress when the backend stops (deploy, crash, out of memory) carries on by itself: at once after a clean shutdown, and within about 75 seconds of a crash. With several backend processes on one database, any of them can take it over.
+
+- **Agents** continue from their last tool call. Results the agent already had are kept, and their tokens and cost still count towards its budgets. An agent that hadn't called a tool yet starts again.
+- **Workflows** keep the steps that finished and continue with the ones that hadn't. The run's log gets an `execution_resumed` entry. If the run came from a chat, the answer is posted to the conversation.
+- **A tool call that was running at that moment is not repeated**, because it may already have taken effect. The agent is told that its result was lost and decides what to do. The same goes for a call a person had approved.
+
+Not resumed: runs started through the MCP server's agent tools, because the caller waiting for the answer is gone, and runs you cancelled.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `RUN_RECOVERY_MAX_ATTEMPTS` | `5` | How often one run is resumed before it fails, so a run that crashes the backend can't do so forever. `0` never resumes: interrupted runs fail with a message that says so. |
+| `RUN_RECOVERY_MAX_AGE_HOURS` | `24` | An interrupted run that started longer ago than this fails instead of resuming. `0` means no limit. |
+
+Progress is kept in the table `run_checkpoints`. It includes the agent's conversation and tool results, is not returned by the API, and is deleted when the run ends or pauses for approval.
+
 ## MCP servers
 
 Details in [MCP_SERVERS.md](MCP_SERVERS.md).

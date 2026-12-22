@@ -7,12 +7,13 @@ approval, which post their reply to the chat later.
 import ast
 import json
 import logging
+import uuid
 from typing import Any, Dict, Optional, Tuple
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from shared.models.chat import ChatMessage, MessageRole
+from shared.models.chat import ChatMessage, ChatSession, MessageRole
 from shared.services.tool_approval import describe_waiting
 
 logger = logging.getLogger(__name__)
@@ -124,19 +125,30 @@ def chat_reply(execution: Any) -> Tuple[str, Dict[str, Any]]:
     return content, metadata
 
 
-async def post_chat_followup(session: AsyncSession, execution: Any) -> Optional[ChatMessage]:
-    """After a chain paused for approval finishes, post its reply to the chat it came from."""
+async def post_chat_followup(session: AsyncSession, execution: Any,
+                             chat_session_id: Any = None) -> Optional[ChatMessage]:
+    """When a chain finishes after its chat request ended (it paused for approval, or the
+    backend restarted), post its reply to the chat it came from.
+
+    ``chat_session_id`` is for a restart before the chat got any reply that names the run.
+    """
     rows = await session.execute(
         select(ChatMessage)
         .where(ChatMessage.execution_id == execution.id)
         .order_by(ChatMessage.created_at.desc())
     )
     previous = rows.scalars().first()
-    if previous is None:
+    if previous is not None:
+        session_id = previous.session_id
+    elif chat_session_id:
+        session_id = uuid.UUID(str(chat_session_id))
+        if await session.get(ChatSession, session_id) is None:
+            return None  # deleted meanwhile
+    else:
         return None
     content, metadata = chat_reply(execution)
     message = ChatMessage(
-        session_id=previous.session_id,
+        session_id=session_id,
         role=MessageRole.ASSISTANT,
         content=content,
         execution_id=execution.id,
