@@ -8,7 +8,7 @@ All settings are environment variables. Docker Compose reads them from `.env` ne
 |---|---|
 | `SECURITY_SECRET_KEY` | **Required.** Signs login tokens. Compose refuses to start without it, and outside `ENVIRONMENT=development` (also `dev`, `local`, `test`) the backend refuses an empty key, one shorter than 32 characters, or a placeholder from this repository. Use `openssl rand -hex 32`. |
 | `SECURITY_ENCRYPTION_KEY` | Fernet key that encrypts stored LLM API keys. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If unset, a key is derived from `SECURITY_SECRET_KEY`. If it changes, stored keys can't be decrypted and must be entered again. |
-| `POSTGRES_PASSWORD` | Database password, default `postgres`. |
+| `POSTGRES_PASSWORD` | **Required.** Database password; Compose refuses to start without it. Use `openssl rand -hex 32`: it goes into a URL, so stick to letters and digits. Postgres stores it when the database volume is first created, so changing `.env` alone later locks the backend out; see [UPGRADING.md](UPGRADING.md#set-the-database-password). |
 | `TOOL_RUNNER_TOKEN` | Shared secret between the backend and the tool sandbox, at least 32 characters (`openssl rand -hex 32`). Without it, user-written tools are refused and built-in tools run in-process. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The admin account the seed creates (`FORCE_SEEDING`, default `true`). Email defaults to `admin@example.com`. With no password, a random one is generated and printed **once** in the backend log (`docker compose logs backend`). A password under 12 characters is refused outside development. |
 

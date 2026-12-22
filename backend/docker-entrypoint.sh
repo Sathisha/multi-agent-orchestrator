@@ -41,7 +41,7 @@ wait_for_db() {
             echo "✅ PostgreSQL is ready!"
             
             # Additional check: verify we can actually connect and query
-            if PGPASSWORD=$POSTGRES_PASSWORD psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -c "SELECT 1" >/dev/null 2>&1; then
+            if psql "$DATABASE_URL" -c "SELECT 1" >/dev/null 2>&1; then
                 echo "✅ Database connection verified!"
                 return 0
             fi
