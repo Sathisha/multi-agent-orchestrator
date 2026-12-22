@@ -11,6 +11,11 @@ updates:
       python-minor-and-patch:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
+    ignore:
+      # 2.1 makes psycopg (v3) the default driver for postgresql:// URLs; the app
+      # uses psycopg2. Move the URLs to postgresql+psycopg2:// first.
+      - dependency-name: sqlalchemy
+        versions: [">=2.1"]
 
   - package-ecosystem: npm
     directory: /frontend
@@ -20,6 +25,22 @@ updates:
       frontend-minor-and-patch:
         update-types: [minor, patch]
     open-pull-requests-limit: 5
+    ignore:
+      # openapi-typescript needs TypeScript 5.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
+      # React and MUI majors depend on each other and need a migration, so a
+      # one-package bump can never install. Do them together by hand.
+      - dependency-name: react
+        update-types: ["version-update:semver-major"]
+      - dependency-name: react-dom
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@mui/*"
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: npm
     directory: /infrastructure/docker/mcp-bridge
@@ -28,6 +49,10 @@ updates:
     groups:
       mcp-bridge-minor-and-patch:
         update-types: [minor, patch]
+    ignore:
+      # The bridge runs through ts-node, which crashes at startup on TypeScript 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
 
   - package-ecosystem: docker
     directories:
@@ -45,6 +70,10 @@ updates:
       # requires-python and re-lock first, then move this bound up with it.
       - dependency-name: python
         versions: [">=3.14"]
+      # Not an LTS release, and it has a critical CVE with no fix in 25.x
+      # (CVE-2026-111497).
+      - dependency-name: node
+        versions: ["25.x"]
 
   # Images in the compose files are pinned as tag@sha256 like the Dockerfiles;
   # Dependabot moves the digest when the tag is re-pushed and the tag on a new
@@ -55,6 +84,11 @@ updates:
       - /deployment
     schedule:
       interval: weekly
+    ignore:
+      # A new PostgreSQL major cannot read the old data volume: existing installs
+      # would fail to start. Needs a dump and restore, so do it by hand.
+      - dependency-name: postgres
+        versions: [">=16"]
 
   - package-ecosystem: github-actions
     directory: /

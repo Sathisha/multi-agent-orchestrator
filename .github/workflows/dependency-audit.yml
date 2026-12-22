@@ -82,6 +82,15 @@ jobs:
           docker build -t "mao-${{ matrix.name }}:ci" "${{ matrix.context }}"
           mkdir -p sbom  # sbom-action does not create the output directory
 
+      # The bridge compiles its TypeScript at startup, so a build alone proves little.
+      - name: MCP bridge starts
+        if: matrix.name == 'mcp-bridge'
+        run: |
+          docker run -d --name bridge -p 127.0.0.1:8000:8000 mao-mcp-bridge:ci
+          curl -fsS --retry 30 --retry-delay 1 --retry-all-errors http://127.0.0.1:8000/health \
+            || { docker logs bridge; exit 1; }
+          docker rm -f bridge
+
       - name: Image SBOM (CycloneDX)
         uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
