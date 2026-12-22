@@ -39,6 +39,7 @@ from .llm_providers.base import LLMMessage, LLMToolsNotSupportedError
 from .model_router import (
     ModelRoutingConfigError,
     RunModels,
+    WorkflowSpend,
     parse_cost_budget,
     parse_fallback_model,
     parse_token_budget,
@@ -141,6 +142,9 @@ class AgentExecutionContext(BaseModel):
     # continue the chain.
     chain_execution_id: Optional[str] = None
     chain_node_id: Optional[str] = None
+    # The workflow run's shared spend. Not saved with a paused run: the
+    # workflow keeps it and passes it in again.
+    workflow_spend: Optional[WorkflowSpend] = Field(None, exclude=True)
     
     class Config:
         arbitrary_types_allowed = True
@@ -306,6 +310,7 @@ class AgentExecutorService(BaseService):
         user_id: Optional[str] = None,
         chain_execution_id: Optional[str] = None,
         chain_node_id: Optional[str] = None,
+        workflow_spend: Optional[WorkflowSpend] = None,
     ) -> AgentExecutionResult:
         """Execute agent synchronously/inline and return result.
 
@@ -322,6 +327,7 @@ class AgentExecutorService(BaseService):
             user_id=user_id,
             chain_execution_id=chain_execution_id,
             chain_node_id=chain_node_id,
+            workflow_spend=workflow_spend,
         )
         
         # Track it
@@ -747,7 +753,8 @@ class AgentExecutorService(BaseService):
             })
             fallback_creds = await self._model_credentials(fallback.llm_provider, fallback.model_name)
         return RunModels(self.llm_service, fallback_config, fallback_creds,
-                         max_total_tokens=token_budget, max_cost_usd=cost_budget)
+                         max_total_tokens=token_budget, max_cost_usd=cost_budget,
+                         workflow_spend=context.workflow_spend)
 
     async def _model_credentials(self, raw_provider: str, model_name: str) -> Optional[Dict[str, Any]]:
         """Credentials for a configured LLM model (matched by provider and name), or None."""
@@ -1029,9 +1036,10 @@ class AgentExecutorService(BaseService):
         ))
         await self.session.flush()
 
-    async def resume_after_approval(self, resume_state: Dict[str, Any]) -> AgentExecutionResult:
+    async def resume_after_approval(self, resume_state: Dict[str, Any],
+                                    workflow_spend: Optional[WorkflowSpend] = None) -> AgentExecutionResult:
         """Continue a run that paused for approval (the decision is already recorded)."""
-        context = AgentExecutionContext(**resume_state["context"])
+        context = AgentExecutionContext(**resume_state["context"], workflow_spend=workflow_spend)
         self.lifecycle.active_executions[context.execution_id] = context
         await self._update_execution_status(context.execution_id, ExecutionStatus.RUNNING)
         if self.memory_service is None:

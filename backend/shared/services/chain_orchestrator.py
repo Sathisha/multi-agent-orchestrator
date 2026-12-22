@@ -20,7 +20,14 @@ from shared.database.connection import get_database_session
 from shared.models.agent import Agent
 from shared.schemas.chain import ChainValidationResult
 from shared.services.base import BaseService
+from shared.schemas.chain import chain_run_usage
 from shared.services.agent_executor import AgentExecutorService
+from shared.services.model_router import (
+    ModelRoutingConfigError,
+    WorkflowSpend,
+    unpriced_models,
+    workflow_unpriced_message,
+)
 
 from opentelemetry.trace import Status, StatusCode
 
@@ -71,6 +78,10 @@ class ChainNodeAwaitingApproval(ChainExecutionError):
 
 class ChainStepRejectedError(ChainExecutionError):
     """A reviewer rejected an approval step (or it expired) and the step stops the chain."""
+
+
+class ChainCostBudgetError(ChainExecutionError):
+    """The workflow run's cost budget (``Chain.max_cost_usd``) doesn't allow another model call."""
 
 
 class ChainPaused(Exception):
@@ -132,7 +143,8 @@ class ChainOrchestratorService(BaseService):
     async def validate_chain(
         self, 
         session: AsyncSession, 
-        chain_id: UUID
+        chain_id: UUID,
+        model_override: Optional[Dict[str, Any]] = None
     ) -> ChainValidationResult:
         """
         Validate chain structure and configuration.
@@ -140,6 +152,7 @@ class ChainOrchestratorService(BaseService):
         Args:
             session: Database session
             chain_id: Chain ID to validate
+            model_override: The model override of the run about to start, if any
             
         Returns:
             Validation result with errors and warnings
@@ -223,6 +236,8 @@ class ChainOrchestratorService(BaseService):
                         warnings.append(
                             f"Agent node {node.node_id} references inactive agent '{agent.name}'"
                         )
+                    if agent and chain.max_cost_usd is not None:
+                        errors.extend(self._cost_budget_errors(node, agent, model_override))
             
             for node in nodes:
                 if node.node_type == ChainNodeType.APPROVAL:
@@ -284,6 +299,16 @@ class ChainOrchestratorService(BaseService):
         if config.get("on_reject", ON_REJECT_STOP) not in (ON_REJECT_STOP, ON_REJECT_CONTINUE):
             errors.append(f"Approval step {node.node_id}: on_reject must be 'stop' or 'continue'")
         return errors
+
+    @staticmethod
+    def _cost_budget_errors(node: ChainNode, agent: Agent, model_override: Optional[Dict[str, Any]]) -> List[str]:
+        """Models of an agent node that a workflow with a cost budget can't use."""
+        config = {**(agent.config or {}), **(node.config or {}), **(model_override or {})}
+        try:
+            unpriced = unpriced_models(config)
+        except ModelRoutingConfigError as e:
+            return [f"Agent node {node.node_id}: {e}"]
+        return [f"Agent node {node.node_id}: {workflow_unpriced_message(p, m)}" for p, m in unpriced]
 
     def _check_for_cycles(
         self, 
@@ -412,7 +437,7 @@ class ChainOrchestratorService(BaseService):
     ) -> ChainExecution:
         """Create execution record without running it."""
         # Validate chain first
-        validation_result = await self.validate_chain(session, chain_id)
+        validation_result = await self.validate_chain(session, chain_id, model_override)
         if not validation_result.is_valid:
             raise ChainValidationError(
                 f"Chain validation failed: {', '.join(validation_result.errors)}"
@@ -561,12 +586,14 @@ class ChainOrchestratorService(BaseService):
         resume: bool = False,
     ):
         """Core execution logic wrapper with error handling and updates."""
+        spend: Optional[WorkflowSpend] = None
         try:
+            spend = await self._load_spend(session, execution)
             logger.info(f"Starting chain execution logic {execution.id} with timeout {timeout_seconds}s")
             try:
                 await asyncio.wait_for(
                     self._execute_chain_internal(
-                        session, execution, nodes, edges, input_data, resume=resume
+                        session, execution, nodes, edges, input_data, resume=resume, spend=spend
                     ),
                     timeout=timeout_seconds
                 )
@@ -612,6 +639,8 @@ class ChainOrchestratorService(BaseService):
             )
             execution.error_message = str(e)
             execution.error_details = {'exception_type': type(e).__name__}
+            # Includes calls of steps that were still running, e.g. after a timeout.
+            self._save_spend(execution, spend)
             execution.completed_at = datetime.now(timezone.utc)
             if execution.started_at:
                 start_dt = execution.started_at
@@ -631,8 +660,30 @@ class ChainOrchestratorService(BaseService):
                 raise ChainNodeBlockedError(str(e), node_id=e.node_id, guardrails=e.guardrails) from e
             if rejected:
                 raise ChainStepRejectedError(str(e)) from e
+            if isinstance(e, ChainCostBudgetError):
+                raise ChainCostBudgetError(str(e)) from e
             raise ChainExecutionError(f"Chain execution failed: {str(e)}") from e
     
+    @staticmethod
+    async def _load_spend(session: AsyncSession, execution: ChainExecution) -> WorkflowSpend:
+        """What the run has spent so far, with the workflow's current cost budget."""
+        budget = (await session.execute(
+            select(Chain.max_cost_usd).where(Chain.id == execution.chain_id)
+        )).scalar_one_or_none()
+        # Without a saved total (a run paused by an older version) this sums the finished steps.
+        tokens, cost = chain_run_usage(execution.node_results)
+        if tokens is None:
+            return WorkflowSpend(budget)
+        return WorkflowSpend(budget, tokens=tokens, cost=cost)
+
+    @staticmethod
+    def _save_spend(execution: ChainExecution, spend: Optional[WorkflowSpend]) -> None:
+        """Keep the run's total next to its node results. The caller commits."""
+        if spend is None or not spend.tokens:
+            return
+        execution.node_results['__spend__'] = spend.to_dict()
+        flag_modified(execution, "node_results")
+
     async def _execute_chain_internal(
         self,
         session: AsyncSession,
@@ -641,6 +692,7 @@ class ChainOrchestratorService(BaseService):
         edges: List[ChainEdge],
         initial_input: Dict[str, Any],
         resume: bool = False,
+        spend: Optional[WorkflowSpend] = None,
     ):
         """Internal method to execute chain logic with support for parallel paths and conditions.
 
@@ -685,6 +737,7 @@ class ChainOrchestratorService(BaseService):
             'node_outputs': {},
             'user_id': str(execution.triggered_by) if execution.triggered_by else None,
             'execution_id': str(execution.id),
+            'spend': spend,
         }
         
         # 3. Identify Initial Ready Nodes
@@ -823,6 +876,23 @@ class ChainOrchestratorService(BaseService):
                     )
                     await task_session.commit()
                     return node_id, "BLOCKED", e
+                except ChainCostBudgetError as e:
+                    logger.warning(f"Node {node_id} stopped: {e}")
+                    execution.node_results[node_id] = {
+                        "input": node_input,
+                        "error": str(e),
+                        "timestamp": datetime.now(timezone.utc).isoformat()
+                    }
+                    usage = context.get('node_usage', {}).pop(node_id, None)
+                    if usage is not None:
+                        execution.node_results[node_id]["usage"] = usage
+                    flag_modified(execution, "node_results")
+                    await self._log_execution_event(
+                        task_session, execution.id, node_id, "node_failed",
+                        f"Node {node.label} stopped: {e}", "ERROR", error_message=str(e)
+                    )
+                    await task_session.commit()
+                    return node_id, "FAILED", e
                 except Exception as e:
                     logger.error(f"Error executing node {node_id}: {e}", exc_info=True)
                     await self._log_execution_event(
@@ -870,6 +940,7 @@ class ChainOrchestratorService(BaseService):
                 try:
                     nid, status, output = await task
                     node_states[node_id] = status
+                    self._save_spend(execution, spend)
                     if status == AWAITING_STATE:
                         # Other branches carry on; the chain pauses when nothing else can run.
                         continue
@@ -878,7 +949,7 @@ class ChainOrchestratorService(BaseService):
                         # Keep per-node states so the UI can show which node stopped the chain
                         execution.node_results['__states__'] = dict(node_states)
                         flag_modified(execution, "node_results")
-                        if status in ("BLOCKED", REJECTED_STATE):
+                        if status in ("BLOCKED", REJECTED_STATE) or isinstance(output, ChainCostBudgetError):
                             raise output
                         raise ChainExecutionError(f"Node {node_id} failed")
                     
@@ -1400,8 +1471,10 @@ class ChainOrchestratorService(BaseService):
             user_id=context.get('user_id'),
             chain_execution_id=context.get('execution_id'),
             chain_node_id=node.node_id,
+            workflow_spend=context.get('spend'),
         )
         self._record_node_usage(context, node.node_id, execution_result)
+        self._stop_if_over_budget(context.get('spend'), execution_result)
         return self._agent_node_output(node, agent, execution_result)
 
     async def _resume_agent_node(self, session: AsyncSession, node: ChainNode, approval: Any,
@@ -1413,10 +1486,24 @@ class ChainOrchestratorService(BaseService):
         if approval.resumed_at is None:
             approval.resumed_at = datetime.now(timezone.utc)
             await session.commit()
-        execution_result = await AgentExecutorService(session).resume_after_approval(approval.resume_state or {})
+        spend = (context or {}).get('spend')
+        execution_result = await AgentExecutorService(session).resume_after_approval(
+            approval.resume_state or {}, workflow_spend=spend
+        )
         if context is not None:
             self._record_node_usage(context, node.node_id, execution_result)
+        self._stop_if_over_budget(spend, execution_result)
         return self._agent_node_output(node, agent, execution_result)
+
+    @staticmethod
+    def _stop_if_over_budget(spend: Optional[WorkflowSpend], execution_result) -> None:
+        """Stop the workflow when its cost budget stopped this step.
+
+        Other failed steps pass an error on to the next node instead.
+        """
+        status = getattr(execution_result.status, "value", execution_result.status)
+        if spend is not None and spend.stopped_by is not None and status == "failed":
+            raise ChainCostBudgetError(str(spend.stopped_by)) from spend.stopped_by
 
     @staticmethod
     def _record_node_usage(context: Dict[str, Any], node_id: str, execution_result) -> None:

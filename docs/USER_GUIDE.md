@@ -90,12 +90,20 @@ On the agent's **Configuration** tab:
 - **Token Budget per Run**: every model call of one run counts (tool selection, each tool-calling step and the answer). Once the budget is used up, the next call doesn't start and the run fails with "Token budget exceeded". A call already running finishes, so a run can end slightly over budget.
 - **Cost Budget per Run (USD)**: the same rule for money. Each call is priced from the providers' published prices, and once the total reaches the budget the next call doesn't start and the run fails with "Cost budget exceeded". Keep some margin: the call that crosses the budget still finishes, and costs are estimates of the standard rate. Models without a known price (Azure OpenAI deployments, OpenAI-compatible local servers, models missing from `backend/shared/services/llm_providers/pricing.py`) can't be used with a cost budget, neither as the main model nor as the fallback; set a token budget for them. Ollama models cost nothing.
 
-Both budgets apply to one agent run, so in a workflow each step has its own. Calls made before a run paused for a tool approval count.
+Both budgets apply to one agent run, so in a workflow each step has its own; to limit the whole workflow, see "Cost Budget for a Whole Workflow" below. Calls made before a run paused for a tool approval count.
 
 In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."}`, `max_total_tokens` and `max_cost_usd`. A workflow node's config can set any of them to override the agent's for that step, as it can for `model_name`.
 
 ### ✋ Approval Steps in Workflows
 To have a person check a workflow before it goes on, open the workflow, click **Add Node**, choose **Approval step**, connect it and save. Click the step to set instructions for the reviewer, how long it waits, and what a rejection does: stop the workflow (default) or continue, so that edges can route on `approval.decision`. When a run reaches the step it shows **awaiting_approval**, and the request appears on the **Approvals** page with the data it covers. Details: [CONFIGURATION.md](CONFIGURATION.md#approval-steps-in-workflows).
+
+### 💵 Cost Budget for a Whole Workflow
+To limit what one run of a workflow can spend, open the workflow, click **Edit Info** and set **Cost budget per run (USD)** (`max_cost_usd` on the workflow in the API; `null` removes it). All agent steps share it, on top of any budget of their own:
+
+- Once the run's total reaches the budget, the next model call doesn't start and the whole run fails with "Workflow cost budget exceeded". Steps without a model still run, so a run whose last model call reaches the budget completes.
+- Calls already running finish, so a run can end over budget, by up to one call for each step running in parallel. Keep some margin.
+- What a run spent before it paused for an approval counts when it continues. It then follows the workflow's current budget, so raising the budget lets a paused run go further.
+- Every agent step needs a model with a known price, and so does its fallback model. Otherwise the run is refused before it starts; **Validate** shows which step is the problem.
 
 ### 🧠 Memory
 Agents remember earlier conversations in the same session. Open an agent and choose the **Memory** tab to see what it has stored. Users who can manage agents can delete a single memory or **Clear all**. To stop an agent storing memories, turn off **Context Memory Enabled** on the **Configuration** tab. See [MEMORY.md](MEMORY.md).

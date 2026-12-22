@@ -75,6 +75,9 @@ class Chain(SystemEntity):
         server_default=text("'{}'::jsonb")
     )
     
+    # Cost budget for one run of the whole workflow, in USD (None: no budget)
+    max_cost_usd: Mapped[Optional[float]] = mapped_column(Float, nullable=True)
+    
     # Execution statistics
     execution_count: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     last_executed_at: Mapped[Optional[datetime]] = mapped_column(

@@ -11093,6 +11093,20 @@
             "type": "object",
             "title": "Metadata",
             "description": "Additional metadata"
+          },
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Usd",
+            "description": "Cost budget in USD for one run of the whole workflow; null means no budget"
           }
         },
         "type": "object",
@@ -12175,6 +12189,18 @@
             "additionalProperties": true,
             "type": "object",
             "title": "Chain Metadata"
+          },
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Usd",
+            "description": "Cost budget in USD for one run of the whole workflow"
           }
         },
         "type": "object",
@@ -12342,6 +12368,20 @@
             ],
             "title": "Metadata",
             "description": "Additional metadata"
+          },
+          "max_cost_usd": {
+            "anyOf": [
+              {
+                "type": "number",
+                "maximum": 10000.0,
+                "exclusiveMinimum": 0.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Cost Usd",
+            "description": "Cost budget in USD for one run of the whole workflow; null means no budget"
           }
         },
         "type": "object",
