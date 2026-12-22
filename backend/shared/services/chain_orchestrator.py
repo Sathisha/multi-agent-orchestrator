@@ -690,7 +690,7 @@ class ChainOrchestratorService(BaseService):
                     if resume_approval_id:
                         # Inputs were recorded when the node paused.
                         node_input = (execution.node_results.get(node_id) or {}).get("input", node_input)
-                        node_output = await self._resume_agent_node(task_session, node, resume_approval_id)
+                        node_output = await self._resume_agent_node(task_session, node, resume_approval_id, context)
                     else:
                         node_output = await self._execute_node(task_session, node, node_input, context)
                     
@@ -704,6 +704,9 @@ class ChainOrchestratorService(BaseService):
                         "output": node_output,
                         "timestamp": datetime.now(timezone.utc).isoformat()
                     }
+                    usage = context.get('node_usage', {}).pop(node_id, None)
+                    if usage is not None:
+                        execution.node_results[node_id]["usage"] = usage
                     execution.completed_nodes.append(node_id)
                     
                     # Mark JSONB fields as modified so SQLAlchemy persists changes
@@ -1263,9 +1266,11 @@ class ChainOrchestratorService(BaseService):
             chain_execution_id=context.get('execution_id'),
             chain_node_id=node.node_id,
         )
+        self._record_node_usage(context, node.node_id, execution_result)
         return self._agent_node_output(node, agent, execution_result)
 
-    async def _resume_agent_node(self, session: AsyncSession, node: ChainNode, approval_id: str) -> Dict[str, Any]:
+    async def _resume_agent_node(self, session: AsyncSession, node: ChainNode, approval_id: str,
+                                 context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Continue an agent node's run after its tool call was decided."""
         from shared.models.tool_approval import ToolApproval
 
@@ -1279,7 +1284,21 @@ class ChainOrchestratorService(BaseService):
             approval.resumed_at = datetime.now(timezone.utc)
             await session.commit()
         execution_result = await AgentExecutorService(session).resume_after_approval(approval.resume_state or {})
+        if context is not None:
+            self._record_node_usage(context, node.node_id, execution_result)
         return self._agent_node_output(node, agent, execution_result)
+
+    @staticmethod
+    def _record_node_usage(context: Dict[str, Any], node_id: str, execution_result) -> None:
+        """Keep an agent node's tokens and cost for its node_results entry (not its output)."""
+        tokens = getattr(execution_result, "tokens_used", None)
+        if tokens is None:
+            return
+        context.setdefault('node_usage', {})[node_id] = {
+            "tokens_used": tokens,
+            "cost": getattr(execution_result, "cost", None),
+            "agent_execution_id": getattr(execution_result, "execution_id", None),
+        }
 
     async def _decided_awaiting_nodes(self, session: AsyncSession, execution: ChainExecution,
                                       node_states: Dict[str, str]) -> Dict[str, str]:

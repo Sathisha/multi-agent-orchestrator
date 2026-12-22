@@ -1,9 +1,9 @@
 """Pydantic schemas for Chain Orchestration API."""
 
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Tuple
 from datetime import datetime
 from uuid import UUID
-from pydantic import BaseModel, Field, ConfigDict
+from pydantic import BaseModel, Field, ConfigDict, model_validator
 
 from shared.models.chain import ChainStatus, ChainNodeType, ChainExecutionStatus
 
@@ -142,7 +142,40 @@ class ChainExecuteRequest(BaseModel):
     model_override: Optional[Dict[str, Any]] = Field(None, description="Global model override for all agents in the chain")
 
 
-class ChainExecutionResponse(BaseModel):
+def chain_run_usage(node_results: Optional[Dict[str, Any]]) -> Tuple[Optional[int], Optional[float]]:
+    """Tokens and cost of a workflow run, summed over its agent nodes' recorded usage.
+
+    Cost is None when any agent node's model had no known price.
+    """
+    usages = [
+        entry["usage"] for key, entry in (node_results or {}).items()
+        if not key.startswith("__") and isinstance(entry, dict) and isinstance(entry.get("usage"), dict)
+    ]
+    if not usages:
+        return None, None
+    tokens = sum(int(u.get("tokens_used") or 0) for u in usages)
+    costs = [u.get("cost") for u in usages]
+    cost = None if any(c is None for c in costs) else float(sum(costs))
+    return tokens, cost
+
+
+class _RunUsageFields(BaseModel):
+    """Adds a workflow run's total tokens and cost, worked out from node_results."""
+    tokens_used: Optional[int] = Field(None, description="Tokens used by the run's agent nodes")
+    cost: Optional[float] = Field(None, description="Cost of the run's agent nodes (USD); null if any model has no known price")
+
+    @model_validator(mode="before")
+    @classmethod
+    def _add_usage(cls, data: Any) -> Any:
+        if isinstance(data, dict):
+            tokens, cost = chain_run_usage(data.get("node_results"))
+            return {"tokens_used": tokens, "cost": cost, **data}
+        tokens, cost = chain_run_usage(getattr(data, "node_results", None))
+        values = {name: getattr(data, name) for name in cls.model_fields if hasattr(data, name)}
+        return {**values, "tokens_used": tokens, "cost": cost}
+
+
+class ChainExecutionResponse(_RunUsageFields):
     """Response schema for chain execution."""
     id: UUID
     chain_id: UUID
@@ -168,7 +201,7 @@ class ChainExecutionResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
-class ChainExecutionListResponse(BaseModel):
+class ChainExecutionListResponse(_RunUsageFields):
     """Response schema for listing executions (lighter version)."""
     id: UUID
     chain_id: UUID

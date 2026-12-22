@@ -99,6 +99,8 @@ class RunModels:
         self._fallback_credentials = fallback_credentials
         self.max_total_tokens = max_total_tokens
         self.used_tokens = 0
+        # Run cost in the providers' price units (USD); None once any call had no price.
+        self._cost: Optional[float] = 0.0
         self.fallback: Optional[Dict[str, str]] = None  # set once the run switched
 
     # The two entry points the executor and tool selection use.
@@ -130,7 +132,20 @@ class RunModels:
     def _count(self, response: LLMResponse) -> LLMResponse:
         usage = getattr(response, "usage", None)
         self.used_tokens += int(getattr(usage, "total_tokens", 0) or 0)
+        self.add_cost(getattr(usage, "cost", None))
         return response
+
+    @property
+    def used_cost(self) -> Optional[float]:
+        """Summed cost of the run's model calls, or None if any call had no known price."""
+        return self._cost
+
+    def add_cost(self, cost: Optional[float]) -> None:
+        """Add one call's cost (also used for calls made before a run paused)."""
+        if cost is None or self._cost is None:
+            self._cost = None
+        else:
+            self._cost += float(cost)
 
     def _fallback_for(self, agent_config):
         """The caller's config with the fallback model swapped in (other settings kept)."""

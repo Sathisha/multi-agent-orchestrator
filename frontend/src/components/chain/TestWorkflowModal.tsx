@@ -39,6 +39,7 @@ import BlockedRunNotice from '../guardrails/BlockedRunNotice';
 import { isBlockedRecord } from '../../utils/guardrails';
 import AwaitingApprovalNotice from '../approvals/AwaitingApprovalNotice';
 import { isAwaitingApprovalStatus } from '../../utils/approvals';
+import { formatRunUsage } from '../../utils/runUsage'
 
 interface TestWorkflowModalProps {
     open: boolean;
@@ -311,7 +312,14 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
 
         return (
             <Box sx={{ mb: 2 }}>
-                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>Node Outputs</Typography>
+                <Typography variant="subtitle2" sx={{ mb: 1, fontWeight: 600 }}>
+                    Node Outputs
+                    {formatRunUsage(status) && (
+                        <Typography component="span" variant="caption" color="text.secondary" sx={{ ml: 1 }}>
+                            Run total: {formatRunUsage(status)}
+                        </Typography>
+                    )}
+                </Typography>
                 {nodeEntries.map(([nodeId, result]: [string, any]) => {
                     const nodeLabel = chain.nodes.find(n => n.node_id === nodeId)?.label || nodeId;
                     const blocked = isBlockedRecord(result);
@@ -323,6 +331,11 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                 </Typography>
                                 {blocked && (
                                     <Chip label="blocked" size="small" color="warning" sx={{ ml: 1, height: 20, fontSize: '0.65rem' }} />
+                                )}
+                                {formatRunUsage(result.usage) && (
+                                    <Typography variant="caption" color="text.secondary" sx={{ ml: 'auto', mr: 1, alignSelf: 'center' }}>
+                                        {formatRunUsage(result.usage)}
+                                    </Typography>
                                 )}
                             </AccordionSummary>
                             <AccordionDetails>

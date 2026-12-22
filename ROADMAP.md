@@ -33,6 +33,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Memory tab on the agent page: view, delete and clear an agent's memories
 - Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
 - Fallback model and a token budget per agent or workflow step (per-step model choice through a node's `model_name`)
+- Tokens and cost per run on the agent test chat, the agent's Performance card, workflow run history and each workflow node (cost only for models with a known price)
 
 ## 🔜 Next
 
@@ -51,7 +52,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 
 - Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
 - Human-in-the-loop steps in workflows beyond tool approvals: pause for review or input, with notifications
-- Tokens, cost and guardrail decisions per run in the UI, from the traces
+- Guardrail decisions per run in the UI, from the traces
 - Per-template evaluation sets run in CI against each configured model
 - A 5-minute quickstart and more worked workflow examples
 

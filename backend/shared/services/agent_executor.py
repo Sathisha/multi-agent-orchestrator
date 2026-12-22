@@ -977,7 +977,7 @@ class AgentExecutorService(BaseService):
             },
             tokens_used=total_tokens_used,
             execution_time_ms=execution_time_ms,
-            cost=0.0,
+            cost=llm.used_cost if llm is not None else None,
             completed_at=datetime.utcnow()
         )
         await self._update_execution_result(result)
@@ -1093,6 +1093,8 @@ class AgentExecutorService(BaseService):
             }
             agent_config, custom_creds, _ = await self._resolve_model(agent, context)
             llm = await self._run_models(agent, context, agent_config)
+            # Calls made before the pause count towards the run's cost.
+            llm.add_cost(((state.get("loop") or {}).get("usage") or {}).get("cost"))
             gate = await self._tool_gate(context)
             loop_result = await asyncio.wait_for(
                 self._run_native_tool_loop(
