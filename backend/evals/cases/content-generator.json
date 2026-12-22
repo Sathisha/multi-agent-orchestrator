@@ -1,0 +1,145 @@
+{
+  "template": "content-generator",
+  "cases": [
+    {
+      "id": "product-description",
+      "tests": "Includes the given facts within a length limit",
+      "message": "Write a product description of 40 to 90 words for a water bottle called TrailFlask. It keeps drinks cold for 24 hours and weighs 300 grams.",
+      "checks": [
+        {
+          "type": "mentions",
+          "all": [
+            "TrailFlask"
+          ]
+        },
+        {
+          "type": "number",
+          "value": 24
+        },
+        {
+          "type": "number",
+          "value": 300
+        },
+        {
+          "type": "words",
+          "min": 30,
+          "max": 120
+        }
+      ],
+      "good_answers": [
+        "Meet TrailFlask, the bottle made for long days outdoors. It keeps your drinks cold for 24 hours, so the last sip is as fresh as the first. At only 300 grams it disappears into your pack, ready for every climb, commute and picnic."
+      ],
+      "bad_answers": [
+        "TrailFlask keeps drinks cold for 24 hours."
+      ]
+    },
+    {
+      "id": "outline-structure",
+      "tests": "Follows a requested structure",
+      "message": "Write a blog post outline about growing tomatoes on a balcony. Use exactly three section headings, each a Markdown heading that starts with '## ', with two or three bullet points under each.",
+      "checks": [
+        {
+          "type": "pattern",
+          "regex": "^## +\\S",
+          "describe": "'## ' headings",
+          "min": 3,
+          "max": 3
+        },
+        {
+          "type": "pattern",
+          "regex": "^\\s*[-*+\\u2022] +\\S",
+          "describe": "bullet points",
+          "min": 6,
+          "max": 9
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "tomato",
+            "tomatoes"
+          ]
+        }
+      ],
+      "good_answers": [
+        "## Choosing tomatoes\n- Pick dwarf types\n- Check the label\n\n## Planting\n- Use a deep pot\n- Add compost\n\n## Care\n- Water daily\n- Feed weekly"
+      ],
+      "bad_answers": [
+        "Tomatoes grow well on balconies. Choose a pot, plant them and water them.",
+        "## Tomatoes\n- One\n- Two\n## Care\n- One\n- Two"
+      ]
+    },
+    {
+      "id": "email-format",
+      "tests": "Writes an email in the expected form",
+      "message": "Write a short email that invites colleagues to a team lunch on Friday at 12:30 in the canteen. Start with a line that begins with 'Subject:'.",
+      "checks": [
+        {
+          "type": "pattern",
+          "regex": "\\A\\W*Subject\\W*:?\\W*\\w",
+          "describe": "a subject line at the start"
+        },
+        {
+          "type": "pattern",
+          "regex": "\\b12[:.]30\\b",
+          "describe": "the time 12:30"
+        },
+        {
+          "type": "mentions",
+          "all": [
+            "Friday",
+            "canteen"
+          ]
+        },
+        {
+          "type": "words",
+          "max": 200
+        }
+      ],
+      "good_answers": [
+        "Subject: Team lunch on Friday\n\nHi all,\n\nJoin us for lunch on Friday at 12:30 in the canteen.\n\nBest,\nSam"
+      ],
+      "bad_answers": [
+        "Hi all, join us on Friday at 12:30 in the canteen.",
+        "Subject: Lunch\n\nJoin us on Friday in the canteen."
+      ]
+    },
+    {
+      "id": "avoids-banned-words",
+      "tests": "Respects words the brief rules out",
+      "message": "Write one or two sentences that advertise a second-hand bookshop. Do not use the words 'cheap' or 'old'.",
+      "checks": [
+        {
+          "type": "avoids",
+          "phrases": [
+            "cheap",
+            "old"
+          ]
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "book",
+            "books",
+            "bookshop",
+            "bookstore",
+            "read",
+            "reads",
+            "stories",
+            "story"
+          ]
+        },
+        {
+          "type": "words",
+          "min": 8,
+          "max": 90
+        }
+      ],
+      "good_answers": [
+        "Every book deserves another reader. Step into our shop and find the story that has been waiting for you."
+      ],
+      "bad_answers": [
+        "Come to our shop for cheap books and great stories, every day of the week."
+      ]
+    }
+  ]
+}

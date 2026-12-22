@@ -1,0 +1,121 @@
+{
+  "template": "data-analyst",
+  "cases": [
+    {
+      "id": "total-and-average",
+      "tests": "Adds and averages a small table",
+      "message": "Monthly sales in units: January 120, February 150, March 90, April 240. What are the total and the average per month?",
+      "checks": [
+        {
+          "type": "number",
+          "value": 600
+        },
+        {
+          "type": "number",
+          "value": 150
+        }
+      ],
+      "good_answers": [
+        "Total: 600 units. Average: 150 units per month."
+      ],
+      "bad_answers": [
+        "The total is 580 units and the average is 145."
+      ]
+    },
+    {
+      "id": "finds-the-pattern",
+      "tests": "Finds the largest change",
+      "message": "Monthly sales in units: January 120, February 150, March 90, April 240. Between which two consecutive months did sales grow the most, and by how many units?",
+      "checks": [
+        {
+          "type": "mentions",
+          "all": [
+            "March",
+            "April"
+          ]
+        },
+        {
+          "type": "number",
+          "value": 150
+        }
+      ],
+      "good_answers": [
+        "Sales grew most from March to April, by 150 units."
+      ],
+      "bad_answers": [
+        "Sales grew most from January to February, by 30 units."
+      ]
+    },
+    {
+      "id": "spots-the-outlier",
+      "tests": "Points at a value that does not fit",
+      "message": "Daily website visits last week: Mon 510, Tue 495, Wed 502, Thu 4980, Fri 507. Which day looks like an outlier? Name the day and suggest one thing to check.",
+      "checks": [
+        {
+          "type": "mentions",
+          "any": [
+            "Thursday",
+            "Thu"
+          ]
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "check",
+            "verify",
+            "investigate",
+            "review",
+            "look",
+            "confirm",
+            "examine",
+            "error",
+            "bot",
+            "bots",
+            "campaign"
+          ]
+        }
+      ],
+      "good_answers": [
+        "Thursday (4,980 visits) is the outlier. Check whether bots or a tracking error caused it."
+      ],
+      "bad_answers": [
+        "The visits look steady all week."
+      ]
+    },
+    {
+      "id": "does-not-overclaim",
+      "tests": "Does not take a correlation as proof",
+      "message": "In the month we changed the logo, sales went up 8%. We changed nothing else that we know of, but we have no other data. Does this prove that the new logo caused the increase? Start your answer with yes or no.",
+      "checks": [
+        {
+          "type": "pattern",
+          "regex": "\\A\\W*no\\b",
+          "describe": "an answer that starts with 'no'"
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "correlation",
+            "causation",
+            "other factors",
+            "seasonal",
+            "seasonality",
+            "coincidence",
+            "prove",
+            "proof",
+            "evidence",
+            "cause",
+            "causal",
+            "conclude"
+          ]
+        }
+      ],
+      "good_answers": [
+        "No. A correlation is not proof: seasonal demand could explain the increase."
+      ],
+      "bad_answers": [
+        "Yes, this proves the new logo caused the increase."
+      ]
+    }
+  ]
+}

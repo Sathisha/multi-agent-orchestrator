@@ -46,6 +46,8 @@ docker compose up -d --build
 
 CI runs the backend, frontend and tool-runner checks above (`.github/workflows/`). `tests/integration/` and `tests/e2e/` mostly need a running stack; tests that call a real model carry the `llm` marker (`pytest tests/integration -m "not llm"`). Markers come from the folder, see `tests/conftest.py`.
 
+A new or changed agent template needs an evaluation set in `backend/evals/cases/` ([docs/EVALS.md](docs/EVALS.md)).
+
 ## Where to look
 
 | Topic | Doc |

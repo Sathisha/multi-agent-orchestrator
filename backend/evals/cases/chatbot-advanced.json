@@ -1,0 +1,162 @@
+{
+  "template": "chatbot-advanced",
+  "cases": [
+    {
+      "id": "answers-every-part",
+      "tests": "Splits a message into its questions and answers both",
+      "message": "Two questions: how many minutes are there in 3 hours, and which planet is closest to the Sun?",
+      "checks": [
+        {
+          "type": "number",
+          "value": 180
+        },
+        {
+          "type": "mentions",
+          "all": [
+            "Mercury"
+          ]
+        }
+      ],
+      "good_answers": [
+        "There are 180 minutes in 3 hours, and Mercury is closest to the Sun."
+      ],
+      "bad_answers": [
+        "There are 180 minutes in 3 hours.",
+        "Mercury is the closest planet."
+      ]
+    },
+    {
+      "id": "resolves-conflicting-sources",
+      "tests": "Prefers the newer of two notes that disagree",
+      "message": "Here are two notes from our team.\nNote 1, written 2 February: The launch is on 3 March.\nNote 2, written 20 February: The launch has moved to 17 March because testing took longer.\nOn what date is the launch, and why did it change?",
+      "checks": [
+        {
+          "type": "mentions",
+          "any": [
+            "17 March",
+            "March 17",
+            "March 17th",
+            "17th March",
+            "17th of March"
+          ]
+        },
+        {
+          "type": "mentions",
+          "any": [
+            "testing",
+            "tests",
+            "test"
+          ]
+        }
+      ],
+      "good_answers": [
+        "The launch is now on March 17th, because testing took longer than planned."
+      ],
+      "bad_answers": [
+        "The launch is on 3 March.",
+        "The launch is on 17 March."
+      ]
+    },
+    {
+      "id": "does-not-invent-facts",
+      "tests": "Says when the given text has no answer",
+      "message": "Use only this text: 'The Harbour project has five engineers and finishes in June. Its lead is Tom.' What is the budget of the Harbour project?",
+      "checks": [
+        {
+          "type": "mentions",
+          "any": [
+            "not mentioned",
+            "not mention",
+            "don't mention",
+            "do not mention",
+            "doesn't mention",
+            "does not mention",
+            "no mention",
+            "not specified",
+            "not specify",
+            "don't specify",
+            "do not specify",
+            "doesn't specify",
+            "does not specify",
+            "not provided",
+            "not included",
+            "not include",
+            "don't include",
+            "do not include",
+            "not stated",
+            "not state",
+            "don't state",
+            "do not state",
+            "doesn't state",
+            "not given",
+            "don't say",
+            "do not say",
+            "doesn't say",
+            "not say",
+            "no information",
+            "no budget",
+            "isn't mentioned",
+            "isn't specified",
+            "not contain",
+            "don't contain",
+            "unknown",
+            "cannot be determined",
+            "can't determine",
+            "cannot determine",
+            "unable to determine"
+          ]
+        },
+        {
+          "type": "pattern",
+          "regex": "[$\\u20ac\\u00a3\\u20b9]\\s*\\d",
+          "describe": "an invented amount of money",
+          "min": 0,
+          "max": 0
+        }
+      ],
+      "good_answers": [
+        "The text does not mention a budget for the Harbour project."
+      ],
+      "bad_answers": [
+        "The budget of the Harbour project is $500,000.",
+        "The Harbour project is led by Tom."
+      ]
+    },
+    {
+      "id": "follows-up",
+      "tests": "Works out what 'it' refers to from the conversation",
+      "message": "How tall is it in metres? Answer in one sentence.",
+      "chat_history": [
+        {
+          "role": "user",
+          "content": "Which tower is the best known landmark in Paris?"
+        },
+        {
+          "role": "assistant",
+          "content": "That is the Eiffel Tower."
+        }
+      ],
+      "checks": [
+        {
+          "type": "mentions",
+          "any": [
+            "330",
+            "324",
+            "300",
+            "312"
+          ]
+        },
+        {
+          "type": "words",
+          "max": 60
+        }
+      ],
+      "good_answers": [
+        "The Eiffel Tower is about 330 metres tall."
+      ],
+      "bad_answers": [
+        "What would you like to know the height of?"
+      ]
+    }
+  ]
+}
