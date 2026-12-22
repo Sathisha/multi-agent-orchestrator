@@ -13,6 +13,7 @@ const api = vi.hoisted(() => ({
 vi.mock('../api/toolApprovals', () => api)
 
 import ApprovalsWorkspace from './ApprovalsWorkspace'
+import { PENDING_APPROVALS_COUNT_KEY } from '../hooks/usePendingApprovals'
 
 const approval = (overrides: Partial<ToolApproval> = {}) => ({
     id: 'ap-1',
@@ -48,6 +49,14 @@ describe('ApprovalsWorkspace', () => {
         expect(within(row).getByText('Support bot')).toBeInTheDocument()
         expect(within(row).getByRole('button', { name: 'Approve' })).toBeInTheDocument()
         expect(screen.getByRole('tab', { name: 'Waiting (1)' })).toBeInTheDocument()
+    })
+
+    it('updates the navigation badge with the count it shows', async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [approval()], total: 4 })
+        const { queryClient } = renderWithProviders(<ApprovalsWorkspace />)
+
+        await screen.findByRole('tab', { name: 'Waiting (4)' })
+        await waitFor(() => expect(queryClient.getQueryData(PENDING_APPROVALS_COUNT_KEY)).toBe(4))
     })
 
     it('approves a call with the typed reason and reports the result', async () => {
