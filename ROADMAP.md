@@ -35,13 +35,12 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - OpenTelemetry traces per run (GenAI semantic conventions), opt-in
 - Memory tab on the agent page: view, delete and clear an agent's memories
 - Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
-- Fallback model, a token budget and a cost budget (USD) per agent or workflow step (per-step model choice through a node's `model_name`)
+- Fallback model, a token budget and a cost budget (USD) per agent or workflow step (per-step model choice through a node's `model_name`), and a cost budget for a whole workflow run
 - Tokens and cost per run on the agent test chat, the agent's Performance card, workflow run history and each workflow node (cost only for models with a known price)
 
 ## 🔜 Next
 
 **Runtime**
-- Cost budgets for a whole workflow run (today each step has its own)
 
 **Quality**
 - More frontend tests

@@ -54,6 +54,8 @@ const ChainDetailWorkspace: React.FC = () => {
     const [editMode, setEditMode] = useState(false)
     const [editedName, setEditedName] = useState('')
     const [editedDescription, setEditedDescription] = useState('')
+    const [editedBudget, setEditedBudget] = useState('')
+    const budgetInvalid = editedBudget !== '' && !(Number(editedBudget) >= 0 && Number(editedBudget) <= 10000)
     const [validationResult, setValidationResult] = useState<any>(null)
     const [addNodeDialogOpen, setAddNodeDialogOpen] = useState(false)
 
@@ -90,6 +92,7 @@ const ChainDetailWorkspace: React.FC = () => {
         const data = chain
         setEditedName(data.name)
         setEditedDescription(data.description || '')
+        setEditedBudget(data.max_cost_usd ? String(data.max_cost_usd) : '')
 
         // Convert chain nodes to React Flow nodes
         const flowNodes: Node[] = data.nodes.map((node) => ({
@@ -196,6 +199,7 @@ const ChainDetailWorkspace: React.FC = () => {
         mutationFn: () => updateChain(chainId!, {
             name: editedName,
             description: editedDescription,
+            max_cost_usd: Number(editedBudget) || null, // null removes the budget
         }),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['chain', chainId] })
@@ -359,13 +363,29 @@ const ChainDetailWorkspace: React.FC = () => {
                 </IconButton>
 
                 {editMode ? (
-                    <TextField
-                        value={editedName}
-                        onChange={(e) => setEditedName(e.target.value)}
-                        variant="outlined"
-                        size="small"
-                        sx={{ flex: 1 }}
-                    />
+                    <>
+                        <TextField
+                            label="Name"
+                            value={editedName}
+                            onChange={(e) => setEditedName(e.target.value)}
+                            variant="outlined"
+                            size="small"
+                            sx={{ flex: 1 }}
+                        />
+                        <TextField
+                            label="Cost budget per run (USD)"
+                            type="number"
+                            value={editedBudget}
+                            onChange={(e) => setEditedBudget(e.target.value)}
+                            inputProps={{ min: 0, max: 10000, step: 'any' }}
+                            error={budgetInvalid}
+                            helperText={budgetInvalid
+                                ? 'From 0 to 10,000. Leave empty for no budget.'
+                                : 'For the whole workflow. Needs models with a known price.'}
+                            size="small"
+                            sx={{ width: 300 }}
+                        />
+                    </>
                 ) : (
                     <Typography variant="h6">{chain.name}</Typography>
                 )}
@@ -375,6 +395,9 @@ const ChainDetailWorkspace: React.FC = () => {
                     color={chain.status === 'active' ? 'success' : 'default'}
                     size="small"
                 />
+                {!editMode && chain.max_cost_usd != null && (
+                    <Chip label={`Budget $${chain.max_cost_usd} per run`} size="small" variant="outlined" />
+                )}
 
                 <Box sx={{ ml: 'auto', display: 'flex', gap: 1 }}>
                     {editMode ? (
@@ -386,6 +409,7 @@ const ChainDetailWorkspace: React.FC = () => {
                                     setEditMode(false)
                                     setEditedName(chain.name)
                                     setEditedDescription(chain.description || '')
+                                    setEditedBudget(chain.max_cost_usd ? String(chain.max_cost_usd) : '')
                                 }}
                             >
                                 Cancel
@@ -395,7 +419,7 @@ const ChainDetailWorkspace: React.FC = () => {
                                 size="small"
                                 startIcon={<SaveIcon />}
                                 onClick={() => updateMutation.mutate()}
-                                disabled={updateMutation.isPending}
+                                disabled={updateMutation.isPending || budgetInvalid}
                             >
                                 Save
                             </Button>

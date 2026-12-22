@@ -76,7 +76,8 @@ async def create_chain(
             tags=request.tags or [],
             input_schema=request.input_schema,
             output_schema=request.output_schema,
-            chain_metadata=request.metadata or {}
+            chain_metadata=request.metadata or {},
+            max_cost_usd=request.max_cost_usd
         )
         session.add(chain)
         await session.flush()  # Get chain.id
@@ -173,7 +174,8 @@ async def create_chain(
             last_executed_at=chain.last_executed_at,
             created_at=chain.created_at,
             updated_at=chain.updated_at,
-            chain_metadata=chain.chain_metadata or {}
+            chain_metadata=chain.chain_metadata or {},
+            max_cost_usd=chain.max_cost_usd
         )
         
     except Exception as e:
@@ -298,7 +300,8 @@ async def get_chain(
             last_executed_at=chain.last_executed_at,
             created_at=chain.created_at,
             updated_at=chain.updated_at,
-            chain_metadata=chain.chain_metadata or {}
+            chain_metadata=chain.chain_metadata or {},
+            max_cost_usd=chain.max_cost_usd
         )
         
     except HTTPException:
@@ -353,6 +356,8 @@ async def update_chain(
             chain.output_schema = request.output_schema
         if request.metadata is not None:
             chain.chain_metadata = request.metadata
+        if "max_cost_usd" in request.model_fields_set:  # null removes the budget
+            chain.max_cost_usd = request.max_cost_usd
         
         # Update nodes if provided
         if request.nodes is not None:
@@ -427,7 +432,8 @@ async def update_chain(
             last_executed_at=chain.last_executed_at,
             created_at=chain.created_at,
             updated_at=chain.updated_at,
-            chain_metadata=chain.chain_metadata or {}
+            chain_metadata=chain.chain_metadata or {},
+            max_cost_usd=chain.max_cost_usd
         )
         
     except HTTPException:
