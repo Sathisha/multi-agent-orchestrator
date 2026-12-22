@@ -1,4 +1,4 @@
-FROM node:22-slim
+FROM node:22-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 # Install basic utilities potentially needed by tools, plus Debian security fixes
 RUN apt-get update && apt-get upgrade -y && apt-get install -y \

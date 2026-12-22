@@ -16,6 +16,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Custom tool code runs in a sandbox (one container per call, no secrets, resource limits, optional gVisor, warm pool), with an egress proxy, per-tool host allow-lists and per-tool secrets, all editable on the tool page; user-written tools off by default
 - Audit record for every tool run, including blocked network requests
 - Approval step for side-effecting tools: the run pauses until someone with `tool.approve` decides, with a timeout
+- Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
 
 **Clean-up and quality**
@@ -40,7 +41,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Drop the prompt-based tool picker once the models people use all take native tools
 
 **Security**
-- Pin third-party images by digest
 - Prompt-injection classifier (Prompt Guard) for retrieved documents and tool results, next to the rule pre-filter
 
 **Quality**

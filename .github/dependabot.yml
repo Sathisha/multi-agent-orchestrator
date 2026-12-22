@@ -1,4 +1,4 @@
-# Dependabot keeps lock files current and opens security fixes.
+# Dependabot keeps lock files and image digests current and opens security fixes.
 # Also turn on "Dependabot alerts" and "Dependabot security updates" under
 # Settings > Code security, which this file cannot do.
 version: 2
@@ -36,6 +36,7 @@ updates:
       - /infrastructure/docker/mcp-bridge
       - /infrastructure/docker/mcp-servers
       - /infrastructure/docker/ollama
+      - /tool-runner
     schedule:
       interval: weekly
     ignore:
@@ -44,6 +45,16 @@ updates:
       # requires-python and re-lock first, then move this bound up with it.
       - dependency-name: python
         versions: [">=3.14"]
+
+  # Images in the compose files are pinned as tag@sha256 like the Dockerfiles;
+  # Dependabot moves the digest when the tag is re-pushed and the tag on a new
+  # release. See "Pinned images" in DOCKER_IMAGES.md.
+  - package-ecosystem: docker-compose
+    directories:
+      - /
+      - /deployment
+    schedule:
+      interval: weekly
 
   - package-ecosystem: github-actions
     directory: /
