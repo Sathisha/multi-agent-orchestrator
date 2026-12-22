@@ -19,6 +19,7 @@ import { useQuery } from '@tanstack/react-query'
 import { getModels, LLMModel } from '../../api/llmModels'
 import { refinePrompt } from '../../api/agents'
 import { getRAGSources, RAGSource } from '../../api/rag'
+import { getTools, Tool } from '../../api/tools'
 import { MenuBook } from '@mui/icons-material'
 
 interface TabPanelProps {
@@ -76,7 +77,7 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
     const [stopSequences, setStopSequences] = useState<string>('')
     const [systemPrompt, setSystemPrompt] = useState('')
 
-    // Tools
+    // Tools (ids, as on the agent page)
     const [selectedTools, setSelectedTools] = useState<string[]>([])
     const [memoryEnabled, setMemoryEnabled] = useState(false)
     const [guardrailsEnabled, setGuardrailsEnabled] = useState(false)
@@ -90,7 +91,7 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
     const { data: models } = useQuery({ queryKey: ['llmModels'], queryFn: getModels })
     const { data: ragSources } = useQuery({ queryKey: ['ragSources'], queryFn: getRAGSources })
 
-    const availableTools = ['calculator', 'web_search', 'code_executor'] // TODO: Load from API
+    const { data: tools, isLoading: toolsLoading, isError: toolsFailed } = useQuery<Tool[]>({ queryKey: ['tools'], queryFn: getTools })
 
     const handleTabChange = (event: React.SyntheticEvent, newValue: number) => {
         if (canProceedToTab(newValue)) {
@@ -169,10 +170,10 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
                 top_p: topP !== '' ? topP : undefined,
                 top_k: topK !== '' ? topK : undefined,
                 stop_sequences: stopSeqArray,
-                tools: selectedTools,
                 memory_enabled: memoryEnabled,
                 guardrails_enabled: guardrailsEnabled
             },
+            available_tools: selectedTools,
             rag_sources: selectedRagSources
         })
     }
@@ -435,39 +436,50 @@ const AgentCreationWizard: React.FC<AgentWizardProps> = ({
                             Select Tools
                         </Typography>
 
-                        <List>
-                            {availableTools.map((tool) => (
+                        <List sx={{ maxHeight: 400, overflow: 'auto' }}>
+                            {tools?.map((tool) => (
                                 <ListItem
-                                    key={tool}
+                                    key={tool.id}
                                     button
                                     onClick={() => {
                                         setSelectedTools(prev =>
-                                            prev.includes(tool)
-                                                ? prev.filter(t => t !== tool)
-                                                : [...prev, tool]
+                                            prev.includes(tool.id)
+                                                ? prev.filter(t => t !== tool.id)
+                                                : [...prev, tool.id]
                                         )
                                     }}
                                     sx={{
                                         bgcolor: '#252526',
                                         mb: 1,
                                         borderRadius: 1,
-                                        border: selectedTools.includes(tool) ? '1px solid #007acc' : '1px solid #2d2d30'
+                                        border: selectedTools.includes(tool.id) ? '1px solid #007acc' : '1px solid #2d2d30'
                                     }}
                                 >
                                     <ListItemIcon>
-                                        {selectedTools.includes(tool) ? (
+                                        {selectedTools.includes(tool.id) ? (
                                             <CheckCircleIcon sx={{ color: '#4ec9b0' }} />
                                         ) : (
                                             <UncheckIcon sx={{ color: '#969696' }} />
                                         )}
                                     </ListItemIcon>
                                     <ListItemText
-                                        primary={tool}
-                                        sx={{ color: '#cccccc' }}
+                                        primary={tool.name}
+                                        secondary={tool.description}
+                                        primaryTypographyProps={{ color: '#cccccc' }}
+                                        secondaryTypographyProps={{ color: '#969696' }}
                                     />
                                 </ListItem>
                             ))}
                         </List>
+                        {!tools?.length && (
+                            <Typography variant="body2" sx={{ color: '#969696' }}>
+                                {toolsLoading
+                                    ? 'Loading tools...'
+                                    : toolsFailed
+                                        ? 'Could not load the tools. You can add them later on the agent page.'
+                                        : 'No tools available. Create one on the Tools page, then add it on the agent page.'}
+                            </Typography>
+                        )}
 
                         <Divider sx={{ borderColor: '#2d2d30' }} />
 

@@ -167,7 +167,8 @@ const AgentWorkspace: React.FC = () => {
       description: agent.description,
       type: agent.type as AgentType,
       system_prompt: agent.system_prompt,
-      config: agent.config
+      config: agent.config,
+      available_tools: agent.available_tools
     })
     handleCloseMenu()
   }
