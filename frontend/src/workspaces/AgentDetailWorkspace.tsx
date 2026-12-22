@@ -33,6 +33,7 @@ import { getAgentRoles, assignAgentRole, revokeAgentRole, AgentRoleAssignRequest
 import { getRAGSources, getAgentSources, assignSourceToAgent, removeSourceFromAgent, RAGSource } from '../api/rag'
 import Editor from '@monaco-editor/react'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import RunGuardrails from '../components/guardrails/RunGuardrails'
 import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
 import { isAwaitingApprovalStatus } from '../utils/approvals'
 import { formatCost, formatRunUsage } from '../utils/runUsage'
@@ -98,7 +99,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const [showRefinementReview, setShowRefinementReview] = useState(false)
 
     // Chat state
-    const [chatMessages, setChatMessages] = useState<Array<{ role: string, content: string, status?: string, guardrails?: unknown, errorMessage?: string, usage?: string | null }>>([])
+    const [chatMessages, setChatMessages] = useState<Array<{ role: string, content: string, status?: string, guardrails?: unknown, errorMessage?: string, usage?: string | null, executionId?: string }>>([])
     const [chatInput, setChatInput] = useState('')
     const [isExecuting, setIsExecuting] = useState(false)
     const [currentExecutionId, setCurrentExecutionId] = useState<string | null>(null)
@@ -423,6 +424,9 @@ const AgentDetailWorkspace: React.FC = () => {
                 session_id: `test-session-${agentId}`
             })
             setCurrentExecutionId(response.execution_id)
+            setChatMessages(prev => prev.map((m, i) =>
+                i === prev.length - 1 && m.role === 'assistant' ? { ...m, executionId: response.execution_id } : m
+            ))
         } catch (error: any) {
             setChatMessages(prev => {
                 const newMessages = [...prev];
@@ -974,6 +978,11 @@ const AgentDetailWorkspace: React.FC = () => {
                                             {msg.role === 'user' ? 'You' : agent.name}
                                             {msg.usage ? ` · ${msg.usage}` : ''}
                                         </Typography>
+                                        {msg.executionId && msg.status !== 'thinking' && (
+                                            <Box sx={{ mx: 6, mt: 0.5, color: '#969696' }}>
+                                                <RunGuardrails kind="agent" executionId={msg.executionId} status={msg.status || 'completed'} />
+                                            </Box>
+                                        )}
                                     </Box>
                                 ))
                             )}

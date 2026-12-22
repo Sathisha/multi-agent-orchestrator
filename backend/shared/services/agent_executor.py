@@ -4,7 +4,7 @@ import asyncio
 import json
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Dict, Any, Optional, List, Callable
 from contextlib import asynccontextmanager
@@ -541,12 +541,7 @@ class AgentExecutorService(BaseService):
             # --- Guardrails: mandatory, fail closed -----------------------------
             guardrails = self._get_guardrails()
             policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
-            audit_ctx = {
-                "execution_id": context.execution_id,
-                "agent_id": context.agent_id,
-                "user_id": context.user_id,
-                "session_id": context.session_id,
-            }
+            audit_ctx = self._guardrail_audit_context(context)
 
             user_content, chat_history = self._extract_user_input(context.input_data)
 
@@ -1122,12 +1117,7 @@ class AgentExecutorService(BaseService):
             policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
             user_content = state.get("user_content", "")
             policy.user_prompt = user_content
-            audit_ctx = {
-                "execution_id": context.execution_id,
-                "agent_id": context.agent_id,
-                "user_id": context.user_id,
-                "session_id": context.session_id,
-            }
+            audit_ctx = self._guardrail_audit_context(context)
             agent_config, custom_creds, _ = await self._resolve_model(agent, context)
             llm = await self._run_models(agent, context, agent_config)
             # Calls made before the pause count towards the run's budgets and cost.
@@ -1289,6 +1279,18 @@ class AgentExecutorService(BaseService):
             kept.append(decision.text)
         return kept
 
+    @staticmethod
+    def _guardrail_audit_context(context: AgentExecutionContext) -> Dict[str, Any]:
+        """Which run a guardrail decision belongs to, for its audit record."""
+        return {
+            "execution_id": context.execution_id,
+            "agent_id": context.agent_id,
+            "user_id": context.user_id,
+            "session_id": context.session_id,
+            "chain_execution_id": context.chain_execution_id,
+            "chain_node_id": context.chain_node_id,
+        }
+
     async def _audit_guardrail_decision(self, decision: GuardrailDecision, ctx: Dict[str, Any]) -> None:
         """Record every guardrail decision in the audit trail (committed with the execution result)."""
         from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
@@ -1306,7 +1308,14 @@ class AgentExecutorService(BaseService):
             severity = AuditSeverity.MEDIUM
         else:
             severity = AuditSeverity.LOW
+        details = decision.to_dict()
+        # An agent node's run id is not stored on the workflow run, so its decisions name the workflow run.
+        for key in ("chain_execution_id", "chain_node_id"):
+            if ctx.get(key):
+                details[key] = str(ctx[key])
         self.session.add(AuditLog(
+            # The database default is the transaction's start, the same for every check in it.
+            timestamp=datetime.now(timezone.utc),
             event_type=(AuditEventType.GUARDRAIL_TRIGGERED if triggered else AuditEventType.GUARDRAIL_CHECKED).value,
             event_id=str(uuid.uuid4()),
             correlation_id=str(ctx.get("execution_id") or uuid.uuid4()),
@@ -1319,7 +1328,7 @@ class AgentExecutorService(BaseService):
             outcome=(AuditOutcome.FAILURE if decision.blocked else AuditOutcome.SUCCESS).value,
             severity=severity.value,
             message=f"{decision.stage.value}/{decision.label}: {decision.action.value}",
-            details=decision.to_dict(),
+            details=details,
         ))
 
     def _cleanup_execution(self, execution_id: str):

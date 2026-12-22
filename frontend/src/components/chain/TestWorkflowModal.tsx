@@ -18,6 +18,7 @@ import {
     InputLabel,
     Select,
     MenuItem,
+    Paper,
     Stack
 } from '@mui/material';
 import {
@@ -36,6 +37,7 @@ import { getModels } from '../../api/llmModels';
 import { Chain, ChainExecutionLog, ChainExecution } from '../../types/chain';
 import ChainCanvas from './ChainCanvas';
 import BlockedRunNotice from '../guardrails/BlockedRunNotice';
+import RunGuardrails from '../guardrails/RunGuardrails';
 import { isBlockedRecord } from '../../utils/guardrails';
 import AwaitingApprovalNotice from '../approvals/AwaitingApprovalNotice';
 import { isAwaitingApprovalStatus } from '../../utils/approvals';
@@ -558,6 +560,17 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                             {activeTab === 1 && (
                                 <Box sx={{ p: 2, overflowY: 'auto', flex: 1 }}>
                                     {renderNodeOutputs()}
+
+                                    {executionId && status && (
+                                        <Paper sx={{ px: 2, py: 1 }}>
+                                            <RunGuardrails
+                                                kind="workflow"
+                                                executionId={executionId}
+                                                status={status.status}
+                                                nodeLabels={Object.fromEntries(chain.nodes.map(n => [n.node_id, n.label]))}
+                                            />
+                                        </Paper>
+                                    )}
 
                                     {logs && logs.length > 0 && (
                                         <>

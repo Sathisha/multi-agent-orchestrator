@@ -86,7 +86,25 @@ Every check writes an `audit_logs` row, whether it allows or blocks:
 - `correlation_id` is the execution id.
 - `details` holds the stage, the verdict of each provider, the categories and the `policy_version` (`GUARDRAILS_POLICY_VERSION`).
 
-The raw content is not stored.
+- For a workflow step, `details` also holds `chain_execution_id` and `chain_node_id`.
+
+The checked content itself is not stored, but a verdict's `reason` can quote a few words of it.
+
+## Decisions of one run
+
+The agent test chat, the workflow test view and a workflow's run history show a line such as "Guardrails: 4 checks, 1 dropped". Open it for every check of the run, in order:
+
+| Shown as | Meaning |
+|---|---|
+| allowed | Nothing was found |
+| redacted | Personal data was replaced before the text was used |
+| dropped | An unsafe document, memory or tool result was left out, and the run went on |
+| blocked | The message or answer was unsafe, and the run stopped |
+| check failed | The check could not run, so the run stopped |
+
+The list comes from the audit log, not from [traces](TRACING.md), which are off by default and may be sampled. Checks appear when the run, or the workflow step, finishes or pauses. The verdicts' `reason` is left out, because it can quote a document or memory the reader has no access to; administrators find it in the audit log.
+
+Workflow runs from before this was added show no checks, because their audit rows don't name the workflow run. Neither does a run that was stopped by hand before its checks were saved.
 
 ## API
 
@@ -94,6 +112,7 @@ These endpoints require a signed-in user:
 
 - `POST /api/v1/guardrails/validate/input` and `POST /api/v1/guardrails/validate/output`: run the same pipeline on a piece of text.
 - `GET /api/v1/guardrails/violations/stats`: counts of the `guardrail_triggered` audit rows.
+- `GET /api/v1/agent-executor/executions/{execution_id}/guardrails` (`agent.view`) and `GET /api/v1/chains/executions/{execution_id}/guardrails` (`workflow.view`): the decisions of one run.
 - `GET /api/v1/guardrails/status`: the active safety and prompt-injection classifiers, the policy version and the PII mode.
 
 ## Tests

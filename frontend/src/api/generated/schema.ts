@@ -979,6 +979,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agent-executor/executions/{execution_id}/guardrails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Agent Run Guardrails
+         * @description Every guardrail check of an agent run and what it decided.
+         *
+         *     Checks are saved when the run finishes or pauses, so a running one may show none yet.
+         */
+        get: operations["get_agent_run_guardrails_api_v1_agent_executor_executions__execution_id__guardrails_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agent-executor/executions/active": {
         parameters: {
             query?: never;
@@ -1544,6 +1566,28 @@ export interface paths {
          * @description Get logs for an execution.
          */
         get: operations["get_execution_logs_api_v1_chains_executions__execution_id__logs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chains/executions/{execution_id}/guardrails": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Chain Run Guardrails
+         * @description Every guardrail check of a workflow run's agent steps and what it decided.
+         *
+         *     A step's checks are saved when the step finishes or pauses.
+         */
+        get: operations["get_chain_run_guardrails_api_v1_chains_executions__execution_id__guardrails_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -4435,6 +4479,74 @@ export interface components {
              */
             progress?: Record<string, any> | null;
         };
+        /**
+         * GuardrailDecisionResponse
+         * @description One guardrail check of a run.
+         */
+        GuardrailDecisionResponse: {
+            /**
+             * Checked At
+             * Format: date-time
+             */
+            checked_at: string;
+            /**
+             * Stage
+             * @description input, context or output
+             */
+            stage: string;
+            /**
+             * Label
+             * @description What was checked, e.g. user_message or tool_result:search[0]
+             * @default
+             */
+            label?: string;
+            /**
+             * Action
+             * @description allow, redact or block. A blocked context item is dropped and the run goes on, unless failed_closed is true
+             */
+            action: string;
+            /** Categories */
+            categories?: string[];
+            /**
+             * Failed Closed
+             * @description The check itself failed, which stops the run
+             * @default false
+             */
+            failed_closed?: boolean;
+            /** Duration Ms */
+            duration_ms?: number | null;
+            /** Policy Version */
+            policy_version?: string | null;
+            /** Providers */
+            providers?: components["schemas"]["GuardrailProviderVerdict"][];
+            /**
+             * Node Id
+             * @description Workflow step, for workflow runs
+             */
+            node_id?: string | null;
+        };
+        /**
+         * GuardrailProviderVerdict
+         * @description One provider's verdict. Its reason can quote the checked text, so it stays in the audit log.
+         */
+        GuardrailProviderVerdict: {
+            /**
+             * Provider
+             * @description Provider, e.g. rules or llama_guard
+             */
+            provider: string;
+            /**
+             * Action
+             * @description allow, redact or block
+             */
+            action: string;
+            /**
+             * Error
+             * @description The provider failed, so it blocked
+             * @default false
+             */
+            error?: boolean;
+        };
         /** GuardrailsStatusResponse */
         GuardrailsStatusResponse: {
             /** Classifier */
@@ -5110,6 +5222,14 @@ export interface components {
              * @description List of permission names
              */
             permissions?: string[] | null;
+        };
+        /**
+         * RunGuardrailsResponse
+         * @description The guardrail checks of one run, in the order they ran.
+         */
+        RunGuardrailsResponse: {
+            /** Decisions */
+            decisions: components["schemas"]["GuardrailDecisionResponse"][];
         };
         /**
          * SystemStatusResponse
@@ -7734,6 +7854,37 @@ export interface operations {
             };
         };
     };
+    get_agent_run_guardrails_api_v1_agent_executor_executions__execution_id__guardrails_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                execution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunGuardrailsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_active_executions_api_v1_agent_executor_executions_active_get: {
         parameters: {
             query?: never;
@@ -8796,6 +8947,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ChainExecutionLogResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_chain_run_guardrails_api_v1_chains_executions__execution_id__guardrails_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                execution_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunGuardrailsResponse"];
                 };
             };
             /** @description Validation Error */
