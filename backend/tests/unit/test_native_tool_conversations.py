@@ -92,6 +92,24 @@ def openai_reply(content=None, calls=()):
     }
 
 
+def responses_reply(content=None, calls=()):
+    output = [{"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "gAAA"}] if calls else []
+    output += [
+        {"type": "function_call", "id": f"fc_{cid}", "call_id": cid, "name": "get_weather",
+         "arguments": json.dumps({"city": city}), "status": "completed"}
+        for cid, city in calls
+    ]
+    if content:
+        output.append({"type": "message", "id": "msg_1", "role": "assistant", "status": "completed",
+                       "content": [{"type": "output_text", "text": content, "annotations": []}]})
+    return 200, {
+        "id": "resp_1", "object": "response", "created_at": 1765290000, "model": "gpt-6-luna",
+        "status": "completed", "error": None, "incomplete_details": None, "output": output,
+        "usage": {"input_tokens": 82, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 17,
+                  "output_tokens_details": {"reasoning_tokens": 9}, "total_tokens": 99},
+    }
+
+
 def anthropic_reply(text=None, calls=()):
     content = [{"type": "text", "text": text}] if text else []
     content += [{"type": "tool_use", "id": cid, "name": "get_weather", "input": {"city": city}} for cid, city in calls]
@@ -134,12 +152,16 @@ def ollama_reply(content="", calls=()):
 # ------------------------------------------------------------------ providers on a script
 
 
-def openai_provider(script):
+def openai_provider(script, base_url="https://api.openai.com/v1"):
     provider = OpenAIProvider(OpenAIConfig(), {"api_key": "sk-test"})
-    provider._client = AsyncOpenAI(api_key="sk-test", max_retries=0,
+    provider._client = AsyncOpenAI(api_key="sk-test", max_retries=0, base_url=base_url,
                                    http_client=httpx.AsyncClient(transport=httpx.MockTransport(script)))
     provider._is_initialized = True
     return provider
+
+
+def compatible_provider(script):
+    return openai_provider(script, base_url="http://lmstudio.test/v1")
 
 
 def azure_provider(script):
@@ -178,7 +200,8 @@ def ollama_provider(script):
 
 
 PROVIDERS = {
-    "openai": (openai_provider, openai_reply, "gpt-4o"),
+    "openai": (openai_provider, responses_reply, "gpt-6-luna"),
+    "openai-compatible": (compatible_provider, openai_reply, "gemma-4-12b"),
     "azure-openai": (azure_provider, openai_reply, "gpt-4o-deployment"),
     "anthropic": (anthropic_provider, anthropic_reply, "claude-sonnet-4-5"),
     "google": (gemini_provider, gemini_reply, "gemini-3-flash"),
@@ -234,6 +257,17 @@ async def test_parallel_calls_round_trip(name):
     CHECK_SECOND_REQUEST[name](script.bodies[1], result)
 
 
+def _check_responses(body, result):
+    system, user, reasoning, *calls, paris, pune = body["input"]
+    assert (system["role"], user["role"]) == ("system", "user")
+    # The reasoning goes back unchanged, ahead of the calls it led to.
+    assert reasoning == {"type": "reasoning", "id": "rs_1", "summary": [], "encrypted_content": "gAAA"}
+    assert [(c["type"], c["call_id"]) for c in calls] == [("function_call", "call_a"), ("function_call", "call_b")]
+    assert paris == {"type": "function_call_output", "call_id": "call_a", "output": tool_result("Paris")}
+    assert pune == {"type": "function_call_output", "call_id": "call_b", "output": tool_result("Pune")}
+    assert body["tools"][0]["name"] == "get_weather"
+
+
 def _check_openai(body, result):
     roles = [m["role"] for m in body["messages"]]
     assert roles == ["system", "user", "assistant", "tool", "tool"]
@@ -285,7 +319,8 @@ def _check_ollama(body, result):
 
 
 CHECK_SECOND_REQUEST = {
-    "openai": _check_openai,
+    "openai": _check_responses,
+    "openai-compatible": _check_openai,
     "azure-openai": _check_openai,
     "anthropic": _check_anthropic,
     "google": _check_gemini,
@@ -316,7 +351,7 @@ async def test_last_step_turns_tools_off(name):
     assert result.response.content == "Paris is 12C."
     assert len(ran) == 1
     body = script.bodies[1]
-    if name in ("openai", "azure-openai"):
+    if name in ("openai", "openai-compatible", "azure-openai"):
         assert body["tool_choice"] == "none"
     elif name == "anthropic":
         assert body["tool_choice"] == {"type": "none"}
@@ -361,7 +396,7 @@ async def test_openai_compatible_server_without_tool_parser():
     script = Script((400, {"object": "error", "type": "BadRequestError", "param": None, "code": 400,
                            "message": '"auto" tool choice requires --enable-auto-tool-choice and --tool-call-parser to be set'}))
     with pytest.raises(LLMToolsNotSupportedError):
-        await openai_provider(script).generate_response(
+        await compatible_provider(script).generate_response(
             LLMRequest(messages=[LLMMessage(role="user", content="hi")], model="qwen", tools=[WEATHER], tool_choice="auto")
         )
 

@@ -134,9 +134,11 @@ class TestMessageMapping:
 
 
 def _openai_provider(recorder):
+    """On an OpenAI-compatible server, so over Chat Completions (OpenAI itself: test_current_models.py)."""
     provider = OpenAIProvider(OpenAIConfig(), {"api_key": "test-key"})
     provider._client = AsyncOpenAI(
-        api_key="test-key", http_client=httpx.AsyncClient(transport=httpx.MockTransport(recorder))
+        api_key="test-key", base_url="http://lmstudio.test/v1",
+        http_client=httpx.AsyncClient(transport=httpx.MockTransport(recorder)),
     )
     provider._is_initialized = True
     return provider

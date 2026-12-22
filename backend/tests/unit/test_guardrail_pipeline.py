@@ -25,6 +25,7 @@ from shared.services.guardrail_pipeline import (
     parse_llama_guard,
     redact_pii,
 )
+from shared.services.llm_providers.base import LLMResponse, LLMUsage
 
 pytestmark = pytest.mark.unit
 
@@ -277,8 +278,9 @@ def _make_executor(pipeline, agent_config=None, llm_content="All good."):
     executor._get_agent = AsyncMock(return_value=agent)
     executor._update_execution_result = AsyncMock()
     executor.llm_service = MagicMock()
-    executor.llm_service.generate_response = AsyncMock(return_value=SimpleNamespace(
-        content=llm_content, model="test-model", usage=SimpleNamespace(total_tokens=5)))
+    executor.llm_service.generate_response = AsyncMock(return_value=LLMResponse(
+        content=llm_content, model="test-model", usage=LLMUsage(total_tokens=5),
+        finish_reason="stop", response_time_ms=1, provider="test"))
     context = AgentExecutionContext(
         execution_id="exec-1", agent_id="agent-1", input_data={"message": "hello"},
         config={"memory_enabled": False}, started_at=datetime.utcnow(),

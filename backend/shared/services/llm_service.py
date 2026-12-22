@@ -640,10 +640,10 @@ class LLMService:
             adjusted_request.model = "llama3.2"
         elif provider_type == LLMProviderType.OPENAI:
             # Use a default OpenAI model
-            adjusted_request.model = "gpt-3.5-turbo"
+            adjusted_request.model = "gpt-6-luna"
         elif provider_type == LLMProviderType.ANTHROPIC:
             # Use a default Anthropic model
-            adjusted_request.model = "claude-3-haiku-20240307"
+            adjusted_request.model = "claude-haiku-5-5"
         
         return adjusted_request
     

@@ -12,10 +12,10 @@ most per provider.
 
 Environment (a provider is skipped when its variables are missing):
 
-    OPENAI_API_KEY                                  OPENAI_MODEL (gpt-4o-mini)
+    OPENAI_API_KEY                                  OPENAI_MODEL (gpt-6-luna)
     AZURE_OPENAI_API_KEY, AZURE_OPENAI_ENDPOINT,    AZURE_OPENAI_DEPLOYMENT
     AZURE_OPENAI_API_VERSION (optional)
-    ANTHROPIC_API_KEY                               ANTHROPIC_MODEL (claude-haiku-4-5)
+    ANTHROPIC_API_KEY                               ANTHROPIC_MODEL (claude-haiku-5-5)
     GEMINI_API_KEY or GOOGLE_API_KEY                GEMINI_MODEL (gemini-2.5-flash)
     OLLAMA_BASE_URL                                 OLLAMA_MODEL (llama3.2)
 
@@ -58,7 +58,7 @@ def _providers():
         creds = {"api_key": env("OPENAI_API_KEY")}
         if env("OPENAI_BASE_URL"):
             creds["base_url"] = env("OPENAI_BASE_URL")
-        yield "openai", OpenAIProvider(OpenAIConfig(), creds), env("OPENAI_MODEL", "gpt-4o-mini")
+        yield "openai", OpenAIProvider(OpenAIConfig(), creds), env("OPENAI_MODEL", "gpt-6-luna")
     if env("AZURE_OPENAI_API_KEY") and env("AZURE_OPENAI_ENDPOINT") and env("AZURE_OPENAI_DEPLOYMENT"):
         from shared.services.llm_providers.azure_openai_provider import AzureOpenAIConfig, AzureOpenAIProvider
 
@@ -70,7 +70,7 @@ def _providers():
         from shared.services.llm_providers.anthropic_provider import AnthropicConfig, AnthropicProvider
 
         yield "anthropic", AnthropicProvider(AnthropicConfig(), {"api_key": env("ANTHROPIC_API_KEY")}), \
-            env("ANTHROPIC_MODEL", "claude-haiku-4-5")
+            env("ANTHROPIC_MODEL", "claude-haiku-5-5")
     if env("GEMINI_API_KEY") or env("GOOGLE_API_KEY"):
         from shared.services.llm_providers.google_provider import GoogleConfig, GoogleProvider
 
@@ -90,7 +90,7 @@ async def check(provider, model):
     async def call_model(messages, tools, tool_choice):
         return await provider.generate_response(
             LLMRequest(messages=messages, model=model, tools=tools, tool_choice=tool_choice,
-                       temperature=0, max_tokens=400)
+                       temperature=0, max_tokens=4000)
         )
 
     async def run_tool(name, arguments):

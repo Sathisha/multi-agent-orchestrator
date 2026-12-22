@@ -42,7 +42,7 @@ To use a cloud model:
 1. Navigate to the **Models** workspace.
 2. Click **Add Model**.
 3. Select the provider (e.g., `OpenAI`).
-4. Enter your **API Key** and the **Model Name** (e.g., `gpt-4o`).
+4. Enter your **API Key** and the **Model Name** (e.g., `gpt-6-luna`).
 5. Click **Save**.
 
 ### 🦙 Local Models (Ollama)
@@ -74,7 +74,7 @@ Agents are the autonomous workers that execute tasks.
 1. Navigate to the **Agents** workspace.
 2. Click **+ New Agent**.
 3. **Identity**: Give your agent a Name and Description (e.g., "Python Helper").
-4. **Model**: Select the LLM that powers this agent (e.g., `gpt-4o` or `llama3.2`).
+4. **Model**: Select the LLM that powers this agent (e.g., `gpt-6-luna` or `llama3.2`).
 5. **System Prompt**: Define the agent's persona and rules.
    > *Example: "You are an expert Python developer. Always provide code with type hints."*
 6. **Capabilities**:

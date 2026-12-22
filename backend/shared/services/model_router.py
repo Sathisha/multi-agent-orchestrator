@@ -10,8 +10,8 @@ Agent config (and a workflow node's config, which overrides it):
 goes through it (tool selection, the native tool loop and the answer), so:
 
 * when the agent's model fails with a provider error (unreachable, rate
-  limited, refused credentials, server error), the call is retried once on the
-  fallback model, and the rest of the run stays on the fallback;
+  limited, refused credentials, server error) or gives no answer (it declined,
+  or used up max_tokens on reasoning), the call is retried once on the fallback model, and the rest of the run stays on the fallback;
 * tokens are counted across all calls, and a call that would start after the
   budget is used up raises ``TokenBudgetExceeded``, so the run fails instead
   of spending more;
@@ -31,7 +31,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional
 
 from .agent_runtime import provider_key
-from .llm_providers.base import LLMError, LLMResponse, LLMValidationError
+from .llm_providers.base import LLMError, LLMResponse, LLMValidationError, raise_if_no_answer
 from .llm_providers.pricing import has_known_cost
 
 logger = logging.getLogger(__name__)
@@ -207,6 +207,7 @@ class RunModels:
         usage = getattr(response, "usage", None)
         self.used_tokens += int(getattr(usage, "total_tokens", 0) or 0)
         self.add_cost(getattr(usage, "cost", None))
+        raise_if_no_answer(response)  # after counting: the call was paid for
         return response
 
     @property

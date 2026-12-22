@@ -10,7 +10,7 @@ from shared.database.connection import get_async_db
 from shared.schemas.llm_model import LLMModelCreate, LLMModelResponse, LLMModelUpdate, LLMModelTestRequest
 from shared.services.llm_model import LLMModelService
 from shared.services.ollama_service import OllamaService, get_ollama_service
-from shared.services.llm_providers.base import LLMError
+from shared.services.llm_providers.base import LLMError, raise_if_no_answer
 from shared.services.llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
 import logging
 
@@ -174,12 +174,13 @@ async def run_test_bg_task(job_id: str, test_request: LLMModelTestRequest, db_se
                     messages=messages,
                     model=llm_model.name,
                     temperature=0.7,
-                    max_tokens=1000
+                    max_tokens=4000
                 )
                 
                 # Generate Response
                 logger.info(f"[EXEC-BG] Generating response with model {llm_model.name}...")
                 response = await provider.generate_response(request)
+                raise_if_no_answer(response)
                 logger.info("[EXEC-BG] Response generated successfully")
                 
                 TEST_JOBS[job_id]["status"] = "completed"

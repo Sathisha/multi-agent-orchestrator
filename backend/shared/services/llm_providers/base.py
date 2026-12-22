@@ -32,6 +32,7 @@ class LLMMessage(BaseModel):
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Additional metadata")
     tool_calls: Optional[List[ToolCall]] = Field(None, description="Tool calls made by the assistant in this turn")
     tool_call_id: Optional[str] = Field(None, description="For role 'tool': the id of the call this result answers")
+    provider_state: Optional[Dict[str, Any]] = Field(None, description="LLMResponse.provider_state of this assistant turn")
 
 
 class LLMRequest(BaseModel):
@@ -40,7 +41,7 @@ class LLMRequest(BaseModel):
     messages: List[LLMMessage] = Field(..., description="Conversation messages")
     model: str = Field(..., description="Model name")
     temperature: float = Field(0.7, ge=0.0, le=2.0, description="Temperature setting")
-    max_tokens: int = Field(1000, ge=1, le=8000, description="Maximum tokens")
+    max_tokens: int = Field(1000, ge=1, le=128000, description="Maximum output tokens, including any reasoning")
     top_p: Optional[float] = Field(None, ge=0.0, le=1.0, description="Nucleus sampling parameter")
     top_k: Optional[int] = Field(None, ge=1, description="Top-k sampling parameter")
     stop_sequences: Optional[List[str]] = Field(None, description="Stop sequences for generation")
@@ -77,6 +78,11 @@ class LLMResponse(BaseModel):
     response_time_ms: int = Field(..., description="Response time in milliseconds")
     provider: str = Field(..., description="Provider name")
     tool_calls: List[ToolCall] = Field(default_factory=list, description="Tool calls requested by the model")
+    provider_state: Optional[Dict[str, Any]] = Field(
+        None,
+        description="The turn as the provider sent it, set when it holds reasoning that must go back unchanged "
+                    "with the tool results (see tools.reasoning_state)",
+    )
     metadata: Optional[Dict[str, Any]] = Field(default_factory=dict, description="Response metadata")
     created_at: datetime = Field(default_factory=datetime.utcnow, description="Response timestamp")
 
@@ -123,6 +129,28 @@ class LLMValidationError(LLMError):
 class LLMToolsNotSupportedError(LLMValidationError):
     """The model or endpoint rejected a request because it carried tools."""
     pass
+
+
+def raise_if_no_answer(response: LLMResponse) -> None:
+    """Raise LLMError if the model finished without an answer: it declined, or
+    spent all its output tokens on reasoning. Otherwise the caller would take
+    an empty text for the answer.
+    """
+    if response.tool_calls:
+        return
+    if response.finish_reason == "refusal":
+        raise LLMError(
+            message=f"{response.model} declined to answer this request",
+            provider=response.provider,
+            error_code="MODEL_REFUSED",
+        )
+    if response.finish_reason in ("length", "max_tokens") and not (response.content or "").strip():
+        raise LLMError(
+            message=f"{response.model} reached max_tokens before it wrote an answer. Reasoning counts "
+                    "towards max_tokens: raise it for this model",
+            provider=response.provider,
+            error_code="MAX_TOKENS_BEFORE_ANSWER",
+        )
 
 
 # What providers say when a model or endpoint can't take tools (lower case).

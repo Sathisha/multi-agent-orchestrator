@@ -40,7 +40,7 @@ class AgentService(BaseService):
             config = {
                 "temperature": 0.7,
                 "max_tokens": 1000,
-                "model": "gpt-3.5-turbo"
+                "model": "gpt-6-luna"
             }
 
         # Validate required fields

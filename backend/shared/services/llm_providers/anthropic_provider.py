@@ -1,5 +1,6 @@
 """Anthropic LLM provider implementation."""
 
+import re
 import time
 from typing import Dict, List, Optional, Any, AsyncGenerator
 import anthropic
@@ -8,6 +9,7 @@ from anthropic import AsyncAnthropic
 from .tools import (
     apply_anthropic_tool_params,
     from_anthropic_content,
+    reasoning_state,
     to_anthropic_messages,
 )
 from .pricing import call_cost
@@ -18,7 +20,6 @@ from .base import (
     LLMRequest, 
     LLMResponse, 
     LLMUsage,
-    LLMMessage,
     LLMError,
     LLMAuthenticationError,
     LLMRateLimitError,
@@ -26,11 +27,21 @@ from .base import (
 )
 
 
+# Later models return a 400 for any temperature but the default: https://platform.claude.com/docs/en/about-claude/model-deprecations
+_TAKES_TEMPERATURE = re.compile(r"claude-(\d|instant|(opus|sonnet|haiku)-4(-[0-6])?(-\d{8}|-latest)?$)")
+
+
+def accepts_temperature(model: str) -> bool:
+    """Whether the model takes a custom temperature: Claude 4.6 and earlier do, 4.7 and later don't."""
+    return bool(_TAKES_TEMPERATURE.match((model or "").strip().lower()))
+
+
 class AnthropicConfig(LLMProviderConfig):
     """Anthropic-specific configuration."""
     
     max_tokens_per_minute: int = 100000
     requests_per_minute: int = 1000
+    timeout: int = 300  # models that think can take minutes to answer
     
     def __init__(self, **data):
         if "provider_type" not in data:
@@ -79,13 +90,8 @@ class AnthropicProvider(BaseLLMProvider):
         """Validate Anthropic credentials."""
         try:
             await self.ensure_initialized()
-            # Make a minimal request to test credentials
-            test_request = LLMRequest(
-                messages=[LLMMessage(role="user", content="Hi")],
-                model="claude-3-haiku-20240307",
-                max_tokens=10
-            )
-            await self.generate_response(test_request)
+            # Listing models is free and doesn't depend on one model staying available
+            await self._client.models.list(limit=1)
             return True
         except Exception as e:
             self.logger.error(f"Anthropic credential validation failed: {e}")
@@ -93,15 +99,27 @@ class AnthropicProvider(BaseLLMProvider):
     
     async def get_available_models(self) -> List[str]:
         """Get list of available Anthropic models."""
-        # Anthropic doesn't have a models endpoint, so return known models
-        return [
-            "claude-3-opus-20240229",
-            "claude-3-sonnet-20240229",
-            "claude-3-haiku-20240307",
-            "claude-2.1",
-            "claude-2.0",
-            "claude-instant-1.2"
-        ]
+        try:
+            await self.ensure_initialized()
+            return sorted([model.id async for model in self._client.models.list(limit=1000)])
+        except Exception as e:
+            raise self._handle_error(e, "Failed to get available models")
+
+    @staticmethod
+    def _request_params(request: LLMRequest) -> Dict[str, Any]:
+        """Messages API parameters for a request."""
+        # System prompt separate, tool calls and results as content blocks
+        system_message, anthropic_messages = to_anthropic_messages(request.messages, request.model)
+        params: Dict[str, Any] = {
+            "model": request.model,
+            "messages": anthropic_messages,
+            "max_tokens": request.max_tokens,
+        }
+        if accepts_temperature(request.model):
+            params["temperature"] = request.temperature
+        if system_message:
+            params["system"] = system_message
+        return params
     
     async def generate_response(self, request: LLMRequest) -> LLMResponse:
         """Generate response from Anthropic."""
@@ -110,22 +128,7 @@ class AnthropicProvider(BaseLLMProvider):
         try:
             await self.ensure_initialized()
             
-            # Convert messages to Anthropic format (system prompt separate,
-            # tool calls and results as content blocks)
-            system_message, anthropic_messages = to_anthropic_messages(request.messages)
-            
-            # Prepare request parameters
-            params = {
-                "model": request.model,
-                "messages": anthropic_messages,
-                "max_tokens": request.max_tokens,
-                "temperature": request.temperature,
-                "stream": False
-            }
-            
-            # Add system message if present
-            if system_message:
-                params["system"] = system_message
+            params = {**self._request_params(request), "stream": False}
 
             # Add tools if provided
             apply_anthropic_tool_params(params, request)
@@ -138,6 +141,9 @@ class AnthropicProvider(BaseLLMProvider):
             # Extract response content
             # Anthropic returns a list of content blocks: text and tool_use
             content, tool_calls = from_anthropic_content(response.content)
+            if response.stop_reason != "tool_use":
+                # Cut off or declined part-way: the calls may be incomplete, so none may run
+                tool_calls = []
             
             # Calculate cost
             cost = self._calculate_cost(request.model, response.usage)
@@ -158,6 +164,9 @@ class AnthropicProvider(BaseLLMProvider):
                 finish_reason=response.stop_reason or "stop",
                 response_time_ms=response_time_ms,
                 provider=self.provider_type.value,
+                provider_state=reasoning_state(
+                    "anthropic", request.model, response.content, ("thinking", "redacted_thinking")
+                ) if tool_calls else None,
                 metadata={
                     "id": response.id,
                     "type": response.type,
@@ -185,24 +194,8 @@ class AnthropicProvider(BaseLLMProvider):
         try:
             await self.ensure_initialized()
             
-            # Convert messages to Anthropic format
-            system_message, anthropic_messages = to_anthropic_messages(request.messages)
-            
-            # Prepare request parameters
-            params = {
-                "model": request.model,
-                "messages": anthropic_messages,
-                "max_tokens": request.max_tokens,
-                "temperature": request.temperature,
-                "stream": True
-            }
-            
-            # Add system message if present
-            if system_message:
-                params["system"] = system_message
-            
             # Make streaming request
-            async with self._client.messages.stream(**params) as stream:
+            async with self._client.messages.stream(**self._request_params(request)) as stream:
                 async for text in stream.text_stream:
                     yield text
                         
@@ -214,20 +207,13 @@ class AnthropicProvider(BaseLLMProvider):
         try:
             start_time = time.time()
             
-            # Make a minimal request to test the service
-            test_request = LLMRequest(
-                messages=[LLMMessage(role="user", content="Hi")],
-                model="claude-3-haiku-20240307",
-                max_tokens=10
-            )
-            await self.generate_response(test_request)
-            
+            models = await self.get_available_models()
             response_time = time.time() - start_time
             
             return {
                 "status": "healthy",
                 "response_time_ms": int(response_time * 1000),
-                "available_models": len(await self.get_available_models())
+                "available_models": len(models)
             }
             
         except Exception as e:

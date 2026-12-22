@@ -626,7 +626,7 @@ async def refine_agent_prompt(
                     name="prompt_refiner",
                     model=llm_model.name,
                     temperature=0.3,
-                    max_tokens=1500,
+                    max_tokens=4000,
                     llm_provider=llm_model.provider
                 )
                 if llm_model.api_key:
@@ -640,7 +640,7 @@ async def refine_agent_prompt(
                 name="prompt_refiner",
                 model="llama3.2",
                 temperature=0.3,
-                max_tokens=1500,
+                max_tokens=4000,
                 llm_provider=LLMProvider.OLLAMA
             )
         
