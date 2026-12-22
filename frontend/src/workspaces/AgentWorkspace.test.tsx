@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import React from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { fireEvent, screen } from '@testing-library/react'
+import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { renderWithProviders } from '../test/render'
 import { allows, UserAccess } from '../auth/permissions'
 import type { Agent } from '../api/agents'
@@ -79,5 +79,28 @@ describe('AgentWorkspace', () => {
 
         expect(screen.queryByRole('button', { name: 'Create Agent' })).not.toBeInTheDocument()
         expect(screen.queryByRole('button', { name: 'Stop' })).not.toBeInTheDocument()
+    })
+
+    it('creates an agent from a template on the template\'s model', async () => {
+        agentsApi.getAgentTemplates.mockResolvedValue([{
+            id: 'content-generator',
+            name: 'Content Generator',
+            description: 'Writes content',
+            agent_type: 'content_generation',
+            default_config: { name: 'Content Generator', model: 'some-model', llm_provider: 'anthropic', system_prompt: 'Write.' },
+        }])
+        agentsApi.createAgent.mockResolvedValue(agent('a4', 'Content Generator', 'draft'))
+        renderWithProviders(<AgentWorkspace />)
+        await screen.findByText('Your Agents (3)')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Templates' }))
+        fireEvent.click(await screen.findByText('Content Generator'))
+
+        await waitFor(() => expect(agentsApi.createAgent).toHaveBeenCalled())
+        // Agent runs read the model from model_name; without it they use the default model.
+        expect(agentsApi.createAgent.mock.calls[0][0].config).toMatchObject({
+            model_name: 'some-model',
+            llm_provider: 'anthropic',
+        })
     })
 })
