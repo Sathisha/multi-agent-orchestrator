@@ -42,6 +42,7 @@ import AgentMemoryPanel from '../components/agents/AgentMemoryPanel'
 import { ACCESS } from '../auth/permissions'
 import { usePermissions } from '../hooks/usePermissions'
 import { parseOutputSchema } from '../utils/outputSchema'
+import { memoryEnabledFor } from '../utils/agentMemory'
 
 interface TabPanelProps {
     children?: React.ReactNode
@@ -158,11 +159,13 @@ const AgentDetailWorkspace: React.FC = () => {
         setSuccessCriteria(data.config?.success_criteria || '')
         setFailureCriteria(data.config?.failure_criteria || '')
         setOutputSchemaText(data.config?.output_schema ? JSON.stringify(data.config.output_schema, null, 2) : '')
-        setCapabilities(data.config?.capabilities || {
-            context_memory_enabled: true,
-            knowledge_base_retrieval: true,
-            internet_search_access: false,
-            code_interpreter: true,
+        setCapabilities({
+            ...(data.config?.capabilities || {
+                knowledge_base_retrieval: true,
+                internet_search_access: false,
+                code_interpreter: true,
+            }),
+            context_memory_enabled: memoryEnabledFor(data.config),
         })
         setSelectedTools(data.available_tools || [])
     }, [agent])
@@ -266,6 +269,8 @@ const AgentDetailWorkspace: React.FC = () => {
                 temperature,
                 max_tokens: maxTokens,
                 capabilities,
+                // Runs read memory_enabled first, so it has to follow the switch.
+                memory_enabled: capabilities.context_memory_enabled,
                 available_tools: selectedTools,
                 success_criteria: successCriteria,
                 failure_criteria: failureCriteria,
