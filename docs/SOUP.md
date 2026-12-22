@@ -13,7 +13,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | aiohttp | 3.14.5 | runtime | Apache-2.0 AND MIT | HTTP client for MCP gateway and RAG web fetch | high | 2026-12-06 |  |
 | aiosqlite | 0.22.1 | runtime | MIT License | SQLite driver for tests and local runs | low | 2026-12-06 |  |
 | alembic | 1.20.1 | runtime | MIT | Database migrations | medium | 2026-12-06 |  |
-| anthropic | 0.125.0 | runtime | MIT | Anthropic SDK | medium | 2026-12-06 |  |
+| anthropic | 1.17.0 | runtime | MIT | Anthropic SDK | medium | 2026-12-06 |  |
 | argon2-cffi | 25.1.0 | runtime | MIT | Argon2 password hashing backend | high | 2026-12-06 |  |
 | asyncpg | 0.32.0 | runtime | Apache-2.0 | PostgreSQL driver (async) | medium | 2026-12-06 |  |
 | beautifulsoup4 | 4.15.0 | runtime | MIT License | HTML parsing of fetched web pages | high | 2026-12-06 |  |

@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
+import httpx2
 import pytest
 from anthropic import AsyncAnthropic
 from google import genai
@@ -54,7 +55,10 @@ SIGNATURE = b"\x0f\x1e-gemini-thought-signature"
 
 
 class Script:
-    """httpx transport: answers requests in order from recorded responses and keeps the requests."""
+    """Mock transport: answers requests in order from recorded responses and keeps the requests.
+
+    The Anthropic SDK is built on httpx2, the others on httpx.
+    """
 
     def __init__(self, *responses):
         self.responses = list(responses)
@@ -64,10 +68,11 @@ class Script:
     def bodies(self):
         return [json.loads(r.content) for r in self.requests]
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def __call__(self, request):
         self.requests.append(request)
         status, body = self.responses.pop(0)
-        return httpx.Response(status, json=body)
+        library = httpx2 if isinstance(request, httpx2.Request) else httpx
+        return library.Response(status, json=body)
 
 
 # ------------------------------------------------------------------ recorded responses
@@ -177,7 +182,7 @@ def azure_provider(script):
 def anthropic_provider(script):
     provider = AnthropicProvider(AnthropicConfig(), {"api_key": "sk-ant-test"})
     provider._client = AsyncAnthropic(api_key="sk-ant-test", max_retries=0,
-                                      http_client=httpx.AsyncClient(transport=httpx.MockTransport(script)))
+                                      http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(script)))
     provider._is_initialized = True
     return provider
 

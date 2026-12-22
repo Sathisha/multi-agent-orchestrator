@@ -16,6 +16,9 @@ updates:
       # uses psycopg2. Move the URLs to postgresql+psycopg2:// first.
       - dependency-name: sqlalchemy
         versions: [">=2.1"]
+      # 2.x rejects temperature on every model; agents on Claude 4.6 and earlier use it.
+      - dependency-name: anthropic
+        versions: [">=2"]
 
   - package-ecosystem: npm
     directory: /frontend

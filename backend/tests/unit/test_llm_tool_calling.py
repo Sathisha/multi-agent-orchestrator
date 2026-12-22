@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import httpx
+import httpx2
 import pytest
 from anthropic import AsyncAnthropic
 from openai import AsyncOpenAI
@@ -59,9 +60,11 @@ class _Recorder:
         self.response_json = response_json
         self.body = None
 
-    def __call__(self, request: httpx.Request) -> httpx.Response:
+    def __call__(self, request):
         self.body = json.loads(request.content)
-        return httpx.Response(200, json=self.response_json)
+        # The Anthropic SDK is built on httpx2, the others on httpx
+        library = httpx2 if isinstance(request, httpx2.Request) else httpx
+        return library.Response(200, json=self.response_json)
 
 
 # ---------------------------------------------------------------- types
@@ -147,7 +150,7 @@ def _openai_provider(recorder):
 def _anthropic_provider(recorder):
     provider = AnthropicProvider(AnthropicConfig(), {"api_key": "test-key"})
     provider._client = AsyncAnthropic(
-        api_key="test-key", http_client=httpx.AsyncClient(transport=httpx.MockTransport(recorder))
+        api_key="test-key", http_client=httpx2.AsyncClient(transport=httpx2.MockTransport(recorder))
     )
     provider._is_initialized = True
     return provider
