@@ -43,7 +43,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 **Runtime**
 
 **Quality**
-- More frontend tests
+- Frontend tests for the remaining screens (tools, knowledge base, users and roles, monitoring); the workflow editor and agent pages have them
 - Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
 
 ## 🧭 Later

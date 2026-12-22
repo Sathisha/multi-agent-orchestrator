@@ -36,3 +36,34 @@ describe('NodeConfigPanel for an approval step', () => {
         expect(onSave.mock.calls[0][1].data.config.timeout_hours).toBeUndefined()
     })
 })
+
+describe('NodeConfigPanel for an agent step', () => {
+    const agents = [{ id: 'agent-1', name: 'Writer' }, { id: 'agent-2', name: 'Editor' }] as any
+    const agentStep: Node = {
+        id: 'n1', position: { x: 0, y: 0 },
+        data: { label: 'Draft', nodeType: 'agent', agentId: 'agent-1', agentName: 'Writer', config: { model_name: 'some-model', description: 'First version' } },
+    }
+
+    it('switches the agent and keeps settings the panel does not show', () => {
+        const onSave = vi.fn()
+        renderWithProviders(<NodeConfigPanel node={agentStep} agents={agents} onClose={vi.fn()} onSave={onSave} />)
+
+        expect(screen.getByLabelText('Description (Optional)')).toHaveValue('First version')
+        fireEvent.mouseDown(screen.getByRole('combobox'))
+        fireEvent.click(screen.getByRole('option', { name: 'Editor' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Save & Close' }))
+
+        expect(onSave.mock.calls[0][1].data).toMatchObject({
+            agentId: 'agent-2',
+            agentName: 'Editor',
+            config: { model_name: 'some-model', description: 'First version' },
+        })
+    })
+
+    it('needs an agent before it can be saved', () => {
+        const node = { ...agentStep, data: { ...agentStep.data, agentId: undefined } }
+        renderWithProviders(<NodeConfigPanel node={node} agents={agents} onClose={vi.fn()} onSave={vi.fn()} />)
+        expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
+        expect(screen.getByRole('button', { name: 'Save & Close' })).toBeDisabled()
+    })
+})

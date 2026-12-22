@@ -50,7 +50,7 @@ const AgentWorkspace: React.FC = () => {
   const [templateDialogOpen, setTemplateDialogOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
-  const [filterStatus, setFilterStatus] = useState<string[]>(['active', 'inactive'])
+  const [filterStatus, setFilterStatus] = useState<string[]>(['active', 'inactive', 'draft'])
   const [filterType] = useState<string[]>([])
   const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
   const [selectedAgent, setSelectedAgent] = useState<Agent | null>(null)
@@ -325,6 +325,10 @@ const AgentWorkspace: React.FC = () => {
               <MenuItem value="inactive">
                 <Checkbox checked={filterStatus.includes('inactive')} />
                 <ListItemText primary="Inactive" />
+              </MenuItem>
+              <MenuItem value="draft">
+                <Checkbox checked={filterStatus.includes('draft')} />
+                <ListItemText primary="Draft" />
               </MenuItem>
             </Select>
           </FormControl>

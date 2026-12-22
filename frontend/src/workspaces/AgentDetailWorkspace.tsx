@@ -154,7 +154,7 @@ const AgentDetailWorkspace: React.FC = () => {
         setFallbackModel(data.config?.fallback_model?.model_name || '')
         setTokenBudget(data.config?.max_total_tokens ? String(data.config.max_total_tokens) : '')
         setCostBudget(data.config?.max_cost_usd ? String(data.config.max_cost_usd) : '')
-        setTemperature(data.config?.temperature || 0.7)
+        setTemperature(data.config?.temperature ?? 0.7)
         setMaxTokens(data.config?.max_tokens || 2000)
         setSuccessCriteria(data.config?.success_criteria || '')
         setFailureCriteria(data.config?.failure_criteria || '')

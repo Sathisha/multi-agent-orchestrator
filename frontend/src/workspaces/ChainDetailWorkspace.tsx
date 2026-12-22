@@ -296,7 +296,7 @@ const ChainDetailWorkspace: React.FC = () => {
         setNodeConfigPanelOpen(true)
     }, [])
 
-    // Handle node config save
+    // Handle node config save. The panel closes itself, except on Apply.
     const handleNodeConfigSave = (nodeId: string, updates: Partial<Node>) => {
         setNodes((nds) =>
             nds.map((n) => {
@@ -306,8 +306,6 @@ const ChainDetailWorkspace: React.FC = () => {
                 return n
             })
         )
-        setNodeConfigPanelOpen(false)
-        setSelectedNode(null)
     }
 
     // Add new node
@@ -533,15 +531,6 @@ const ChainDetailWorkspace: React.FC = () => {
                     </Paper>
                 )}
             </Box>
-
-            {/* Edge Condition Dialog */}
-            <EdgeConditionDialog
-                open={edgeConfigDialogOpen}
-                onClose={() => setEdgeConfigDialogOpen(false)}
-                onSave={handleEdgeConfigSave}
-                initialLabel={selectedEdge?.label as string}
-                initialConditions={selectedEdge?.data?.condition?.rules}
-            />
 
             {/* Validation Results */}
             {
