@@ -357,7 +357,7 @@ services:
 
   # Prometheus Monitoring
   prometheus:
-    image: prom/prometheus:v2.47.0@sha256:c5dd3503828713c4949ae1bccd1d8d69f382c33d441954674a6b78ebe69c3331
+    image: prom/prometheus:v3.17.0@sha256:a6f2ddb4d32d78318cb4b13444db5bc15121785be19b74599ae1067a9a20761c
     container_name: ai-agent-framework-prometheus
     ports:
       - "${INTERNAL_BIND_ADDRESS:-127.0.0.1}:9090:9090"
