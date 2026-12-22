@@ -4,7 +4,7 @@ import asyncio
 import json
 import time
 import uuid
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from enum import Enum
 from typing import Dict, Any, Optional, List, Callable
 from contextlib import asynccontextmanager
@@ -15,6 +15,7 @@ from sqlalchemy import select, and_, update
 from pydantic import BaseModel, Field
 
 from ..models.agent import Agent, AgentExecution, AgentStatus
+from ..models.run_checkpoint import RunCheckpoint
 from ..database.connection import AsyncSessionLocal
 from .guardrail_pipeline import (
     GuardrailBlocked,
@@ -34,6 +35,7 @@ from .agent_runtime import (
     build_tool_definitions,
     supports_native_tools,
 )
+from . import run_recovery
 from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
 from .llm_providers.base import LLMMessage, LLMToolsNotSupportedError
 from .model_router import (
@@ -170,6 +172,7 @@ class AgentLifecycleManager:
         self.active_executions: Dict[str, AgentExecutionContext] = {}
         self.execution_tasks: Dict[str, asyncio.Task] = {}
         self.cleanup_task: Optional[asyncio.Task] = None
+        self.recovery_task: Optional[asyncio.Task] = None
         self.monitoring_enabled = True
     
     def get_executor(self, session: AsyncSession) -> 'AgentExecutorService':
@@ -180,6 +183,8 @@ class AgentLifecycleManager:
         if self.cleanup_task is None:
             self.cleanup_task = asyncio.create_task(self._monitoring_loop())
             logger.info("Started agent lifecycle monitoring")
+        if self.recovery_task is None:
+            self.recovery_task = asyncio.create_task(self._recovery_loop())
     
     async def stop_monitoring(self):
         if self.cleanup_task:
@@ -190,6 +195,30 @@ class AgentLifecycleManager:
                 pass
             self.cleanup_task = None
             logger.info("Stopped agent lifecycle monitoring")
+        if self.recovery_task:
+            self.recovery_task.cancel()
+            try:
+                await self.recovery_task
+            except asyncio.CancelledError:
+                pass
+            self.recovery_task = None
+        try:
+            await run_recovery.release_all()
+        except Exception as e:
+            # Their leases expire instead.
+            logger.error(f"Could not release unfinished runs: {e}")
+
+    async def _recovery_loop(self):
+        """Keep this process's runs leased and pick up interrupted ones (run_recovery.py)."""
+        while self.monitoring_enabled:
+            try:
+                await run_recovery.heartbeat()
+                await run_recovery.recover_interrupted_runs()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error(f"Error in run recovery loop: {e}")
+            await asyncio.sleep(run_recovery.HEARTBEAT_SECONDS)
 
     async def _monitoring_loop(self):
         while self.monitoring_enabled:
@@ -197,6 +226,7 @@ class AgentLifecycleManager:
                 async with AsyncSessionLocal() as session:
                     executor = self.get_executor(session)
                     await executor.cleanup_stale_executions(max_age_hours=1)
+                    await run_recovery.fail_orphaned_chains(session)
                 # Expire overdue tool approvals and resume decided runs that
                 # were never picked up (e.g. the backend restarted).
                 from .tool_approval import resume_decided_runs
@@ -238,7 +268,10 @@ def memory_enabled_for(config: Dict[str, Any]) -> bool:
 
 class AgentExecutorService(BaseService):
     """Service for executing agents with lifecycle management."""
-    
+
+    # Saves the current run's progress (run_recovery.py); None if it isn't durable.
+    _checkpointer: Optional[run_recovery.AgentCheckpointer] = None
+
     def __init__(self, session: AsyncSession):
         super().__init__(session=session, model_class=AgentExecution)
         # Access shared state from singleton
@@ -270,13 +303,10 @@ class AgentExecutorService(BaseService):
             agent_id=agent_id,
             session_id=session_id,
             input_data=input_data,
-            status=ExecutionStatus.PENDING.value,
+            status=ExecutionStatus.RUNNING.value,
             started_at=datetime.utcnow(),
             created_by=created_by
         )
-        
-        self.session.add(execution_record)
-        await self.session.commit()
         
         context = AgentExecutionContext(
             execution_id=execution_id,
@@ -286,8 +316,14 @@ class AgentExecutorService(BaseService):
             config=agent.config or {},
             started_at=datetime.utcnow(),
             timeout_seconds=timeout_seconds,
-            user_id=created_by
+            user_id=str(created_by) if created_by else None
         )
+
+        self.session.add(execution_record)
+        await run_recovery.begin(self.session, execution_id, run_recovery.KIND_AGENT, {
+            "mode": "start", "context": context.model_dump(mode="json"),
+        })
+        await self.session.commit()
         
         self.lifecycle.active_executions[execution_id] = context
         
@@ -295,9 +331,6 @@ class AgentExecutorService(BaseService):
         # We must create a wrapper that handles its own session
         task = asyncio.create_task(self._execute_agent_background(context))
         self.lifecycle.execution_tasks[execution_id] = task
-        
-        # Update status (using current session)
-        await self._update_execution_status(execution_id, ExecutionStatus.RUNNING)
         
         logger.info(f"Started agent execution {execution_id}")
         return execution_id
@@ -332,6 +365,8 @@ class AgentExecutorService(BaseService):
         
         # Track it
         self.lifecycle.active_executions[execution_id] = context
+        # Only workflow steps: a caller waiting for the answer is gone after a restart.
+        self._checkpointer = run_recovery.AgentCheckpointer.for_run(context) if chain_execution_id else None
         
         try:
             # Create memory service if needed
@@ -356,6 +391,7 @@ class AgentExecutorService(BaseService):
                 except asyncio.CancelledError:
                     pass
         
+        await run_recovery.forget(self.session, execution_id)
         await self._update_execution_status(execution_id, ExecutionStatus.CANCELLED)
         self._cleanup_execution(execution_id)
         return True
@@ -419,7 +455,9 @@ class AgentExecutorService(BaseService):
         stmt = select(AgentExecution).where(
             and_(
                 AgentExecution.status.in_([ExecutionStatus.RUNNING.value, ExecutionStatus.PENDING.value]),
-                AgentExecution.started_at < cutoff
+                AgentExecution.started_at < cutoff,
+                # Runs with a checkpoint are in progress or will be resumed.
+                AgentExecution.id.not_in(select(RunCheckpoint.run_id)),
             )
         )
         result = await self.session.execute(stmt)
@@ -440,6 +478,9 @@ class AgentExecutorService(BaseService):
     async def _execute_agent_background(self, context: AgentExecutionContext):
         """Wrapper to run execution with a fresh session."""
         logger.info(f"[EXEC-BG] Starting background execution for {context.execution_id}")
+        lease = run_recovery.held(context.execution_id)
+        if lease is not None:
+            lease.task = asyncio.current_task()
         try:
             async with AsyncSessionLocal() as session:
                 logger.debug(f"[EXEC-BG] Created new session for execution {context.execution_id}")
@@ -447,20 +488,25 @@ class AgentExecutorService(BaseService):
                 # this avoids "another operation in progress" errors by not sharing sessions
                 executor = AgentExecutorService(session)
                 logger.debug(f"[EXEC-BG] Creating memory service for execution {context.execution_id}")
+                executor._checkpointer = run_recovery.AgentCheckpointer.for_run(context)
                 executor.memory_service = await self._create_memory_service(session)
                 logger.debug(f"[EXEC-BG] Memory service created, executing logic for {context.execution_id}")
                 await executor._execute_agent_logic(context)
                 logger.info(f"[EXEC-BG] Background execution completed for {context.execution_id}")
+        except run_recovery.RunLeaseLost as e:
+            logger.info(f"[EXEC-BG] {e}")
         except Exception as e:
             logger.error(f"[EXEC-BG] Background execution failed for {context.execution_id}: {e}", exc_info=True)
+        finally:
+            run_recovery.drop(lease)
 
     async def _execute_agent_logic(
         self, context: AgentExecutionContext, resume_state: Optional[Dict[str, Any]] = None
     ) -> AgentExecutionResult:
         """Run the agent inside an ``invoke_agent`` trace span.
 
-        With ``resume_state`` (from a tool approval) a native tool loop carries
-        on from its checkpoint. Runs paused by a version that still had the
+        With ``resume_state`` (from a tool approval, or an interrupted run) a
+        native tool loop carries on from its checkpoint. Runs paused by a version that still had the
         prompt-based tool picker have no checkpoint and start again from the top;
         the decided call is then answered from its record (ToolGate).
         """
@@ -495,12 +541,7 @@ class AgentExecutorService(BaseService):
             # --- Guardrails: mandatory, fail closed -----------------------------
             guardrails = self._get_guardrails()
             policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
-            audit_ctx = {
-                "execution_id": context.execution_id,
-                "agent_id": context.agent_id,
-                "user_id": context.user_id,
-                "session_id": context.session_id,
-            }
+            audit_ctx = self._guardrail_audit_context(context)
 
             user_content, chat_history = self._extract_user_input(context.input_data)
 
@@ -654,6 +695,7 @@ class AgentExecutorService(BaseService):
                     self._run_native_tool_loop(
                         build_messages(system_prompt), available_tools, agent_config, custom_creds,
                         context, guardrails, policy, audit_ctx, get_settings().agent_runtime, gate=gate, llm=llm,
+                        user_content=user_content,
                     ),
                     timeout=context.timeout_seconds
                 )
@@ -686,6 +728,8 @@ class AgentExecutorService(BaseService):
                 output_schema=output_schema, llm=llm,
             )
 
+        except run_recovery.RunLeaseLost:
+            raise  # not our run any more: leave its status alone
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)
 
@@ -1040,6 +1084,20 @@ class AgentExecutorService(BaseService):
                                     workflow_spend: Optional[WorkflowSpend] = None) -> AgentExecutionResult:
         """Continue a run that paused for approval (the decision is already recorded)."""
         context = AgentExecutionContext(**resume_state["context"], workflow_spend=workflow_spend)
+        self._checkpointer = run_recovery.AgentCheckpointer.for_run(context)
+        if self._checkpointer is not None:
+            await self._checkpointer.save(self.session, resume_state)
+        return await self._carry_on(context, resume_state)
+
+    async def resume_interrupted(self, state: Dict[str, Any],
+                                 workflow_spend: Optional[WorkflowSpend] = None) -> AgentExecutionResult:
+        """Continue a run from its last checkpoint after a restart, or start it again
+        if it hadn't called a tool yet."""
+        context = AgentExecutionContext(**state["context"], workflow_spend=workflow_spend)
+        self._checkpointer = run_recovery.AgentCheckpointer.for_run(context)
+        return await self._carry_on(context, state)
+
+    async def _carry_on(self, context: AgentExecutionContext, resume_state: Dict[str, Any]) -> AgentExecutionResult:
         self.lifecycle.active_executions[context.execution_id] = context
         await self._update_execution_status(context.execution_id, ExecutionStatus.RUNNING)
         if self.memory_service is None:
@@ -1059,12 +1117,7 @@ class AgentExecutorService(BaseService):
             policy = GuardrailPolicy.from_agent_config(agent.config, self._default_pii_mode())
             user_content = state.get("user_content", "")
             policy.user_prompt = user_content
-            audit_ctx = {
-                "execution_id": context.execution_id,
-                "agent_id": context.agent_id,
-                "user_id": context.user_id,
-                "session_id": context.session_id,
-            }
+            audit_ctx = self._guardrail_audit_context(context)
             agent_config, custom_creds, _ = await self._resolve_model(agent, context)
             llm = await self._run_models(agent, context, agent_config)
             # Calls made before the pause count towards the run's budgets and cost.
@@ -1075,7 +1128,7 @@ class AgentExecutorService(BaseService):
                 self._run_native_tool_loop(
                     None, agent.available_tools or [], agent_config, custom_creds,
                     context, guardrails, policy, audit_ctx, get_settings().agent_runtime,
-                    gate=gate, resume=state["loop"], llm=llm,
+                    gate=gate, resume=state["loop"], llm=llm, user_content=user_content,
                 ),
                 timeout=context.timeout_seconds,
             )
@@ -1097,6 +1150,8 @@ class AgentExecutorService(BaseService):
                 llm_response, loop_result.usage, repair_tokens,
                 loop_result.tool_executions, output_schema=agent_config.output_schema, llm=llm,
             )
+        except run_recovery.RunLeaseLost:
+            raise  # not our run any more: leave its status alone
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)
         except Exception as e:
@@ -1108,7 +1163,7 @@ class AgentExecutorService(BaseService):
 
     async def _run_native_tool_loop(self, messages, available_tools, agent_config, credentials,
                                     context, guardrails, policy, audit_ctx, runtime_settings,
-                                    gate=None, resume=None, llm=None):
+                                    gate=None, resume=None, llm=None, user_content=""):
         """Model call with the provider's own tool calling (see agent_runtime.py).
 
         Raises ValueError, which fails the run, if the model can't take tools:
@@ -1148,11 +1203,20 @@ class AgentExecutorService(BaseService):
             kept = await self._screen_context(guardrails, policy, [text], f"tool_result:{call.name}", audit_ctx)
             return kept[0] if kept else None
 
+        save = None
+        if self._checkpointer is not None:
+            async def save(loop):
+                await self._checkpointer.save(self.session, {
+                    "mode": "native", "loop": loop, "user_content": user_content,
+                    "spent": llm.spent() if llm is not None else None,
+                    "context": context.model_dump(mode="json"),
+                })
+
         runtime = AgentRuntime(
             max_steps=runtime_settings.max_steps, max_tool_calls=runtime_settings.max_tool_calls
         )
         return await runtime.run_tool_loop(
-            llm_messages, tools, call_model, run_tool, screen_result, name_map, resume=resume
+            llm_messages, tools, call_model, run_tool, screen_result, name_map, resume=resume, save=save
         )
 
     # --- Guardrail helpers -------------------------------------------------
@@ -1215,6 +1279,18 @@ class AgentExecutorService(BaseService):
             kept.append(decision.text)
         return kept
 
+    @staticmethod
+    def _guardrail_audit_context(context: AgentExecutionContext) -> Dict[str, Any]:
+        """Which run a guardrail decision belongs to, for its audit record."""
+        return {
+            "execution_id": context.execution_id,
+            "agent_id": context.agent_id,
+            "user_id": context.user_id,
+            "session_id": context.session_id,
+            "chain_execution_id": context.chain_execution_id,
+            "chain_node_id": context.chain_node_id,
+        }
+
     async def _audit_guardrail_decision(self, decision: GuardrailDecision, ctx: Dict[str, Any]) -> None:
         """Record every guardrail decision in the audit trail (committed with the execution result)."""
         from ..models.audit import AuditLog, AuditEventType, AuditOutcome, AuditSeverity
@@ -1232,7 +1308,14 @@ class AgentExecutorService(BaseService):
             severity = AuditSeverity.MEDIUM
         else:
             severity = AuditSeverity.LOW
+        details = decision.to_dict()
+        # An agent node's run id is not stored on the workflow run, so its decisions name the workflow run.
+        for key in ("chain_execution_id", "chain_node_id"):
+            if ctx.get(key):
+                details[key] = str(ctx[key])
         self.session.add(AuditLog(
+            # The database default is the transaction's start, the same for every check in it.
+            timestamp=datetime.now(timezone.utc),
             event_type=(AuditEventType.GUARDRAIL_TRIGGERED if triggered else AuditEventType.GUARDRAIL_CHECKED).value,
             event_id=str(uuid.uuid4()),
             correlation_id=str(ctx.get("execution_id") or uuid.uuid4()),
@@ -1245,7 +1328,7 @@ class AgentExecutorService(BaseService):
             outcome=(AuditOutcome.FAILURE if decision.blocked else AuditOutcome.SUCCESS).value,
             severity=severity.value,
             message=f"{decision.stage.value}/{decision.label}: {decision.action.value}",
-            details=decision.to_dict(),
+            details=details,
         ))
 
     def _cleanup_execution(self, execution_id: str):
@@ -1266,6 +1349,8 @@ class AgentExecutorService(BaseService):
         await self.session.commit()
 
     async def _update_execution_result(self, result: AgentExecutionResult):
+        if self._checkpointer is not None:
+            await self._checkpointer.finish(self.session, result)
         stmt = update(AgentExecution).where(AgentExecution.id == result.execution_id).values(
             status=result.status.value,
             output_data=result.output_data,

@@ -124,7 +124,7 @@ To get data instead of prose, paste a JSON Schema into **Output schema** on the 
 - A workflow node's `output_schema` (set through the API) works the same way and wins over the agent's. A node schema that isn't an object schema is only added to the prompt, as before.
 
 ### 🛡️ Guardrails
-Every run is checked: your message before the model sees it, any documents, memories and tool results it retrieves, and the answer before it is shown. If something is unsafe the run stops with a **Blocked** notice saying which check stopped it. Guardrails can't be turned off, but an agent can relax PII handling or add blocked topics. See [GUARDRAILS.md](GUARDRAILS.md).
+Every run is checked: your message before the model sees it, any documents, memories and tool results it retrieves, and the answer before it is shown. If something is unsafe the run stops with a **Blocked** notice saying which check stopped it. The **Guardrails** line under an answer in the test chat, and in a workflow's test view and run history, opens into every check of that run and what it decided. Guardrails can't be turned off, but an agent can relax PII handling or add blocked topics. See [GUARDRAILS.md](GUARDRAILS.md).
 
 ---
 

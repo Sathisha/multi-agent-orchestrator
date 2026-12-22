@@ -37,6 +37,7 @@ import NodeConfigPanel from '../components/chain/NodeConfigPanel'
 
 import TestWorkflowModal from '../components/chain/TestWorkflowModal'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import RunGuardrails from '../components/guardrails/RunGuardrails'
 import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
 import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
@@ -296,7 +297,7 @@ const ChainDetailWorkspace: React.FC = () => {
         setNodeConfigPanelOpen(true)
     }, [])
 
-    // Handle node config save
+    // Handle node config save. The panel closes itself, except on Apply.
     const handleNodeConfigSave = (nodeId: string, updates: Partial<Node>) => {
         setNodes((nds) =>
             nds.map((n) => {
@@ -306,8 +307,6 @@ const ChainDetailWorkspace: React.FC = () => {
                 return n
             })
         )
-        setNodeConfigPanelOpen(false)
-        setSelectedNode(null)
     }
 
     // Add new node
@@ -535,18 +534,19 @@ const ChainDetailWorkspace: React.FC = () => {
                             isLoading={isLoadingExecutions}
                             onRefresh={refetchExecutions}
                         />
+                        {selectedExecutionId && executionStatus && (
+                            <Box sx={{ p: 1.5, borderTop: '1px solid #eee' }}>
+                                <RunGuardrails
+                                    kind="workflow"
+                                    executionId={selectedExecutionId}
+                                    status={executionStatus.status}
+                                    nodeLabels={Object.fromEntries((chain?.nodes || []).map(n => [n.node_id, n.label]))}
+                                />
+                            </Box>
+                        )}
                     </Paper>
                 )}
             </Box>
-
-            {/* Edge Condition Dialog */}
-            <EdgeConditionDialog
-                open={edgeConfigDialogOpen}
-                onClose={() => setEdgeConfigDialogOpen(false)}
-                onSave={handleEdgeConfigSave}
-                initialLabel={selectedEdge?.label as string}
-                initialConditions={selectedEdge?.data?.condition?.rules}
-            />
 
             {/* Validation Results */}
             {

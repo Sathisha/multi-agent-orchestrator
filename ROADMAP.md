@@ -20,6 +20,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Input steps in workflows: a run pauses until someone fills in or edits the step's fields, and the answers go to the next steps
 - Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
+- Every guardrail decision of a run listed in the agent test chat, the workflow test view and the workflow run history, from the audit log
 - Optional prompt-injection classifier (Llama Prompt Guard 2) for retrieved documents, memories and tool results, next to the rule pre-filter
 
 **Clean-up and quality**
@@ -37,6 +38,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Memory tab on the agent page: view, delete and clear an agent's memories
 - Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
 - Fallback model, a token budget and a cost budget (USD) per agent or workflow step (per-step model choice through a node's `model_name`), and a cost budget for a whole workflow run
+- Durable runs: agent and workflow runs interrupted by a restart or crash carry on from their last checkpoint, without repeating tool calls ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#runs-and-restarts))
 - Tokens and cost per run on the agent test chat, the agent's Performance card, workflow run history and each workflow node (cost only for models with a known price)
 
 ## 🔜 Next
@@ -44,14 +46,12 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 **Runtime**
 
 **Quality**
-- More frontend tests
+- Frontend tests for the remaining screens (tools, knowledge base, users and roles, monitoring); the workflow editor and agent pages have them
 - Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
 
 ## 🧭 Later
 
-- Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
 - Notifications outside the app (such as email) when something waits for approval or input
-- Guardrail decisions per run in the UI, from the traces
 - A 5-minute quickstart and more worked workflow examples
 
 ## 💡 Ideas

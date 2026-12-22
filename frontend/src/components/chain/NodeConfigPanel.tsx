@@ -47,13 +47,13 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
         if (node) {
             setLabel(node.data.label || '')
             setSelectedAgentId(node.data.agentId || '')
-            setDescription(node.data.description || '')
 
             // Load from config
             const config = node.data.config || {}
             setTimeout(config.timeout || 30)
             setRetryAttempts(config.retryAttempts || 0)
             setRetryDelay(config.retryDelay || 1)
+            setDescription(config.description || '')
             setInstructions(config.instructions || '')
             setOnReject(config.on_reject === 'continue' ? 'continue' : 'stop')
             setFields(Array.isArray(config.fields) ? config.fields : [])
@@ -72,15 +72,17 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
     const applyChanges = () => {
         const selectedAgent = agents.find(a => a.id === selectedAgentId)
         const hours = timeoutHours.trim()
+        // Only the config of a step is stored, so the description lives there
+        const descriptionConfig = description || node.data.config?.description ? { description } : {}
 
         onSave(node.id, {
             data: {
                 ...node.data,
                 label,
-                description,
                 ...(isPersonNode ? {
                     config: {
                         ...node.data.config,
+                        ...descriptionConfig,
                         instructions: instructions.trim(),
                         on_reject: onReject,
                         // Empty means the server's default
@@ -92,6 +94,7 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                     agentName: selectedAgent?.name || node.data.agentName,
                     config: {
                         ...node.data.config,
+                        ...descriptionConfig,
                         timeout,
                         retryAttempts,
                         retryDelay

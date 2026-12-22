@@ -3139,6 +3139,55 @@
         }
       }
     },
+    "/api/v1/agent-executor/executions/{execution_id}/guardrails": {
+      "get": {
+        "tags": [
+          "agent-executor"
+        ],
+        "summary": "Get Agent Run Guardrails",
+        "description": "Every guardrail check of an agent run and what it decided.\n\nChecks are saved when the run finishes or pauses, so a running one may show none yet.",
+        "operationId": "get_agent_run_guardrails_api_v1_agent_executor_executions__execution_id__guardrails_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Execution Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunGuardrailsResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agent-executor/executions/active": {
       "get": {
         "tags": [
@@ -5050,6 +5099,55 @@
                     "$ref": "#/components/schemas/ChainExecutionLogResponse"
                   },
                   "title": "Response Get Execution Logs Api V1 Chains Executions  Execution Id  Logs Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chains/executions/{execution_id}/guardrails": {
+      "get": {
+        "tags": [
+          "Chains"
+        ],
+        "summary": "Get Chain Run Guardrails",
+        "description": "Every guardrail check of a workflow run's agent steps and what it decided.\n\nA step's checks are saved when the step finishes or pauses.",
+        "operationId": "get_chain_run_guardrails_api_v1_chains_executions__execution_id__guardrails_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Execution Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RunGuardrailsResponse"
                 }
               }
             }
@@ -12932,6 +13030,120 @@
         "title": "ExecutionStatusResponse",
         "description": "Response model for execution status."
       },
+      "GuardrailDecisionResponse": {
+        "properties": {
+          "checked_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Checked At"
+          },
+          "stage": {
+            "type": "string",
+            "title": "Stage",
+            "description": "input, context or output"
+          },
+          "label": {
+            "type": "string",
+            "title": "Label",
+            "description": "What was checked, e.g. user_message or tool_result:search[0]",
+            "default": ""
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "allow, redact or block. A blocked context item is dropped and the run goes on, unless failed_closed is true"
+          },
+          "categories": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Categories"
+          },
+          "failed_closed": {
+            "type": "boolean",
+            "title": "Failed Closed",
+            "description": "The check itself failed, which stops the run",
+            "default": false
+          },
+          "duration_ms": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration Ms"
+          },
+          "policy_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Policy Version"
+          },
+          "providers": {
+            "items": {
+              "$ref": "#/components/schemas/GuardrailProviderVerdict"
+            },
+            "type": "array",
+            "title": "Providers"
+          },
+          "node_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Node Id",
+            "description": "Workflow step, for workflow runs"
+          }
+        },
+        "type": "object",
+        "required": [
+          "checked_at",
+          "stage",
+          "action"
+        ],
+        "title": "GuardrailDecisionResponse",
+        "description": "One guardrail check of a run."
+      },
+      "GuardrailProviderVerdict": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider",
+            "description": "Provider, e.g. rules or llama_guard"
+          },
+          "action": {
+            "type": "string",
+            "title": "Action",
+            "description": "allow, redact or block"
+          },
+          "error": {
+            "type": "boolean",
+            "title": "Error",
+            "description": "The provider failed, so it blocked",
+            "default": false
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "action"
+        ],
+        "title": "GuardrailProviderVerdict",
+        "description": "One provider's verdict. Its reason can quote the checked text, so it stays in the audit log."
+      },
       "GuardrailsStatusResponse": {
         "properties": {
           "classifier": {
@@ -14412,6 +14624,23 @@
         "type": "object",
         "title": "RoleUpdate",
         "description": "Schema for updating a role."
+      },
+      "RunGuardrailsResponse": {
+        "properties": {
+          "decisions": {
+            "items": {
+              "$ref": "#/components/schemas/GuardrailDecisionResponse"
+            },
+            "type": "array",
+            "title": "Decisions"
+          }
+        },
+        "type": "object",
+        "required": [
+          "decisions"
+        ],
+        "title": "RunGuardrailsResponse",
+        "description": "The guardrail checks of one run, in the order they ran."
       },
       "StepInputField": {
         "properties": {

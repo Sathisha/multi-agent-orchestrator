@@ -28,9 +28,19 @@ NATIVE_TOOL_PROVIDERS = frozenset({"openai", "azure-openai", "anthropic", "googl
 
 WITHHELD_RESULT = "Tool result withheld by guardrails."
 
+# What the model sees for a call that was running when the backend went away.
+INTERRUPTED_CALL = {
+    "status": "error",
+    "error": (
+        "The backend restarted while this tool call was running, so its result was lost. It may or may not "
+        "have taken effect, and it was not run again. Only repeat it if that is safe; otherwise say so."
+    ),
+}
+
 ModelCall = Callable[[List[LLMMessage], Optional[List[ToolDefinition]], Optional[str]], Awaitable[LLMResponse]]
 ToolRunner = Callable[[str, Dict[str, Any]], Awaitable[Dict[str, Any]]]
 ResultScreen = Callable[[str, ToolCall], Awaitable[Optional[str]]]
+SaveCheckpoint = Callable[[Dict[str, Any]], Awaitable[None]]
 
 _INVALID_NAME_CHARS = re.compile(r"[^a-zA-Z0-9_-]")
 
@@ -148,6 +158,7 @@ class AgentRuntime:
         screen_result: ResultScreen,
         name_map: Optional[Dict[str, str]] = None,
         resume: Optional[Dict[str, Any]] = None,
+        save: Optional[SaveCheckpoint] = None,
     ) -> ToolLoopResult:
         """Call the model until it answers without tools.
 
@@ -160,6 +171,9 @@ class AgentRuntime:
         - If ``run_tool`` raises ToolApprovalRequired, the loop stops and returns a
           result with ``paused`` set. Pass ``paused.checkpoint`` back as ``resume``
           (with ``messages`` ignored) to continue with that call.
+        - ``save`` gets a checkpoint before every tool call and after the last one of a
+          turn. Resuming from it doesn't repeat a call that was running: the model is told
+          its result was lost. If ``save`` raises, the loop stops before the call.
         """
         allowed = {t.name for t in tools}
         name_map = name_map or {}
@@ -171,7 +185,7 @@ class AgentRuntime:
         while True:
             if state.pending_calls:
                 try:
-                    await self._process_calls(state, allowed, name_map, run_tool, screen_result)
+                    await self._process_calls(state, allowed, name_map, run_tool, screen_result, save)
                 except ToolApprovalRequired as request:
                     return ToolLoopResult(
                         response=None,
@@ -205,12 +219,25 @@ class AgentRuntime:
             )
             state.pending_calls = list(response.tool_calls)
 
-    async def _process_calls(self, state: "_LoopState", allowed, name_map, run_tool, screen_result) -> None:
+    async def _process_calls(self, state: "_LoopState", allowed, name_map, run_tool, screen_result, save=None) -> None:
         """Run the calls of the current model turn, in order. A call that needs
         approval stays first in ``pending_calls`` and the exception propagates."""
         while state.pending_calls:
             call = state.pending_calls[0]
-            result, ran = await self._run_one(call, allowed, name_map, run_tool, state.cache, state.executed)
+            if state.in_flight:
+                # Resumed after an interruption: this call had started.
+                logger.warning("Tool call %s (%s) was interrupted; not repeating it", call.id, call.name)
+                result, ran = dict(INTERRUPTED_CALL), True
+            else:
+                if save:
+                    state.in_flight = True
+                    await save(state.to_checkpoint())
+                try:
+                    result, ran = await self._run_one(call, allowed, name_map, run_tool, state.cache, state.executed)
+                except ToolApprovalRequired:
+                    state.in_flight = False  # it didn't run
+                    raise
+            state.in_flight = False
             if ran:
                 state.executed += 1
             text = json.dumps(result, default=str)
@@ -228,6 +255,8 @@ class AgentRuntime:
                 }
             )
             state.pending_calls.pop(0)
+        if save:
+            await save(state.to_checkpoint())
 
     async def _run_one(
         self,
@@ -265,7 +294,7 @@ class AgentRuntime:
 
 @dataclass
 class _LoopState:
-    """Everything the loop needs to stop for approval and carry on later."""
+    """Everything the loop needs to stop for approval, or be interrupted, and carry on later."""
 
     transcript: List[LLMMessage]
     pending_calls: List[ToolCall] = field(default_factory=list)
@@ -274,9 +303,11 @@ class _LoopState:
     usage: LLMUsage = field(default_factory=LLMUsage)
     executed: int = 0
     step: int = 0
+    # The first pending call has started and its result isn't recorded yet.
+    in_flight: bool = False
 
     def to_checkpoint(self) -> Dict[str, Any]:
-        """JSON-safe snapshot (stored with the approval request)."""
+        """JSON-safe snapshot (stored with the approval request or in run_checkpoints)."""
         return json.loads(json.dumps({
             "version": 1,
             "transcript": [m.model_dump(mode="json", exclude_none=True) for m in self.transcript],
@@ -286,6 +317,7 @@ class _LoopState:
             "usage": self.usage.model_dump(mode="json"),
             "executed": self.executed,
             "step": self.step,
+            "in_flight": self.in_flight,
         }, default=str))
 
     @classmethod
@@ -300,4 +332,5 @@ class _LoopState:
             usage=LLMUsage.model_validate(data.get("usage") or {}),
             executed=int(data.get("executed", 0)),
             step=int(data.get("step", 0)),
+            in_flight=bool(data.get("in_flight", False)),
         )

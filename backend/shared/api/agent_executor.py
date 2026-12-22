@@ -14,6 +14,8 @@ from ..services.agent_executor import AgentExecutorService, ExecutionStatus, lif
 from ..services.auth import get_current_user
 from ..models.agent import AgentExecution, Agent
 from ..models.user import User
+from ..schemas.guardrails import RunGuardrailsResponse
+from ..services.run_guardrails import agent_run_decisions
 
 logger = logging.getLogger(__name__)
 
@@ -155,6 +157,20 @@ async def get_execution_status(
         raise HTTPException(status_code=404, detail="Execution not found")
     
     return ExecutionStatusResponse(**status_info)
+
+
+@router.get("/executions/{execution_id}/guardrails", response_model=RunGuardrailsResponse)
+async def get_agent_run_guardrails(
+    execution_id: UUID,
+    session: AsyncSession = Depends(get_async_db)
+):
+    """Every guardrail check of an agent run and what it decided.
+
+    Checks are saved when the run finishes or pauses, so a running one may show none yet.
+    """
+    if await session.get(AgentExecution, execution_id) is None:
+        raise HTTPException(status_code=404, detail="Execution not found")
+    return RunGuardrailsResponse(decisions=await agent_run_decisions(session, str(execution_id)))
 
 
 @router.get("/executions/active", response_model=List[ActiveExecutionResponse])
