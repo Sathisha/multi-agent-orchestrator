@@ -19,6 +19,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Approval steps in workflows: a run pauses for a reviewer, then continues, stops or takes another branch
 - Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
+- Every guardrail decision of a run listed in the agent test chat, the workflow test view and the workflow run history, from the audit log
 - Optional prompt-injection classifier (Llama Prompt Guard 2) for retrieved documents, memories and tool results, next to the rule pre-filter
 
 **Clean-up and quality**
@@ -50,7 +51,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 
 - Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
 - Notifications when something waits for approval, and workflow steps that ask a person for input or edits
-- Guardrail decisions per run in the UI, from the traces
 - A 5-minute quickstart and more worked workflow examples
 
 ## 💡 Ideas

@@ -88,6 +88,9 @@ curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/status -H "Aut
 # Full result and logs
 curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID -H "Authorization: Bearer $TOKEN"
 curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/logs -H "Authorization: Bearer $TOKEN"
+
+# Guardrail checks of the run
+curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/guardrails -H "Authorization: Bearer $TOKEN"
 ```
 
 Status is one of `pending`, `running`, `paused`, `completed`, `failed`, `cancelled` or `blocked`. Cancel with `POST /chains/executions/{id}/cancel`. See [docs/workflow_usage.md](docs/workflow_usage.md).

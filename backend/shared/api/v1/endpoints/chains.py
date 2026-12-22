@@ -21,6 +21,8 @@ from shared.schemas.chain import (
     ChainValidationResult, ChainExecutionStatusResponse,
     ChainNodeResponse, ChainEdgeResponse, ChainNodeSchema
 )
+from shared.schemas.guardrails import RunGuardrailsResponse
+from shared.services.run_guardrails import chain_run_decisions
 from shared.api.auth import get_current_user_or_api_key, get_current_user
 from shared.api.dependencies import accepts_api_key, requires_permission
 from shared.services.chain_orchestrator import (
@@ -798,3 +800,21 @@ async def get_execution_logs(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to get execution logs: {str(e)}"
         )
+
+
+@router.get("/executions/{execution_id}/guardrails", response_model=RunGuardrailsResponse)
+async def get_chain_run_guardrails(
+    execution_id: UUID,
+    session: AsyncSession = Depends(get_async_db)
+):
+    """Every guardrail check of a workflow run's agent steps and what it decided.
+
+    A step's checks are saved when the step finishes or pauses.
+    """
+    execution = await session.get(ChainExecution, execution_id)
+    if execution is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Execution {execution_id} not found"
+        )
+    return RunGuardrailsResponse(decisions=await chain_run_decisions(session, execution))

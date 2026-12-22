@@ -37,6 +37,7 @@ import NodeConfigPanel from '../components/chain/NodeConfigPanel'
 
 import TestWorkflowModal from '../components/chain/TestWorkflowModal'
 import BlockedRunNotice from '../components/guardrails/BlockedRunNotice'
+import RunGuardrails from '../components/guardrails/RunGuardrails'
 import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNotice'
 import { NodeRunStatus } from '../components/chain/AgentNode'
 import UseAsApiModal from '../components/chain/UseAsApiModal'
@@ -530,6 +531,16 @@ const ChainDetailWorkspace: React.FC = () => {
                             isLoading={isLoadingExecutions}
                             onRefresh={refetchExecutions}
                         />
+                        {selectedExecutionId && executionStatus && (
+                            <Box sx={{ p: 1.5, borderTop: '1px solid #eee' }}>
+                                <RunGuardrails
+                                    kind="workflow"
+                                    executionId={selectedExecutionId}
+                                    status={executionStatus.status}
+                                    nodeLabels={Object.fromEntries((chain?.nodes || []).map(n => [n.node_id, n.label]))}
+                                />
+                            </Box>
+                        )}
                     </Paper>
                 )}
             </Box>
