@@ -6,6 +6,7 @@ Real SDK clients over an httpx MockTransport, so the JSON on the wire is checked
 import json
 
 import httpx
+import httpx2
 import pytest
 
 from shared.services.agent_runtime import _LoopState
@@ -134,7 +135,31 @@ async def test_temperature_only_for_claude_models_that_take_it(model, takes):
     assert accepts_temperature(model) is takes
     script = Script(anthropic_reply("hello"))
     await anthropic_provider(script).generate_response(_request(model))
-    assert ("temperature" in script.bodies[0]) is takes
+    assert script.bodies[0].get("temperature") == (0.2 if takes else None)
+    assert script.requests[0].headers["anthropic-version"] == "2023-06-01"  # later versions reject temperature
+
+
+async def test_anthropic_streams_text_with_temperature():
+    message = {**anthropic_reply()[1], "stop_reason": None}
+    events = [
+        {"type": "message_start", "message": message},
+        {"type": "content_block_start", "index": 0, "content_block": {"type": "text", "text": ""}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "Hel"}},
+        {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": "lo"}},
+        {"type": "content_block_stop", "index": 0},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn", "stop_sequence": None}, "usage": {"output_tokens": 2}},
+        {"type": "message_stop"},
+    ]
+    sse = "".join(f"event: {e['type']}\ndata: {json.dumps(e)}\n\n" for e in events)
+    bodies = []
+
+    def handler(request):
+        bodies.append(json.loads(request.content))
+        return httpx2.Response(200, text=sse, headers={"content-type": "text/event-stream"})
+
+    chunks = [c async for c in anthropic_provider(handler).stream_response(_request("claude-sonnet-4-6"))]
+    assert chunks == ["Hel", "lo"]
+    assert bodies[0]["temperature"] == 0.2
 
 
 THINKING = {"type": "thinking", "thinking": "", "signature": "c2ln"}

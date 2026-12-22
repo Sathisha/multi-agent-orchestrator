@@ -116,7 +116,8 @@ class AnthropicProvider(BaseLLMProvider):
             "max_tokens": request.max_tokens,
         }
         if accepts_temperature(request.model):
-            params["temperature"] = request.temperature
+            # The SDK no longer has an argument for it, but these models still take it
+            params["extra_body"] = {"temperature": request.temperature}
         if system_message:
             params["system"] = system_message
         return params
