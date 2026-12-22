@@ -45,7 +45,7 @@ dependencies = [
     "psutil>=6.1",
     "python-dotenv>=1.0.1",
     # LLM providers
-    "openai>=1.99,<2",
+    "openai>=1.99,<4",
     # 2.x sends API version 2026-10-21, which rejects temperature on every model.
     # Agents on Claude 4.6 and earlier still use it, so stay on 1.x.
     "anthropic>=1.17,<2",
