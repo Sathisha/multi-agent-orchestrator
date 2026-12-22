@@ -59,24 +59,34 @@ class ChainNodeBlockedError(ChainExecutionError):
 
 
 class ChainNodeAwaitingApproval(ChainExecutionError):
-    """An agent node called a tool that needs a person's approval."""
+    """An agent node called a tool that needs a person's approval, or an approval step was reached."""
 
-    def __init__(self, message: str, node_id: str, approval: Dict[str, Any], agent_execution_id: str):
+    def __init__(self, message: str, node_id: str, approval: Dict[str, Any],
+                 agent_execution_id: Optional[str] = None):
         super().__init__(message)
         self.node_id = node_id
         self.approval = approval
         self.agent_execution_id = agent_execution_id
 
 
+class ChainStepRejectedError(ChainExecutionError):
+    """A reviewer rejected an approval step (or it expired) and the step stops the chain."""
+
+
 class ChainPaused(Exception):
-    """Nothing more can run until pending tool approvals are decided."""
+    """Nothing more can run until pending approvals are decided."""
 
     def __init__(self, approvals: List[Dict[str, Any]]):
-        super().__init__("Waiting for tool approval")
+        super().__init__("Waiting for approval")
         self.approvals = approvals
 
 
 AWAITING_STATE = "AWAITING_APPROVAL"
+REJECTED_STATE = "REJECTED"
+
+# What an approval step does with a rejection (node config "on_reject").
+ON_REJECT_STOP = "stop"
+ON_REJECT_CONTINUE = "continue"
 
 
 class CyclicDependencyError(ChainValidationError):
@@ -214,6 +224,10 @@ class ChainOrchestratorService(BaseService):
                             f"Agent node {node.node_id} references inactive agent '{agent.name}'"
                         )
             
+            for node in nodes:
+                if node.node_type == ChainNodeType.APPROVAL:
+                    errors.extend(self._approval_config_errors(node))
+
             # Check for disconnected nodes (orphans)
             connected_nodes = set()
             for edge in edges:
@@ -254,6 +268,23 @@ class ChainOrchestratorService(BaseService):
                 details=details
             )
     
+    @staticmethod
+    def _approval_config_errors(node: ChainNode) -> List[str]:
+        """Problems in an approval step's config (instructions, timeout_hours, on_reject)."""
+        config = node.config or {}
+        errors = []
+        instructions = config.get("instructions")
+        if instructions is not None and not isinstance(instructions, str):
+            errors.append(f"Approval step {node.node_id}: instructions must be text")
+        hours = config.get("timeout_hours")
+        if hours is not None and (
+            isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 <= hours <= 8760
+        ):
+            errors.append(f"Approval step {node.node_id}: timeout_hours must be a number from 0 to 8760")
+        if config.get("on_reject", ON_REJECT_STOP) not in (ON_REJECT_STOP, ON_REJECT_CONTINUE):
+            errors.append(f"Approval step {node.node_id}: on_reject must be 'stop' or 'continue'")
+        return errors
+
     def _check_for_cycles(
         self, 
         nodes: List[ChainNode], 
@@ -448,6 +479,7 @@ class ChainOrchestratorService(BaseService):
 
                 # Run logic
                 await self._run_execution_logic(session, execution, nodes, edges, execution.input_data, timeout_seconds)
+                await self._continue_if_decided(session, execution, timeout_seconds)
 
             except Exception as e:
                 logger.error(f"Background execution {execution_id} failed: {e}", exc_info=True)
@@ -483,7 +515,22 @@ class ChainOrchestratorService(BaseService):
         edges = list(edges_result.scalars().all())
 
         await self._run_execution_logic(session, execution, nodes, edges, input_data, timeout_seconds)
+        await self._continue_if_decided(session, execution, timeout_seconds)
         return execution
+
+    async def _continue_if_decided(self, session: AsyncSession, execution: ChainExecution,
+                                   timeout_seconds: int) -> None:
+        """Resume a chain that just paused if a decision came in before it paused.
+
+        While other branches were still running the chain was not yet
+        awaiting_approval, so the resume started by that decision did nothing.
+        """
+        if execution.status != ChainExecutionStatus.AWAITING_APPROVAL:
+            return
+        states = (execution.node_results or {}).get('__states__') or {}
+        if await self._decided_awaiting_nodes(session, execution, states):
+            await self.resume_execution(execution.id, timeout_seconds)
+            await session.refresh(execution)
 
     async def _run_execution_logic(
         self,
@@ -530,7 +577,7 @@ class ChainOrchestratorService(BaseService):
                 await session.commit()
                 await session.refresh(execution)
                 logger.info(
-                    f"Chain execution {execution.id} waits for {len(paused.approvals)} tool approval(s)"
+                    f"Chain execution {execution.id} waits for {len(paused.approvals)} approval(s)"
                 )
                 return
             except asyncio.TimeoutError:
@@ -555,9 +602,14 @@ class ChainOrchestratorService(BaseService):
         except Exception as e:
             logger.error(f"Chain execution {execution.id} failed: {e}", exc_info=True)
             
-            # Mark as blocked (guardrails) or failed
+            # Mark as blocked (guardrails), cancelled (a reviewer rejected a step) or failed
             blocked = isinstance(e, ChainNodeBlockedError)
-            execution.status = ChainExecutionStatus.BLOCKED if blocked else ChainExecutionStatus.FAILED
+            rejected = isinstance(e, ChainStepRejectedError)
+            execution.status = (
+                ChainExecutionStatus.BLOCKED if blocked
+                else ChainExecutionStatus.CANCELLED if rejected
+                else ChainExecutionStatus.FAILED
+            )
             execution.error_message = str(e)
             execution.error_details = {'exception_type': type(e).__name__}
             execution.completed_at = datetime.now(timezone.utc)
@@ -577,6 +629,8 @@ class ChainOrchestratorService(BaseService):
             # If called from execute_chain, it propagates.
             if blocked:
                 raise ChainNodeBlockedError(str(e), node_id=e.node_id, guardrails=e.guardrails) from e
+            if rejected:
+                raise ChainStepRejectedError(str(e)) from e
             raise ChainExecutionError(f"Chain execution failed: {str(e)}") from e
     
     async def _execute_chain_internal(
@@ -590,8 +644,8 @@ class ChainOrchestratorService(BaseService):
     ):
         """Internal method to execute chain logic with support for parallel paths and conditions.
 
-        With ``resume`` the state saved when the chain paused for tool
-        approval is restored, and agent nodes whose approval is decided carry on.
+        With ``resume`` the state saved when the chain paused for approval is
+        restored, and nodes whose approval is decided carry on.
         """
         # 1. Build Graphs
         node_map = {node.node_id: node for node in nodes}
@@ -641,7 +695,7 @@ class ChainOrchestratorService(BaseService):
             or n.node_type == ChainNodeType.START
         ])
 
-        # Agent nodes to continue after a tool approval: node_id -> approval id
+        # Agent nodes and approval steps to continue after a decision: node_id -> approval id
         resume_approvals: Dict[str, str] = {}
         if resume:
             node_results = execution.node_results or {}
@@ -690,7 +744,9 @@ class ChainOrchestratorService(BaseService):
                     if resume_approval_id:
                         # Inputs were recorded when the node paused.
                         node_input = (execution.node_results.get(node_id) or {}).get("input", node_input)
-                        node_output = await self._resume_agent_node(task_session, node, resume_approval_id, context)
+                        node_output = await self._resume_decided_node(
+                            task_session, node, resume_approval_id, node_input, context
+                        )
                     else:
                         node_output = await self._execute_node(task_session, node, node_input, context)
                     
@@ -733,10 +789,24 @@ class ChainOrchestratorService(BaseService):
                     flag_modified(execution, "node_results")
                     await self._log_execution_event(
                         task_session, execution.id, node_id, "node_awaiting_approval",
-                        f"Node {node.label} waits for approval of tool {e.approval.get('tool_name')}", "INFO"
+                        str(e), "INFO"
                     )
                     await task_session.commit()
                     return node_id, AWAITING_STATE, e
+                except ChainStepRejectedError as e:
+                    execution.node_results[node_id] = {
+                        **(execution.node_results.get(node_id) or {}),
+                        "awaiting_approval": False,
+                        "rejected": True,
+                        "error": str(e),
+                        "timestamp": datetime.now(timezone.utc).isoformat()
+                    }
+                    flag_modified(execution, "node_results")
+                    await self._log_execution_event(
+                        task_session, execution.id, node_id, "node_rejected", str(e), "WARNING"
+                    )
+                    await task_session.commit()
+                    return node_id, REJECTED_STATE, e
                 except ChainNodeBlockedError as e:
                     logger.warning(f"Node {node_id} blocked by guardrails: {e}")
                     execution.node_results[node_id] = {
@@ -804,11 +874,11 @@ class ChainOrchestratorService(BaseService):
                         # Other branches carry on; the chain pauses when nothing else can run.
                         continue
                     
-                    if status in ("FAILED", "BLOCKED"):
+                    if status in ("FAILED", "BLOCKED", REJECTED_STATE):
                         # Keep per-node states so the UI can show which node stopped the chain
                         execution.node_results['__states__'] = dict(node_states)
                         flag_modified(execution, "node_results")
-                        if status == "BLOCKED":
+                        if status in ("BLOCKED", REJECTED_STATE):
                             raise output
                         raise ChainExecutionError(f"Node {node_id} failed")
                     
@@ -1172,6 +1242,8 @@ class ChainOrchestratorService(BaseService):
             return await self._execute_aggregator_node(node, input_data, context)
         elif node.node_type == ChainNodeType.CONDITION:
             return await self._execute_condition_node(node, input_data, context)
+        elif node.node_type == ChainNodeType.APPROVAL:
+            return await self._execute_approval_node(session, node, input_data, context)
         elif node.node_type in [ChainNodeType.START, ChainNodeType.END]:
             # Pass-through nodes
             return input_data
@@ -1185,6 +1257,69 @@ class ChainOrchestratorService(BaseService):
             logger.warning(f"Unknown node type: {node.node_type}, treating as pass-through")
             return input_data
     
+    async def _execute_approval_node(
+        self,
+        session: AsyncSession,
+        node: ChainNode,
+        input_data: Any,
+        context: Dict[str, Any]
+    ) -> Dict[str, Any]:
+        """Ask a person to approve what reached this step. Always pauses: the
+        chain continues in _resume_approval_node once someone decides."""
+        from shared.services.tool_approval import ToolApprovalService, approval_summary
+
+        config = node.config or {}
+        approval = await ToolApprovalService(session).create_step_request(
+            label=node.label,
+            data=input_data if isinstance(input_data, dict) else {"input": input_data},
+            instructions=config.get("instructions"),
+            timeout_hours=config.get("timeout_hours"),
+            chain_execution_id=context.get('execution_id'),
+            chain_node_id=node.node_id,
+            user_id=context.get('user_id'),
+        )
+        raise ChainNodeAwaitingApproval(
+            f"Step {node.label} waits for approval", node_id=node.node_id, approval=approval_summary(approval),
+        )
+
+    async def _resume_decided_node(self, session: AsyncSession, node: ChainNode, approval_id: str,
+                                   node_input: Any, context: Dict[str, Any]) -> Dict[str, Any]:
+        """Continue a paused node once its approval is decided."""
+        from shared.models.tool_approval import ApprovalKind, ToolApproval
+
+        approval = await session.get(ToolApproval, UUID(str(approval_id)))
+        if approval is None:
+            raise ChainExecutionError(f"Approval {approval_id} for node {node.node_id} not found")
+        # The row, not the node, says what was approved: the chain may have been edited since.
+        if approval.kind == ApprovalKind.WORKFLOW_STEP.value:
+            return await self._resume_approval_node(session, node, approval, node_input)
+        return await self._resume_agent_node(session, node, approval, context)
+
+    async def _resume_approval_node(self, session: AsyncSession, node: ChainNode, approval: Any,
+                                    node_input: Any) -> Dict[str, Any]:
+        """The step's output: its input plus the decision, for the next nodes and edge conditions."""
+        from shared.models.tool_approval import ToolApprovalStatus
+
+        if approval.resumed_at is None:
+            approval.resumed_at = datetime.now(timezone.utc)
+            await session.commit()
+        approved = approval.status == ToolApprovalStatus.APPROVED.value
+        if not approved and (node.config or {}).get("on_reject", ON_REJECT_STOP) != ON_REJECT_CONTINUE:
+            if approval.status == ToolApprovalStatus.EXPIRED.value:
+                raise ChainStepRejectedError(f"Nobody approved the step {node.label} in time, so the workflow stopped.")
+            message = f"A reviewer rejected the step {node.label}, so the workflow stopped."
+            if approval.decision_reason:
+                message += f" Reason: {approval.decision_reason}"
+            raise ChainStepRejectedError(message)
+        output = dict(node_input) if isinstance(node_input, dict) else {"input": node_input}
+        output["approval"] = {
+            "decision": approval.status,
+            "reason": approval.decision_reason,
+            "decided_by": str(approval.decided_by) if approval.decided_by else None,
+            "decided_at": approval.decided_at.isoformat() if approval.decided_at else None,
+        }
+        return output
+
     async def _execute_agent_node(
         self,
         session: AsyncSession,
@@ -1269,14 +1404,9 @@ class ChainOrchestratorService(BaseService):
         self._record_node_usage(context, node.node_id, execution_result)
         return self._agent_node_output(node, agent, execution_result)
 
-    async def _resume_agent_node(self, session: AsyncSession, node: ChainNode, approval_id: str,
+    async def _resume_agent_node(self, session: AsyncSession, node: ChainNode, approval: Any,
                                  context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Continue an agent node's run after its tool call was decided."""
-        from shared.models.tool_approval import ToolApproval
-
-        approval = await session.get(ToolApproval, UUID(str(approval_id)))
-        if approval is None:
-            raise ChainExecutionError(f"Approval {approval_id} for node {node.node_id} not found")
         agent = (await session.execute(select(Agent).where(Agent.id == node.agent_id))).scalar_one_or_none()
         if not agent:
             raise ChainExecutionError(f"Agent {node.agent_id} not found")
@@ -1302,7 +1432,7 @@ class ChainOrchestratorService(BaseService):
 
     async def _decided_awaiting_nodes(self, session: AsyncSession, execution: ChainExecution,
                                       node_states: Dict[str, str]) -> Dict[str, str]:
-        """Paused agent nodes whose tool call has been decided: node_id -> approval id."""
+        """Paused nodes whose approval has been decided: node_id -> approval id."""
         from shared.models.tool_approval import ToolApproval, ToolApprovalStatus
 
         waiting = {}
@@ -1321,21 +1451,26 @@ class ChainOrchestratorService(BaseService):
         decided_ids = {str(i) for i, st in rows.all() if st != ToolApprovalStatus.PENDING.value}
         return {nid: aid for nid, aid in waiting.items() if aid in decided_ids}
 
-    async def resume_execution(self, execution_id: UUID, timeout_seconds: int = 300) -> Optional[ChainExecution]:
-        """Continue a chain paused for tool approval. Does nothing if it isn't paused
-        (another resume is running, and it picks up every decided approval)."""
+    @staticmethod
+    async def _claim_paused(session: AsyncSession, execution_id: UUID) -> bool:
+        """Set a paused chain running again. False if it isn't paused, so only one resume runs."""
         from sqlalchemy import update as sa_update
 
+        claimed = await session.execute(
+            sa_update(ChainExecution)
+            .where(ChainExecution.id == execution_id)
+            .where(ChainExecution.status == ChainExecutionStatus.AWAITING_APPROVAL.value)
+            .values(status=ChainExecutionStatus.RUNNING.value)
+            .execution_options(synchronize_session=False)
+        )
+        await session.commit()
+        return claimed.rowcount == 1
+
+    async def resume_execution(self, execution_id: UUID, timeout_seconds: int = 300) -> Optional[ChainExecution]:
+        """Continue a chain paused for approval. Does nothing if it isn't paused
+        (the run in progress picks up every decided approval when it pauses)."""
         async with self.session_maker() as session:
-            claimed = await session.execute(
-                sa_update(ChainExecution)
-                .where(ChainExecution.id == execution_id)
-                .where(ChainExecution.status == ChainExecutionStatus.AWAITING_APPROVAL.value)
-                .values(status=ChainExecutionStatus.RUNNING.value)
-                .execution_options(synchronize_session=False)
-            )
-            await session.commit()
-            if claimed.rowcount != 1:
+            if not await self._claim_paused(session, execution_id):
                 return None
 
             execution = (await session.execute(
@@ -1361,8 +1496,10 @@ class ChainOrchestratorService(BaseService):
                 states = (execution.node_results or {}).get('__states__') or {}
                 if not await self._decided_awaiting_nodes(session, execution, states):
                     break
-                execution.status = ChainExecutionStatus.RUNNING
-                await session.commit()
+                if not await self._claim_paused(session, execution_id):
+                    # The resume started by that decision got there first and takes over.
+                    return execution
+                await session.refresh(execution)
 
             from shared.services.chat_response import post_chat_followup
             await post_chat_followup(session, execution)

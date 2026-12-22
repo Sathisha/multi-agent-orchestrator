@@ -25,6 +25,12 @@ describe('approval helpers', () => {
             .toMatch(/approve a, b\./)
     })
 
+    it('names workflow steps apart from tools', () => {
+        const step = { kind: 'workflow_step' as const, tool_name: 'Sign-off' }
+        expect(describePendingCalls([step])).toMatch(/approve the workflow step Sign-off\./)
+        expect(describePendingCalls([step, { tool_name: 'a' }])).toMatch(/approve a and the workflow step Sign-off\./)
+    })
+
     it('shortens long arguments', () => {
         expect(formatArguments({ path: 'x'.repeat(500) }, 20)).toHaveLength(20)
     })

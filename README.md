@@ -116,7 +116,7 @@ Active development, single-tenant. What works and what doesn't yet:
 | Native tool calling | OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama; agents with tools need a model that can call tools |
 | MCP | Servers can be registered and introspected; agents can't call MCP tools yet. A move to the current MCP spec is planned. |
 | Memory | Recall and store work; no UI to manage memories |
-| Human approval steps | Not built yet |
+| Human approval steps | For tool calls marked "Needs approval" and as steps in workflows |
 
 See the [Roadmap](ROADMAP.md) for what's next.
 

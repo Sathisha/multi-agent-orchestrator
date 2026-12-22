@@ -190,7 +190,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
 
             // Per-node states from the backend win when present
             const backendState = nodeStates[node.id]?.toLowerCase();
-            if (backendState && ['completed', 'failed', 'blocked', 'awaiting_approval', 'skipped'].includes(backendState)) {
+            if (backendState && ['completed', 'failed', 'blocked', 'awaiting_approval', 'rejected', 'skipped'].includes(backendState)) {
                 nodeStatus = backendState;
             }
 
@@ -301,7 +301,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
         }
 
         const nodeEntries = Object.entries(status.node_results)
-            .filter(([nodeId]) => nodeId !== '__states__')
+            .filter(([nodeId]) => !nodeId.startsWith('__'))
             .sort((a, b) => {
                 const timeA = new Date(a[1].timestamp || 0).getTime();
                 const timeB = new Date(b[1].timestamp || 0).getTime();
@@ -572,7 +572,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                     {isAwaitingApprovalStatus(status?.status) && (
                                         <Box sx={{ mt: 2 }}>
                                             <AwaitingApprovalNotice
-                                                title="This run waits for a tool approval"
+                                                title="This run waits for approval"
                                                 source={status?.node_results}
                                             />
                                         </Box>

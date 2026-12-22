@@ -14,7 +14,7 @@ interface Props {
     dense?: boolean
 }
 
-/** Shows that a run waits for a person to approve a tool call. */
+/** Shows that a run waits for a person to approve a tool call or a workflow step. */
 const AwaitingApprovalNotice: React.FC<Props> = ({ source, title = 'Waiting for approval', dense }) => {
     const calls = pendingCalls(source)
     const { hasPermission } = usePermissions()
@@ -34,6 +34,9 @@ const AwaitingApprovalNotice: React.FC<Props> = ({ source, title = 'Waiting for 
                     {calls.map((c, i) => (
                         <Box key={c.id || i} sx={{ display: 'flex', gap: 1, alignItems: 'center', flexWrap: 'wrap' }}>
                             <Chip size="small" label={c.tool_name || 'tool'} />
+                            {c.instructions && (
+                                <Typography variant="caption">{c.instructions}</Typography>
+                            )}
                             <Typography variant="caption" sx={{ fontFamily: 'monospace', wordBreak: 'break-all' }}>
                                 {formatArguments(c.arguments)}
                             </Typography>

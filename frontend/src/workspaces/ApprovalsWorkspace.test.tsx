@@ -65,6 +65,21 @@ describe('ApprovalsWorkspace', () => {
         expect(api.rejectToolCall).not.toHaveBeenCalled()
     })
 
+    it('shows a workflow step with its workflow and instructions', async () => {
+        const step = approval({
+            kind: 'workflow_step', tool_name: 'Sign-off', instructions: 'Check the tone',
+            agent_name: undefined, chain_name: 'Newsletter', chain_node_id: 'approval-1',
+        })
+        api.listToolApprovals.mockResolvedValue({ items: [step], total: 1 })
+        renderWithProviders(<ApprovalsWorkspace />)
+
+        const row = (await screen.findAllByTestId('approval-row'))[0]
+        expect(within(row).getByText('Newsletter')).toBeInTheDocument()
+        expect(within(row).getByText('Check the tone')).toBeInTheDocument()
+        fireEvent.click(within(row).getByRole('button', { name: 'Reject' }))
+        expect(await screen.findByText(/The workflow stops here/)).toBeInTheDocument()
+    })
+
     it('shows the server error when a rejection fails', async () => {
         api.listToolApprovals.mockResolvedValue({ items: [approval()], total: 1 })
         api.rejectToolCall.mockRejectedValue({ response: { data: { detail: 'Approval has expired' } } })
@@ -84,7 +99,7 @@ describe('ApprovalsWorkspace', () => {
 
         fireEvent.click(await screen.findByRole('tab', { name: 'All' }))
 
-        expect(await screen.findByText('No tool calls have needed approval yet.')).toBeInTheDocument()
+        expect(await screen.findByText('Nothing has needed approval yet.')).toBeInTheDocument()
         expect(api.listToolApprovals).toHaveBeenCalledWith(undefined, 100)
     })
 })

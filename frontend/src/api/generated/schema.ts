@@ -2721,7 +2721,7 @@ export interface paths {
         };
         /**
          * List Tool Approvals
-         * @description Tool calls waiting for, or past, a decision. Newest first.
+         * @description Tool calls and workflow steps waiting for, or past, a decision. Newest first.
          */
         get: operations["list_tool_approvals_api_v1_tool_approvals_get"];
         put?: never;
@@ -2760,7 +2760,7 @@ export interface paths {
         put?: never;
         /**
          * Approve Tool Call
-         * @description Run the call and let the paused run continue.
+         * @description Run the call, or pass the workflow step, and let the paused run continue.
          */
         post: operations["approve_tool_call_api_v1_tool_approvals__approval_id__approve_post"];
         delete?: never;
@@ -2781,6 +2781,9 @@ export interface paths {
         /**
          * Reject Tool Call
          * @description Don't run the call; the run continues and the model is told it was rejected.
+         *
+         *     A rejected workflow step stops the workflow, or continues it with the decision
+         *     in its output when the step is set to ``on_reject: continue``.
          */
         post: operations["reject_tool_call_api_v1_tool_approvals__approval_id__reject_post"];
         delete?: never;
@@ -3351,6 +3354,11 @@ export interface components {
             tags?: string[] | null;
         };
         /**
+         * ApprovalKind
+         * @enum {string}
+         */
+        ApprovalKind: "tool_call" | "workflow_step";
+        /**
          * AuditEventType
          * @enum {string}
          */
@@ -3870,14 +3878,14 @@ export interface components {
             active_edges?: string[];
             /**
              * Node States
-             * @description Status of each node (pending, running, completed, failed, blocked, awaiting_approval, skipped)
+             * @description Status of each node (pending, running, completed, failed, blocked, awaiting_approval, rejected, skipped)
              */
             node_states?: {
                 [key: string]: string;
             } | null;
             /**
              * Pending Approvals
-             * @description Tool calls the run waits for when status is awaiting_approval (id, tool_name, arguments, expires_at)
+             * @description Tool calls and approval steps the run waits for when status is awaiting_approval (id, kind, tool_name, instructions, arguments, expires_at)
              */
             pending_approvals?: Record<string, any>[];
             /**
@@ -4048,7 +4056,7 @@ export interface components {
          * @description Types of nodes in a chain.
          * @enum {string}
          */
-        ChainNodeType: "agent" | "condition" | "aggregator" | "parallel_split" | "parallel_join" | "start" | "end";
+        ChainNodeType: "agent" | "condition" | "aggregator" | "parallel_split" | "parallel_join" | "start" | "end" | "approval";
         /**
          * ChainResponse
          * @description Response schema for a chain.
@@ -5213,12 +5221,23 @@ export interface components {
              */
             id: string;
             status: components["schemas"]["ToolApprovalStatus"];
+            /** @default tool_call */
+            kind?: components["schemas"]["ApprovalKind"];
+            /**
+             * Instructions
+             * @description What to check (workflow steps only)
+             */
+            instructions?: string | null;
             /** Tool Id */
             tool_id?: string | null;
-            /** Tool Name */
+            /**
+             * Tool Name
+             * @description The tool, or the step's label for a workflow step
+             */
             tool_name: string;
             /**
              * Arguments
+             * @description The call's arguments, or the data a workflow step shows the reviewer
              * @default {}
              */
             arguments?: Record<string, any>;
@@ -5227,9 +5246,11 @@ export interface components {
             /** Agent Name */
             agent_name?: string | null;
             /** Agent Execution Id */
-            agent_execution_id: string;
+            agent_execution_id?: string | null;
             /** Chain Execution Id */
             chain_execution_id?: string | null;
+            /** Chain Name */
+            chain_name?: string | null;
             /** Chain Node Id */
             chain_node_id?: string | null;
             /** Requested By */
