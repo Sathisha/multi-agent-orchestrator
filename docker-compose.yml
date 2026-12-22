@@ -3,7 +3,7 @@ services:
   # Start it, and send container logs to it, with
   #   docker compose -f docker-compose.yml -f docker-compose.logging.yml --profile logging up -d
   fluentd:
-    image: fluent/fluentd:v1.16-debian-1@sha256:5c63ed17a0c87a3c7c254ecdf0653b364c718bba6d33c234b3a84d235868a9ca
+    image: fluent/fluentd:v1.16-debian-2@sha256:c18af1ce4f29b62026a54bed6f7faf422e590cd7bbb1618f5d358a751675fece
     profiles: ["logging"]
     container_name: ai-agent-framework-fluentd
     user: root
