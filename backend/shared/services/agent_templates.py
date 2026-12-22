@@ -36,7 +36,7 @@ class AgentTemplateService:
             agent_type=AgentType.CHATBOT,
             default_config=AgentConfig(
                 name="Advanced Chatbot",
-                model="gpt-4.1",
+                model="gpt-6-luna",
                 system_prompt="You are an advanced AI assistant with specialized capabilities for query analysis and knowledge synthesis.",
                 temperature=0.8,
                 max_tokens=2000,
