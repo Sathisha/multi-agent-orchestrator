@@ -4,7 +4,7 @@ import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
 from typing import Dict, List, Optional, Any, Set, Tuple
-from uuid import UUID
+from uuid import UUID, uuid4
 from collections import defaultdict, deque
 
 from sqlalchemy import select
@@ -20,7 +20,8 @@ from shared.database.connection import get_database_session
 from shared.models.agent import Agent
 from shared.schemas.chain import ChainValidationResult
 from shared.services.base import BaseService
-from shared.services.agent_executor import AgentExecutorService
+from shared.services import run_recovery
+from shared.services.agent_executor import AgentExecutionResult, AgentExecutorService, ExecutionStatus
 
 from opentelemetry.trace import Status, StatusCode
 
@@ -408,9 +409,13 @@ class ChainOrchestratorService(BaseService):
         variables: Optional[Dict[str, Any]] = None,
         correlation_id: Optional[str] = None,
         model_override: Optional[Dict[str, Any]] = None,
-        user_id: Optional[UUID] = None
+        user_id: Optional[UUID] = None,
+        chat_session_id: Optional[UUID] = None
     ) -> ChainExecution:
-        """Create execution record without running it."""
+        """Create execution record without running it.
+
+        ``chat_session_id`` is where the reply goes if a restart interrupts a chat's run.
+        """
         # Validate chain first
         validation_result = await self.validate_chain(session, chain_id)
         if not validation_result.is_valid:
@@ -425,6 +430,7 @@ class ChainOrchestratorService(BaseService):
 
         # Create execution record
         execution = ChainExecution(
+            id=uuid4(),
             chain_id=chain_id,
             execution_name=execution_name,
             status=ChainExecutionStatus.RUNNING, # Ideally QUEUED, but keeping RUNNING for now
@@ -439,6 +445,10 @@ class ChainOrchestratorService(BaseService):
             triggered_by=user_id
         )
         session.add(execution)
+        await run_recovery.begin(
+            session, execution.id, run_recovery.KIND_CHAIN,
+            {"chat_session_id": str(chat_session_id)} if chat_session_id else None,
+        )
         await session.commit()
         await session.refresh(execution)
         
@@ -455,6 +465,9 @@ class ChainOrchestratorService(BaseService):
 
     async def run_execution_background(self, execution_id: UUID, timeout_seconds: int = 300):
         """Run execution in a separate session (for background tasks)."""
+        lease = run_recovery.held(execution_id)
+        if lease is not None:
+            lease.task = asyncio.current_task()
         async with get_database_session() as session:
             try:
                 # Load execution
@@ -481,8 +494,12 @@ class ChainOrchestratorService(BaseService):
                 await self._run_execution_logic(session, execution, nodes, edges, execution.input_data, timeout_seconds)
                 await self._continue_if_decided(session, execution, timeout_seconds)
 
+            except run_recovery.RunLeaseLost as e:
+                logger.info(str(e))
             except Exception as e:
                 logger.error(f"Background execution {execution_id} failed: {e}", exc_info=True)
+            finally:
+                run_recovery.drop(lease)
 
     async def execute_chain(
         self,
@@ -494,14 +511,28 @@ class ChainOrchestratorService(BaseService):
         correlation_id: Optional[str] = None,
         model_override: Optional[Dict[str, Any]] = None,
         timeout_seconds: int = 300,
-        user_id: Optional[UUID] = None
+        user_id: Optional[UUID] = None,
+        chat_session_id: Optional[UUID] = None
     ) -> ChainExecution:
         """Execute chain synchronously (legacy/backward compatibility)."""
         logger.info(f"Starting synchronous chain execution for chain {chain_id}")
         
         execution = await self.create_execution(
-            session, chain_id, input_data, execution_name, variables, correlation_id, model_override, user_id
+            session, chain_id, input_data, execution_name, variables, correlation_id, model_override, user_id,
+            chat_session_id=chat_session_id,
         )
+        lease = run_recovery.held(execution.id)
+        if lease is not None:
+            lease.task = asyncio.current_task()
+        try:
+            return await self._run_created(session, execution, timeout_seconds)
+        finally:
+            run_recovery.drop(lease)
+
+    async def _run_created(self, session: AsyncSession, execution: ChainExecution,
+                           timeout_seconds: int) -> ChainExecution:
+        """Run an execution made by create_execution and wait for it."""
+        chain_id = execution.chain_id
         
         # Load components for execution
         nodes_result = await session.execute(
@@ -514,7 +545,7 @@ class ChainOrchestratorService(BaseService):
         )
         edges = list(edges_result.scalars().all())
 
-        await self._run_execution_logic(session, execution, nodes, edges, input_data, timeout_seconds)
+        await self._run_execution_logic(session, execution, nodes, edges, execution.input_data, timeout_seconds)
         await self._continue_if_decided(session, execution, timeout_seconds)
         return execution
 
@@ -541,10 +572,11 @@ class ChainOrchestratorService(BaseService):
         input_data: Dict[str, Any],
         timeout_seconds: int,
         resume: bool = False,
+        interrupted: bool = False,
     ):
         """Run the chain inside an ``invoke_workflow`` trace span."""
         with workflow_span(execution.chain_id, getattr(execution, "execution_name", None), execution.id) as span:
-            await self._run_execution_logic_traced(session, execution, nodes, edges, input_data, timeout_seconds, resume)
+            await self._run_execution_logic_traced(session, execution, nodes, edges, input_data, timeout_seconds, resume, interrupted)
             status = getattr(execution.status, "value", execution.status)
             span.set_attribute("app.execution.status", str(status))
             if execution.status not in (ChainExecutionStatus.COMPLETED, ChainExecutionStatus.AWAITING_APPROVAL):
@@ -559,19 +591,22 @@ class ChainOrchestratorService(BaseService):
         input_data: Dict[str, Any],
         timeout_seconds: int,
         resume: bool = False,
+        interrupted: bool = False,
     ):
         """Core execution logic wrapper with error handling and updates."""
+        lease = run_recovery.held(execution.id)
         try:
             logger.info(f"Starting chain execution logic {execution.id} with timeout {timeout_seconds}s")
             try:
                 await asyncio.wait_for(
                     self._execute_chain_internal(
-                        session, execution, nodes, edges, input_data, resume=resume
+                        session, execution, nodes, edges, input_data, resume=resume, interrupted=interrupted
                     ),
                     timeout=timeout_seconds
                 )
             except ChainPaused as paused:
                 # Not an error: the chain continues once someone decides.
+                await run_recovery.finish(session, lease)
                 execution.status = ChainExecutionStatus.AWAITING_APPROVAL
                 execution.error_message = None
                 await session.commit()
@@ -585,6 +620,7 @@ class ChainOrchestratorService(BaseService):
                 raise ChainExecutionError(f"Chain execution timeout after {timeout_seconds} seconds")
             
             # Mark as completed
+            await run_recovery.finish(session, lease)
             execution.status = ChainExecutionStatus.COMPLETED
             execution.completed_at = datetime.now(timezone.utc)
             if execution.started_at:
@@ -599,8 +635,13 @@ class ChainOrchestratorService(BaseService):
             await session.refresh(execution)
             logger.info(f"Chain execution {execution.id} completed successfully")
             
+        except run_recovery.RunLeaseLost:
+            # Cancelled, or another process carries it on: leave its status alone.
+            await session.rollback()
+            raise
         except Exception as e:
             logger.error(f"Chain execution {execution.id} failed: {e}", exc_info=True)
+            await run_recovery.finish(session, lease)
             
             # Mark as blocked (guardrails), cancelled (a reviewer rejected a step) or failed
             blocked = isinstance(e, ChainNodeBlockedError)
@@ -641,12 +682,19 @@ class ChainOrchestratorService(BaseService):
         edges: List[ChainEdge],
         initial_input: Dict[str, Any],
         resume: bool = False,
+        interrupted: bool = False,
     ):
         """Internal method to execute chain logic with support for parallel paths and conditions.
 
         With ``resume`` the state saved when the chain paused for approval is
         restored, and nodes whose approval is decided carry on.
+
+        With ``interrupted`` the run carries on after a restart. Only finished
+        nodes are certain then, so routing is worked out again from their
+        stored outputs; nodes that were running run again (an agent node from
+        its checkpoint).
         """
+        lease = run_recovery.held(execution.id)
         # 1. Build Graphs
         node_map = {node.node_id: node for node in nodes}
         adj_list = defaultdict(list)          # source -> [dest]
@@ -685,6 +733,7 @@ class ChainOrchestratorService(BaseService):
             'node_outputs': {},
             'user_id': str(execution.triggered_by) if execution.triggered_by else None,
             'execution_id': str(execution.id),
+            'interrupted': interrupted,
         }
         
         # 3. Identify Initial Ready Nodes
@@ -717,6 +766,32 @@ class ChainOrchestratorService(BaseService):
         # Validation checks this, so assume graph is valid.
         
         running_tasks = set()
+
+        async def finished_earlier(node_id: str):
+            """A node that completed before the interruption: only its edges are evaluated again."""
+            return node_id, "COMPLETED", context['node_outputs'][node_id]
+
+        if interrupted:
+            node_results = execution.node_results or {}
+            finished = []
+            for nid in execution.completed_nodes or []:
+                if nid in node_map and nid not in finished and 'output' in (node_results.get(nid) or {}):
+                    finished.append(nid)
+            execution.completed_nodes = finished
+            for nid in finished:
+                node_states[nid] = "COMPLETED"
+                context['node_outputs'][nid] = node_results[nid]['output']
+                task = asyncio.create_task(finished_earlier(nid))
+                task.set_name(nid)
+                running_tasks.add(task)
+            for nid, result in node_results.items():
+                if node_states.get(nid) == "PENDING" and isinstance(result, dict) and result.get("awaiting_approval"):
+                    node_states[nid] = AWAITING_STATE
+            decided = await self._decided_awaiting_nodes(session, execution, node_states)
+            for nid, approval_id in decided.items():
+                node_states[nid] = "PENDING"
+                resume_approvals[nid] = approval_id
+                ready_queue.append(nid)
         
         async def process_node_task(node_id: str):
             """Execute a single node."""
@@ -778,6 +853,8 @@ class ChainOrchestratorService(BaseService):
                     await task_session.commit()
                     return node_id, "COMPLETED", node_output
                     
+                except run_recovery.RunLeaseLost:
+                    raise
                 except ChainNodeAwaitingApproval as e:
                     execution.node_results[node_id] = {
                         "input": node_input,
@@ -848,6 +925,7 @@ class ChainOrchestratorService(BaseService):
                 # Persist intermediate state
                 execution.active_edges = list(active_edges)
                 execution.edge_results = edge_results
+                await run_recovery.fence(session, lease)
                 await session.commit() 
  
                 
@@ -966,12 +1044,19 @@ class ChainOrchestratorService(BaseService):
                                                     if node_states[out_succ] == "PENDING":
                                                         node_states[out_succ] = "SKIPPED"
                                                         queue_to_skip.append(out_succ)
+                                                elif succ_all_resolved and node_states[out_succ] == "PENDING":
+                                                    # Another branch already reached it; this skip was the last edge it waited for.
+                                                    ready_queue.append(out_succ)
 
-                except ChainExecutionError:
+                except (ChainExecutionError, run_recovery.RunLeaseLost):
                     raise
                 except Exception as e:
                     logger.error(f"Unexpected error in execution loop: {e}", exc_info=True)
                     raise ChainExecutionError(f"Trapped error: {e}")
+
+            # Keep finished nodes even while other branches still run.
+            await run_recovery.fence(session, lease)
+            await session.commit()
 
         awaiting = [nid for nid, st in node_states.items() if st == AWAITING_STATE]
         if awaiting:
@@ -1393,16 +1478,29 @@ class ChainOrchestratorService(BaseService):
             execution_config = {**execution_config, **model_override}
             logger.info(f"[CHAIN] Applying model override to agent execution: {model_override}")
 
-        execution_result = await local_agent_executor.execute_agent(
-            agent_id=str(agent.id),
-            input_data=processed_input,
-            config=execution_config,
-            user_id=context.get('user_id'),
-            chain_execution_id=context.get('execution_id'),
-            chain_node_id=node.node_id,
-        )
+        saved = None
+        if context.get('interrupted'):
+            saved = await run_recovery.step_checkpoint(session, context['execution_id'], node.node_id)
+        if saved:
+            execution_result = await self._continue_agent_step(local_agent_executor, saved)
+        else:
+            execution_result = await local_agent_executor.execute_agent(
+                agent_id=str(agent.id),
+                input_data=processed_input,
+                config=execution_config,
+                user_id=context.get('user_id'),
+                chain_execution_id=context.get('execution_id'),
+                chain_node_id=node.node_id,
+            )
         self._record_node_usage(context, node.node_id, execution_result)
         return self._agent_node_output(node, agent, execution_result)
+
+    @staticmethod
+    async def _continue_agent_step(executor: AgentExecutorService, saved: Dict[str, Any]) -> AgentExecutionResult:
+        """The result of an agent step that was interrupted: kept if it had ended, else continued."""
+        if saved.get("mode") == "done":
+            return AgentExecutionResult(**saved["result"])
+        return await executor.resume_interrupted(saved)
 
     async def _resume_agent_node(self, session: AsyncSession, node: ChainNode, approval: Any,
                                  context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
@@ -1413,10 +1511,26 @@ class ChainOrchestratorService(BaseService):
         if approval.resumed_at is None:
             approval.resumed_at = datetime.now(timezone.utc)
             await session.commit()
-        execution_result = await AgentExecutorService(session).resume_after_approval(approval.resume_state or {})
+        saved = None
+        if context and context.get('interrupted'):
+            saved = await run_recovery.step_checkpoint(session, context['execution_id'], node.node_id)
+        if saved and not self._is_pause_for(saved, approval):
+            # It had already carried on after the decision when it was interrupted.
+            execution_result = await self._continue_agent_step(AgentExecutorService(session), saved)
+        else:
+            execution_result = await AgentExecutorService(session).resume_after_approval(approval.resume_state or {})
         if context is not None:
             self._record_node_usage(context, node.node_id, execution_result)
         return self._agent_node_output(node, agent, execution_result)
+
+    @staticmethod
+    def _is_pause_for(saved: Dict[str, Any], approval: Any) -> bool:
+        """Whether a step's checkpoint is the pause that this approval decided."""
+        result = saved.get("result") or {}
+        return (
+            result.get("status") == ExecutionStatus.AWAITING_APPROVAL.value
+            and ((result.get("output_data") or {}).get("approval") or {}).get("id") == str(approval.id)
+        )
 
     @staticmethod
     def _record_node_usage(context: Dict[str, Any], node_id: str, execution_result) -> None:
@@ -1453,7 +1567,7 @@ class ChainOrchestratorService(BaseService):
 
     @staticmethod
     async def _claim_paused(session: AsyncSession, execution_id: UUID) -> bool:
-        """Set a paused chain running again. False if it isn't paused, so only one resume runs."""
+        """Set a paused chain running again and lease it. False if it isn't paused, so only one resume runs."""
         from sqlalchemy import update as sa_update
 
         claimed = await session.execute(
@@ -1463,6 +1577,9 @@ class ChainOrchestratorService(BaseService):
             .values(status=ChainExecutionStatus.RUNNING.value)
             .execution_options(synchronize_session=False)
         )
+        if claimed.rowcount == 1:
+            lease = await run_recovery.begin(session, execution_id, run_recovery.KIND_CHAIN)
+            lease.task = asyncio.current_task()
         await session.commit()
         return claimed.rowcount == 1
 
@@ -1472,7 +1589,25 @@ class ChainOrchestratorService(BaseService):
         async with self.session_maker() as session:
             if not await self._claim_paused(session, execution_id):
                 return None
+            return await self._carry_on(session, execution_id, timeout_seconds)
 
+    async def resume_interrupted(self, execution_id: UUID, timeout_seconds: int = 300,
+                                 chat_session_id: Optional[str] = None) -> Optional[ChainExecution]:
+        """Continue a chain whose backend process went away. The caller holds its lease."""
+        async with self.session_maker() as session:
+            await self._log_execution_event(
+                session, execution_id, None, "execution_resumed",
+                "Execution resumed after the backend restarted", "WARNING"
+            )
+            await session.commit()
+            return await self._carry_on(
+                session, execution_id, timeout_seconds, interrupted=True, chat_session_id=chat_session_id
+            )
+
+    async def _carry_on(self, session: AsyncSession, execution_id: UUID, timeout_seconds: int,
+                        interrupted: bool = False, chat_session_id: Optional[str] = None) -> ChainExecution:
+        lease = run_recovery.held(execution_id)
+        try:
             execution = (await session.execute(
                 select(ChainExecution).where(ChainExecution.id == execution_id)
             )).scalar_one()
@@ -1486,7 +1621,8 @@ class ChainOrchestratorService(BaseService):
             while True:
                 try:
                     await self._run_execution_logic(
-                        session, execution, nodes, edges, execution.input_data, timeout_seconds, resume=True
+                        session, execution, nodes, edges, execution.input_data, timeout_seconds,
+                        resume=not interrupted, interrupted=interrupted,
                     )
                 except ChainExecutionError as e:
                     logger.warning(f"Resumed chain execution {execution_id} ended with an error: {e}")
@@ -1499,11 +1635,15 @@ class ChainOrchestratorService(BaseService):
                 if not await self._claim_paused(session, execution_id):
                     # The resume started by that decision got there first and takes over.
                     return execution
+                lease = run_recovery.held(execution_id)
                 await session.refresh(execution)
+                interrupted = False
 
             from shared.services.chat_response import post_chat_followup
-            await post_chat_followup(session, execution)
+            await post_chat_followup(session, execution, chat_session_id)
             return execution
+        finally:
+            run_recovery.drop(lease)
 
     def _agent_node_output(self, node: ChainNode, agent: Agent, execution_result) -> Dict[str, Any]:
         """Turn an agent run's result into the node's output (or raise to stop the chain)."""
@@ -1666,12 +1806,15 @@ class ChainOrchestratorService(BaseService):
         if execution.status != ChainExecutionStatus.RUNNING:
             raise ValueError(f"Execution {execution_id} is not running")
         
+        # Without its lease the run stops at its next step and isn't resumed.
+        await run_recovery.forget(session, execution_id)
         execution.status = ChainExecutionStatus.CANCELLED
         execution.completed_at = datetime.now(timezone.utc)
         if execution.started_at:
-            execution.duration_seconds = int(
-                (execution.completed_at - execution.started_at).total_seconds()
-            )
+            start_dt = execution.started_at
+            if start_dt.tzinfo is None:
+                start_dt = start_dt.replace(tzinfo=timezone.utc)
+            execution.duration_seconds = int((execution.completed_at - start_dt).total_seconds())
         
         await session.commit()
         

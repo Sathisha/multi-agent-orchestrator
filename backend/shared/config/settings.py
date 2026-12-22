@@ -233,6 +233,15 @@ class ToolApprovalSettings(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="TOOL_APPROVAL_")
 
 
+class RunRecoverySettings(BaseSettings):
+    """Resuming agent and workflow runs interrupted by a backend restart."""
+
+    max_attempts: int = Field(default=5, ge=0, le=100, description="Times one run is resumed before it fails (0 = never resume, fail it)")
+    max_age_hours: float = Field(default=24.0, ge=0, description="Interrupted runs older than this fail instead of resuming (0 = no limit)")
+
+    model_config = SettingsConfigDict(env_prefix="RUN_RECOVERY_")
+
+
 class MCPSettings(BaseSettings):
     """MCP client settings.
 
@@ -295,6 +304,7 @@ class Settings(BaseSettings):
     guardrails: GuardrailsSettings = Field(default_factory=GuardrailsSettings)
     agent_runtime: AgentRuntimeSettings = Field(default_factory=AgentRuntimeSettings)
     tool_approval: ToolApprovalSettings = Field(default_factory=ToolApprovalSettings)
+    run_recovery: RunRecoverySettings = Field(default_factory=RunRecoverySettings)
     mcp: MCPSettings = Field(default_factory=MCPSettings)
     tracing: TracingSettings = Field(default_factory=TracingSettings)
 

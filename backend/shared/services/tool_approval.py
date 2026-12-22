@@ -23,6 +23,7 @@ Everything is in the database, so paused runs survive a restart, and
 whose resume never started.
 """
 
+import asyncio
 import logging
 import uuid
 from datetime import datetime, timedelta, timezone
@@ -39,7 +40,8 @@ from ..models.tool_approval import (
     ToolApprovalStatus,
     arguments_hash,
 )
-from .agent_runtime import ToolApprovalRequired
+from . import run_recovery
+from .agent_runtime import INTERRUPTED_CALL, ToolApprovalRequired
 
 logger = logging.getLogger(__name__)
 
@@ -128,11 +130,20 @@ class ToolGate:
         if approval.executed_at is not None and approval.result is not None:
             # A replayed run: the approved call already ran once.
             return approval.result
-        result = await execute({
-            "approval_id": str(approval.id),
-            "approved_by": str(approval.decided_by) if approval.decided_by else None,
-        })
+        if approval.executed_at is not None:
+            # It started, but the backend went away before the result was kept.
+            return dict(INTERRUPTED_CALL)
+        # Recorded before the call, so an interrupted one is never run again.
         approval.executed_at = _now()
+        await self.session.commit()
+        try:
+            result = await execute({
+                "approval_id": str(approval.id),
+                "approved_by": str(approval.decided_by) if approval.decided_by else None,
+            })
+        except Exception as e:
+            logger.error(f"Approved tool {tool.name} failed: {e}", exc_info=True)
+            result = {"status": "error", "error": str(e)}
         approval.result = result
         await self.session.commit()
         return result
@@ -297,8 +308,11 @@ class ToolApprovalService:
             if commit:
                 await self.session.commit()
 
-    async def claim(self, approval_id: uuid.UUID) -> bool:
-        """Mark a decided approval as being resumed. False if someone else did."""
+    async def claim(self, approval_id: uuid.UUID, lease_run: Optional[Tuple[str, Dict[str, Any]]] = None) -> bool:
+        """Mark a decided approval as being resumed. False if someone else did.
+
+        ``lease_run`` (agent run id, resume state) leases the run in the same
+        transaction, so a restart right after the claim doesn't lose it."""
         changed = await self.session.execute(
             update(ToolApproval)
             .where(ToolApproval.id == approval_id)
@@ -307,6 +321,15 @@ class ToolApprovalService:
             .values(resumed_at=_now())
             .execution_options(synchronize_session=False)
         )
+        if changed.rowcount == 1 and lease_run is not None:
+            from ..models.agent import AgentExecution
+
+            run_id, state = lease_run
+            await self.session.execute(
+                update(AgentExecution).where(AgentExecution.id == run_id).values(status="running")
+                .execution_options(synchronize_session=False)
+            )
+            await run_recovery.begin(self.session, run_id, run_recovery.KIND_AGENT, state)
         await self.session.commit()
         return changed.rowcount == 1
 
@@ -379,23 +402,41 @@ async def resume_run(approval_id: uuid.UUID, session_factory=None) -> None:
         approval = await service.get(approval_id)
         if approval is None or approval.status not in DECIDED:
             return
-        if not await service.claim(approval_id):
+        if approval.resumed_at is not None:
             return
         chain_execution_id = approval.chain_execution_id
+        agent_execution_id = approval.agent_execution_id
         resume_state = approval.resume_state or {}
+        if not chain_execution_id and not await service.claim(approval_id, (agent_execution_id, resume_state)):
+            return
 
+    lease = None
     try:
         if chain_execution_id:
             from .chain_orchestrator import ChainOrchestratorService
 
+            # Claims the chain itself, so two resumes can't both run it.
             await ChainOrchestratorService(session_maker=session_factory).resume_execution(chain_execution_id)
         else:
             from .agent_executor import AgentExecutorService
 
+            lease = run_recovery.held(agent_execution_id)
+            if lease is not None:
+                lease.task = asyncio.current_task()
             async with session_factory() as session:
                 await AgentExecutorService(session).resume_after_approval(resume_state)
+    except run_recovery.RunLeaseLost as e:
+        logger.info(str(e))
     except Exception:
         logger.exception(f"Resuming the run paused by approval {approval_id} failed")
+    finally:
+        run_recovery.drop(lease)
+
+    if chain_execution_id:
+        # Only now: had the backend stopped before the chain was claimed, the
+        # sweep below would otherwise skip this decision.
+        async with session_factory() as session:
+            await ToolApprovalService(session).claim(approval_id)
 
 
 async def resume_decided_runs(session_factory=None, min_age_seconds: int = 60) -> int:

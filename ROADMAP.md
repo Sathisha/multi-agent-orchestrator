@@ -36,6 +36,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Memory tab on the agent page: view, delete and clear an agent's memories
 - Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
 - Fallback model, a token budget and a cost budget (USD) per agent or workflow step (per-step model choice through a node's `model_name`)
+- Durable runs: agent and workflow runs interrupted by a restart or crash carry on from their last checkpoint, without repeating tool calls ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#runs-and-restarts))
 - Tokens and cost per run on the agent test chat, the agent's Performance card, workflow run history and each workflow node (cost only for models with a known price)
 
 ## 🔜 Next
@@ -49,7 +50,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 
 ## 🧭 Later
 
-- Durable, replayable runs: a run interrupted mid-way (restart, deploy) resumes instead of staying "running" until stale cleanup
 - Notifications when something waits for approval, and workflow steps that ask a person for input or edits
 - Guardrail decisions per run in the UI, from the traces
 - A 5-minute quickstart and more worked workflow examples
