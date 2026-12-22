@@ -121,4 +121,11 @@ describe('AgentWorkspace', () => {
             available_tools: ['t1', 't2'],
         })
     })
+
+    it('shows draft agents, which is what templates and Duplicate create', async () => {
+        agentsApi.getAgents.mockResolvedValue([agent('a1', 'Support bot (Copy)', 'draft')])
+        renderWithProviders(<AgentWorkspace />)
+        expect(await screen.findByText('Your Agents (1)')).toBeInTheDocument()
+        expect(screen.getByText('Support bot (Copy)')).toBeInTheDocument()
+    })
 })

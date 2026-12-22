@@ -6,8 +6,10 @@ import ReactFlow, {
     Background,
     BackgroundVariant,
     MiniMap,
-    useNodesState,
-    useEdgesState,
+    NodeChange,
+    EdgeChange,
+    applyNodeChanges,
+    applyEdgeChanges,
     addEdge,
     Connection,
     ConnectionMode,
@@ -22,8 +24,9 @@ import AgentNode from './AgentNode'
 interface ChainCanvasProps {
     nodes: Node[]
     edges: Edge[]
-    onNodesChange?: (nodes: Node[]) => void
-    onEdgesChange?: (edges: Edge[]) => void
+    /** State setters of the parent, which owns the graph. */
+    onNodesChange?: React.Dispatch<React.SetStateAction<Node[]>>
+    onEdgesChange?: React.Dispatch<React.SetStateAction<Edge[]>>
     onSave?: (nodes: Node[], edges: Edge[]) => void
     onAddNode?: () => void
     onEdgeClick?: (edge: Edge) => void
@@ -42,19 +45,6 @@ const ChainCanvas: React.FC<ChainCanvasProps> = ({
     onNodeClick,
     readonly = false,
 }) => {
-    // Use controlled state from parent
-    const [localNodes, setLocalNodes, onNodesChangeInternal] = useNodesState(nodes)
-    const [localEdges, setLocalEdges, onEdgesChangeInternal] = useEdgesState(edges)
-
-    // Sync with parent when nodes/edges change externally
-    React.useEffect(() => {
-        setLocalNodes(nodes)
-    }, [nodes, setLocalNodes])
-
-    React.useEffect(() => {
-        setLocalEdges(edges)
-    }, [edges, setLocalEdges])
-
     // Custom node types
     const nodeTypes = useMemo(
         () => ({
@@ -63,84 +53,38 @@ const ChainCanvas: React.FC<ChainCanvasProps> = ({
         []
     )
 
-    // Handle nodes change and notify parent
+    // Every change is a functional update of the parent's state. A second copy of the graph
+    // here would hand older versions back to the parent and undo deletions and connections.
     const handleNodesChange = useCallback(
-        (changes: any) => {
-            onNodesChangeInternal(changes)
-            if (onNodesChange && !readonly) {
-                // Get updated nodes after applying changes
-                setTimeout(() => onNodesChange(localNodes), 0)
-            }
-        },
-        [onNodesChangeInternal, onNodesChange, readonly, localNodes]
+        (changes: NodeChange[]) => onNodesChange?.((nds) => applyNodeChanges(changes, nds)),
+        [onNodesChange]
     )
 
-    // Handle edges change and notify parent
     const handleEdgesChange = useCallback(
-        (changes: any) => {
-            onEdgesChangeInternal(changes)
-            if (onEdgesChange && !readonly) {
-                setTimeout(() => onEdgesChange(localEdges), 0)
-            }
-        },
-        [onEdgesChangeInternal, onEdgesChange, readonly, localEdges]
+        (changes: EdgeChange[]) => onEdgesChange?.((eds) => applyEdgeChanges(changes, eds)),
+        [onEdgesChange]
     )
 
-    // Handle new connections
     const onConnect = useCallback(
         (params: Connection) => {
-            if (!readonly) {
-                setLocalEdges((eds) => addEdge(params, eds))
-                if (onEdgesChange) {
-                    setTimeout(() => onEdgesChange(localEdges), 0)
-                }
-            }
+            if (!readonly) onEdgesChange?.((eds) => addEdge(params, eds))
         },
-        [setLocalEdges, readonly, onEdgesChange, localEdges]
+        [readonly, onEdgesChange]
     )
 
-    // Handle node deletion
-    const handleNodesDelete = useCallback(
-        (deleted: Node[]) => {
-            if (!readonly) {
-                setLocalNodes((nds) => nds.filter((n) => !deleted.find((d) => d.id === n.id)))
-                // Also remove edges connected to deleted nodes
-                setLocalEdges((eds) => eds.filter((e) =>
-                    !deleted.find((d) => d.id === e.source || d.id === e.target)
-                ))
-                if (onNodesChange) {
-                    setTimeout(() => onNodesChange(localNodes), 0)
-                }
-            }
-        },
-        [readonly, onNodesChange, localNodes, setLocalNodes, setLocalEdges]
-    )
-
-    // Handle edge deletion
-    const handleEdgesDelete = useCallback(
-        (deleted: Edge[]) => {
-            if (!readonly) {
-                setLocalEdges((eds) => eds.filter((e) => !deleted.find((d) => d.id === e.id)))
-                if (onEdgesChange) {
-                    setTimeout(() => onEdgesChange(localEdges), 0)
-                }
-            }
-        },
-        [readonly, onEdgesChange, localEdges, setLocalEdges]
-    )
-
-    // Handle save
-    const handleSave = useCallback(() => {
-        if (onSave) {
-            onSave(localNodes, localEdges)
-        }
-    }, [localNodes, localEdges, onSave])
+    // Delete button of the toolbar. The Delete key arrives as changes, handled above.
+    const handleDeleteSelected = () => {
+        const deleted = new Set(nodes.filter((n) => n.selected).map((n) => n.id))
+        onNodesChange?.((nds) => nds.filter((n) => !deleted.has(n.id)))
+        // Connections of a deleted node go with it
+        onEdgesChange?.((eds) => eds.filter((e) => !e.selected && !deleted.has(e.source) && !deleted.has(e.target)))
+    }
 
     return (
         <Box sx={{ width: '100%', height: '100%', position: 'relative' }}>
             <ReactFlow
-                nodes={localNodes}
-                edges={localEdges}
+                nodes={nodes}
+                edges={edges}
                 onNodesChange={readonly ? undefined : handleNodesChange}
                 onEdgesChange={readonly ? undefined : handleEdgesChange}
                 onConnect={onConnect}
@@ -164,8 +108,6 @@ const ChainCanvas: React.FC<ChainCanvasProps> = ({
                 nodesConnectable={!readonly}
                 elementsSelectable={!readonly}
                 deleteKeyCode={readonly ? null : ['Delete', 'Backspace']}
-                onNodesDelete={readonly ? undefined : handleNodesDelete}
-                onEdgesDelete={readonly ? undefined : handleEdgesDelete}
                 onEdgeClick={readonly ? undefined : (_, edge) => onEdgeClick && onEdgeClick(edge)}
                 onNodeClick={readonly ? undefined : (_, node) => onNodeClick && onNodeClick(node)}
             >
@@ -212,27 +154,18 @@ const ChainCanvas: React.FC<ChainCanvasProps> = ({
                                 <Tooltip title="Save Chain">
                                     <IconButton
                                         size="small"
-                                        onClick={handleSave}
+                                        onClick={() => onSave(nodes, edges)}
                                         sx={{ color: '#007acc' }}
                                     >
                                         <SaveIcon />
                                     </IconButton>
                                 </Tooltip>
                             )}
-                            {localNodes.some(n => n.selected) || localEdges.some(e => e.selected) ? (
+                            {nodes.some(n => n.selected) || edges.some(e => e.selected) ? (
                                 <Tooltip title="Delete Selected (Delete key)">
                                     <IconButton
                                         size="small"
-                                        onClick={() => {
-                                            const selectedNodes = localNodes.filter(n => n.selected)
-                                            const selectedEdges = localEdges.filter(e => e.selected)
-                                            if (selectedNodes.length > 0) {
-                                                handleNodesDelete(selectedNodes)
-                                            }
-                                            if (selectedEdges.length > 0) {
-                                                handleEdgesDelete(selectedEdges)
-                                            }
-                                        }}
+                                        onClick={handleDeleteSelected}
                                         sx={{ color: '#f44336' }}
                                     >
                                         <DeleteIcon />
