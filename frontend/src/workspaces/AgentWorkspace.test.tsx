@@ -103,4 +103,22 @@ describe('AgentWorkspace', () => {
             llm_provider: 'anthropic',
         })
     })
+
+    it('keeps the tools of a duplicated agent', async () => {
+        agentsApi.getAgents.mockResolvedValue([
+            { ...agent('a1', 'Support bot', 'active'), config: { model_name: 'some-model' }, available_tools: ['t1', 't2'] },
+        ])
+        agentsApi.createAgent.mockResolvedValue(agent('a4', 'Support bot (Copy)', 'draft'))
+        renderWithProviders(<AgentWorkspace />)
+        await screen.findByText('Your Agents (1)')
+
+        fireEvent.click(screen.getByTestId('MoreVertIcon'))
+        fireEvent.click(await screen.findByText('Duplicate'))
+
+        await waitFor(() => expect(agentsApi.createAgent).toHaveBeenCalled())
+        expect(agentsApi.createAgent.mock.calls[0][0]).toMatchObject({
+            name: 'Support bot (Copy)',
+            available_tools: ['t1', 't2'],
+        })
+    })
 })
