@@ -27,7 +27,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
-- Native tool calling for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama, on by default, with the prompt-based picker as fallback for models that can't take tools
+- Native tool calling for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama; the old prompt-based tool picker is gone
 - MCP on the current spec (2026-07-28): standard client over Streamable HTTP and stdio, OAuth for remote servers, rebuilt MCP screens, and an MCP server at `/mcp` that exposes agents and workflows as tools
 - OpenTelemetry traces per run (GenAI semantic conventions), opt-in
 - Memory tab on the agent page: view, delete and clear an agent's memories
@@ -39,7 +39,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 
 **Runtime**
 - Cost budgets in currency, once every provider reports cost
-- Drop the prompt-based tool picker once the models people use all take native tools
 
 **Security**
 - Prompt-injection classifier (Prompt Guard) for retrieved documents and tool results, next to the rule pre-filter

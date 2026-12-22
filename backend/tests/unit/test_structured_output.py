@@ -189,7 +189,7 @@ async def test_gemini_sends_response_json_schema():
 
 
 def _structured_executor(*answers):
-    executor, context, settings = _executor(provider="openai", native=True)
+    executor, context, settings = _executor(provider="openai")
     agent = executor._get_agent.return_value
     agent.available_tools = []
     agent.config = {**agent.config, "output_schema": ORDER, "use_standard_response_format": True}
@@ -250,9 +250,9 @@ async def test_executor_fails_run_with_invalid_stored_schema():
     executor.llm_service.generate_response.assert_not_called()
 
 
-async def test_native_tool_loop_carries_schema_and_prompt_selection_does_not():
-    # Native: every loop call gets the schema through agent_config.
-    executor, context, settings = _executor(provider="openai", native=True)
+async def test_native_tool_loop_carries_schema():
+    # Every loop call gets the schema through agent_config.
+    executor, context, settings = _executor(provider="openai")
     executor._get_agent.return_value.config["output_schema"] = ORDER
     executor.llm_service.generate = AsyncMock(side_effect=[
         _response(GOOD_ANSWER, tokens=10),
@@ -262,17 +262,6 @@ async def test_native_tool_loop_carries_schema_and_prompt_selection_does_not():
         result = await executor._execute_agent_logic(context)
     assert executor.llm_service.generate.call_args.args[1].output_schema == ORDER
     assert result.output_data["structured"]["order_id"] == "A-1"
-
-    # Prompt-based: tool selection runs without the schema.
-    executor, context, settings = _executor(provider="openai", native=False)
-    executor._get_agent.return_value.config["output_schema"] = ORDER
-    executor.llm_service.generate_response = AsyncMock(return_value=_response(GOOD_ANSWER))
-    service = _tool_service(4)
-    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
-         patch("shared.services.tool_executor.ToolExecutorService", return_value=service):
-        await executor._execute_agent_logic(context)
-    assert service.analyze_and_execute_tools.call_args.kwargs["agent_config"].output_schema is None
-    assert executor.llm_service.generate_response.call_args.args[1].output_schema == ORDER
 
 
 def test_workflow_node_schema_wins_and_bad_node_schema_is_ignored():

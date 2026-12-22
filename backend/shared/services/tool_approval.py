@@ -9,9 +9,8 @@ Flow:
    For a chain, the agent node and then the chain pause too.
 3. A user with ``tool.approve`` approves or rejects it
    (shared/api/tool_approvals.py). ``resume_run`` then carries on in the
-   background: native tool calling continues from its checkpoint; the
-   prompt-based tool path starts the run again and ToolGate answers the
-   decided call (an approved call runs once, its result is kept).
+   background from its checkpoint, and ToolGate answers the decided call
+   (an approved call runs once, its result is kept).
 4. A rejected or expired call is not run; the model gets an error result
    saying so and finishes the run.
 

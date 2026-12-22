@@ -161,9 +161,9 @@ class OllamaProvider(BaseLLMProvider):
                         and "tools" in payload
                         and "does not support tools" in e.response.text
                     ):
-                        # Not every local model can call tools. Say so, so the agent
-                        # runtime can switch to prompt-based tool selection instead of
-                        # answering as if the agent had no tools.
+                        # Not every local model can call tools. Say so, so the run
+                        # fails with a clear message instead of answering as if the
+                        # agent had no tools.
                         raise LLMToolsNotSupportedError(
                             message=f"Model '{request.model}' does not support tools",
                             provider=self.provider_type.value,

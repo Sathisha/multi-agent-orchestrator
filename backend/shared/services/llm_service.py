@@ -337,8 +337,8 @@ class LLMService:
             )
             
             if tools and not isinstance(e, LLMToolsNotSupportedError) and is_tools_unsupported_error(e):
-                # The model or endpoint can't take tools; the agent runtime falls back
-                # to prompt-based tool selection on this error.
+                # The model or endpoint can't take tools: the agent executor fails
+                # the run with a message that says so.
                 raise LLMToolsNotSupportedError(
                     message=str(e),
                     provider=getattr(agent_config.llm_provider, "value", agent_config.llm_provider),
