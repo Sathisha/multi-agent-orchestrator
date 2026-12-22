@@ -32,14 +32,12 @@ from .agent_runtime import (
     AgentRuntime,
     ToolApprovalRequired,
     build_tool_definitions,
-    provider_key,
     supports_native_tools,
 )
 from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
-from .llm_providers.base import LLMError, LLMMessage, LLMToolsNotSupportedError
+from .llm_providers.base import LLMMessage, LLMToolsNotSupportedError
 from .model_router import (
     ModelRoutingConfigError,
-    RunBudgetError,
     RunModels,
     parse_cost_budget,
     parse_fallback_model,
@@ -58,17 +56,14 @@ from ..config.settings import get_settings
 
 logger = logging.getLogger(__name__)
 
-# (provider, model) pairs that rejected native tools in this process. Their runs
-# go straight to prompt-based tool selection instead of failing a call each time.
-_NATIVE_TOOLS_UNSUPPORTED: set = set()
 
+def _tools_unsupported_message(model: str, detail: str = "") -> str:
+    return (
+        f"The model {model} can't call tools, but this agent has tools. "
+        "Choose a model with tool calling, or remove the agent's tools."
+        + (f" ({detail})" if detail else "")
+    )
 
-def _native_tools_known_unsupported(raw_provider: Optional[str], model: Optional[str]) -> bool:
-    return (provider_key(raw_provider), model or "") in _NATIVE_TOOLS_UNSUPPORTED
-
-
-def _remember_native_tools_unsupported(raw_provider: Optional[str], model: Optional[str]) -> None:
-    _NATIVE_TOOLS_UNSUPPORTED.add((provider_key(raw_provider), model or ""))
 
 # No fallback: if the LLM service can't be imported the backend must fail to
 # start, not answer every run with a canned stub reply.
@@ -459,13 +454,15 @@ class AgentExecutorService(BaseService):
         """Run the agent inside an ``invoke_agent`` trace span.
 
         With ``resume_state`` (from a tool approval) a native tool loop carries
-        on from its checkpoint; other runs start again from the top.
+        on from its checkpoint. Runs paused by a version that still had the
+        prompt-based tool picker have no checkpoint and start again from the top;
+        the decided call is then answered from its record (ToolGate).
         """
         with agent_span(context.agent_id, None, context.execution_id, session_id=context.session_id) as span:
             if resume_state and resume_state.get("mode") == "native":
                 result = await self._resume_native_traced(context, resume_state)
             else:
-                result = await self._execute_agent_logic_traced(context, spent=(resume_state or {}).get("spent"))
+                result = await self._execute_agent_logic_traced(context)
             status = getattr(result.status, "value", result.status)
             span.set_attribute("app.execution.status", str(status))
             if result.tokens_used:
@@ -475,9 +472,7 @@ class AgentExecutorService(BaseService):
                 span.set_status(Status(StatusCode.ERROR, (result.error_message or str(status))[:200]))
             return result
 
-    async def _execute_agent_logic_traced(self, context: AgentExecutionContext,
-                                          spent: Optional[Dict[str, Any]] = None) -> AgentExecutionResult:
-        """``spent``: what a run that starts again after an approval had used (RunModels.spent)."""
+    async def _execute_agent_logic_traced(self, context: AgentExecutionContext) -> AgentExecutionResult:
         logger.info(f"[EXEC-LOGIC] Starting execution logic for {context.execution_id}")
         start_time = time.time()
         llm: Optional[RunModels] = None
@@ -587,28 +582,15 @@ class AgentExecutorService(BaseService):
             
             agent_config, custom_creds, raw_provider = await self._resolve_model(agent, context)
             llm = await self._run_models(agent, context, agent_config)
-            if spent:
-                llm.add_spent(spent)
 
             # Check if agent has tools configured
             available_tools = agent.available_tools or []
-            tool_executions = []
-            tool_usage = {"total_tokens": 0}
-            runtime_settings = get_settings().agent_runtime
-            use_native_tools = bool(
-                available_tools
-                and runtime_settings.native_tools
-                and supports_native_tools(raw_provider)
-                and not _native_tools_known_unsupported(raw_provider, agent_config.model)
-            )
-            tool_calling_mode = None
-            if available_tools:
-                tool_calling_mode = "native" if use_native_tools else "prompt"
-                logger.info(f"[EXEC-LOGIC] Tool calling: {tool_calling_mode} ({provider_key(raw_provider)}) for {context.execution_id}")
+            if available_tools and not supports_native_tools(raw_provider):
+                raise ValueError(_tools_unsupported_message(f"{raw_provider}/{agent_config.model}"))
             # Tools marked requires_approval pause the run (see tool_approval.py).
             gate = await self._tool_gate(context) if available_tools else None
 
-            logger.info(f"[EXEC-LOGIC] Phase 2: Final Response Generation for {context.execution_id}")
+            logger.info(f"[EXEC-LOGIC] Generating the response for {context.execution_id}")
             
             system_prompt = agent.system_prompt or "You are a helpful assistant."
             
@@ -660,49 +642,28 @@ class AgentExecutorService(BaseService):
             logger.info(f"[EXEC-LOGIC] Calling LLM service for execution {context.execution_id} (timeout: {context.timeout_seconds}s)")
             
             native_usage = None
-            if use_native_tools:
-                try:
-                    loop_result = await asyncio.wait_for(
-                        self._run_native_tool_loop(
-                            build_messages(system_prompt), available_tools, agent_config, custom_creds,
-                            context, guardrails, policy, audit_ctx, runtime_settings, gate=gate, llm=llm,
-                        ),
-                        timeout=context.timeout_seconds
-                    )
-                    if loop_result.paused:
-                        return await self._pause_for_approval(context, start_time, loop_result.paused.request, {
-                            "mode": "native",
-                            "loop": loop_result.paused.checkpoint,
-                            "user_content": user_content,
-                            "phase1_tokens": 0,
-                            "spent": llm.spent(),
-                        })
-                    llm_response = loop_result.response
-                    native_usage = loop_result.usage
-                    tool_executions = loop_result.tool_executions
-                except LLMToolsNotSupportedError as e:
-                    # The model can't take tools (e.g. an Ollama model without tool
-                    # support). No tool has run yet: use prompt-based selection instead.
-                    logger.warning(
-                        f"[EXEC-LOGIC] {provider_key(raw_provider)} model '{agent_config.model}' rejected native tools "
-                        f"({e.message}); falling back to prompt-based tool selection"
-                    )
-                    _remember_native_tools_unsupported(raw_provider, agent_config.model)
-                    use_native_tools = False
-                    tool_calling_mode = "prompt_fallback"
-
-            if not use_native_tools:
-                if available_tools:
-                    # Tool selection answers in its own format, not the agent's schema.
-                    selection_config = agent_config.model_copy(update={"output_schema": None})
-                    tool_executions, tool_usage = await self._run_prompt_based_tools(
-                        user_content, available_tools, selection_config, custom_creds, context, gate=gate, llm=llm,
-                    )
-                prompt = system_prompt + await self._tool_results_prompt(
-                    tool_executions, guardrails, policy, audit_ctx
+            tool_executions = []
+            if available_tools:
+                loop_result = await asyncio.wait_for(
+                    self._run_native_tool_loop(
+                        build_messages(system_prompt), available_tools, agent_config, custom_creds,
+                        context, guardrails, policy, audit_ctx, get_settings().agent_runtime, gate=gate, llm=llm,
+                    ),
+                    timeout=context.timeout_seconds
                 )
+                if loop_result.paused:
+                    return await self._pause_for_approval(context, start_time, loop_result.paused.request, {
+                        "mode": "native",
+                        "loop": loop_result.paused.checkpoint,
+                        "user_content": user_content,
+                        "spent": llm.spent(),
+                    })
+                llm_response = loop_result.response
+                native_usage = loop_result.usage
+                tool_executions = loop_result.tool_executions
+            else:
                 llm_response = await asyncio.wait_for(
-                    llm.generate_response(build_messages(prompt), agent_config, stream=False, credentials=custom_creds),
+                    llm.generate_response(build_messages(system_prompt), agent_config, stream=False, credentials=custom_creds),
                     timeout=context.timeout_seconds
                 )
             logger.info(f"[EXEC-LOGIC] LLM response received for execution {context.execution_id}")
@@ -715,18 +676,9 @@ class AgentExecutorService(BaseService):
 
             return await self._finish_run(
                 context, start_time, guardrails, policy, audit_ctx, user_content, llm_response,
-                native_usage, tool_usage.get("total_tokens", 0) + repair_tokens,
-                tool_executions if use_native_tools else [], tool_calling_mode,
+                native_usage, repair_tokens, tool_executions,
                 output_schema=output_schema, llm=llm,
             )
-
-        except ToolApprovalRequired as request:
-            # Prompt-based tool selection: the run starts again from the top
-            # after the decision, and the decided call is answered from the
-            # approval record (see ToolGate).
-            return await self._pause_for_approval(context, start_time, request, {
-                "mode": "replay", "spent": llm.spent(),
-            })
 
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)
@@ -935,8 +887,7 @@ class AgentExecutorService(BaseService):
     # --- Finishing a run ------------------------------------------------------
 
     async def _finish_run(self, context, start_time, guardrails, policy, audit_ctx, user_content,
-                          llm_response, native_usage, phase1_tokens, tool_executions,
-                          tool_calling_mode: Optional[str] = None,
+                          llm_response, native_usage, repair_tokens, tool_executions,
                           output_schema: Optional[Dict[str, Any]] = None,
                           llm: Optional[RunModels] = None) -> AgentExecutionResult:
         """Output guardrail, memory, and the COMPLETED result."""
@@ -964,14 +915,12 @@ class AgentExecutorService(BaseService):
             )
 
         execution_time_ms = int((time.time() - start_time) * 1000)
-        if llm is not None and llm.used_tokens:
-            phase2_tokens = max(llm.used_tokens - (phase1_tokens or 0), 0)  # includes calls before a pause
-        elif native_usage is not None:
-            phase2_tokens = native_usage.total_tokens
+        if native_usage is not None:
+            answer_tokens = native_usage.total_tokens
         else:
-            phase2_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
-        total_tokens_used = (phase1_tokens or 0) + phase2_tokens
-        logger.info(f"[EXEC-LOGIC] Token Usage - Phase 1: {phase1_tokens}, Phase 2: {phase2_tokens}, Total: {total_tokens_used}")
+            answer_tokens = llm_response.usage.total_tokens if llm_response.usage else 0
+        total_tokens_used = answer_tokens + repair_tokens
+        logger.info(f"[EXEC-LOGIC] Token usage - answer: {answer_tokens}, schema repair: {repair_tokens}, total: {total_tokens_used}")
 
         result = AgentExecutionResult(
             execution_id=context.execution_id,
@@ -984,7 +933,6 @@ class AgentExecutorService(BaseService):
                      "status": (t.get("result") or {}).get("status"), "withheld": t.get("withheld", False)}
                     for t in tool_executions
                 ]} if tool_executions else {}),
-                **({"tool_calling": tool_calling_mode} if tool_calling_mode else {}),
                 **structured_fields,
                 **({"model_fallback": llm.fallback} if llm is not None and llm.fallback else {}),
             },
@@ -1138,8 +1086,8 @@ class AgentExecutorService(BaseService):
                 )
             return await self._finish_run(
                 context, start_time, guardrails, policy, audit_ctx, user_content,
-                llm_response, loop_result.usage, state.get("phase1_tokens", 0) + repair_tokens,
-                loop_result.tool_executions, "native", output_schema=agent_config.output_schema, llm=llm,
+                llm_response, loop_result.usage, repair_tokens,
+                loop_result.tool_executions, output_schema=agent_config.output_schema, llm=llm,
             )
         except GuardrailBlocked as e:
             return await self._blocked_result(context, start_time, e)
@@ -1150,56 +1098,18 @@ class AgentExecutorService(BaseService):
 
     # --- Native tool calling ------------------------------------------------
 
-    async def _run_prompt_based_tools(self, user_content, available_tools, agent_config, credentials, context,
-                                      gate=None, llm=None):
-        """Prompt-based tool selection: a model call picks tools, which run before the answer."""
-        logger.info(f"[EXEC-LOGIC] Phase 1: Tool Analysis & Execution for {context.execution_id}")
-        try:
-            from ..services.tool_executor import ToolExecutorService
-            tool_executor = ToolExecutorService(
-                self.session, llm_service=llm or self.llm_service, tool_gate=gate,
-                run_context=self._tool_run_context(context),
-            )
-            # Tool decision and execution, on the screened input
-            tool_executions, tool_usage = await tool_executor.analyze_and_execute_tools(
-                user_input=user_content,
-                available_tools=available_tools,
-                agent_id=context.agent_id,
-                agent_config=agent_config,
-                credentials=credentials,
-            )
-            logger.info(f"[EXEC-LOGIC] Phase 1 Completed: executed {len(tool_executions)} tool(s)")
-            return tool_executions, tool_usage
-        except (ToolApprovalRequired, RunBudgetError):
-            raise
-        except Exception as e:
-            logger.error(f"[EXEC-LOGIC] Tool execution failed: {e}", exc_info=True)
-            # Continue without tools if they fail
-            return [], {"total_tokens": 0}
-
-    async def _tool_results_prompt(self, tool_executions, guardrails, policy, audit_ctx) -> str:
-        """System prompt section with prompt-based tool results, screened as untrusted data."""
-        if not tool_executions:
-            return ""
-        from ..services.tool_executor import ToolExecutorService
-        tool_context = ToolExecutorService(self.session).format_tool_results_for_context(tool_executions)
-        screened = await self._screen_context(guardrails, policy, [tool_context], "tool_results", audit_ctx)
-        if screened:
-            return wrap_untrusted("TOOL RESULTS", screened[0])
-        return "\n\n### TOOL RESULTS ###\nTool results were withheld by guardrails.\n"
-
     async def _run_native_tool_loop(self, messages, available_tools, agent_config, credentials,
                                     context, guardrails, policy, audit_ctx, runtime_settings,
                                     gate=None, resume=None, llm=None):
         """Model call with the provider's own tool calling (see agent_runtime.py).
 
-        Raises LLMToolsNotSupportedError only if the first model call rejects the
-        tools, before any tool has run, so the caller can fall back safely.
+        Raises ValueError, which fails the run, if the model can't take tools:
+        answering without them would silently drop part of the agent.
         """
         from .tool_executor import ToolExecutorService
 
         tool_service = ToolExecutorService(
-            self.session, llm_service=llm or self.llm_service, tool_gate=gate,
+            self.session, tool_gate=gate,
             run_context=self._tool_run_context(context),
         )
         tools_info = await tool_service.get_tools_info(available_tools)
@@ -1210,20 +1120,17 @@ class AgentExecutorService(BaseService):
         llm_messages = [LLMMessage(role=m["role"], content=m["content"]) for m in (messages or [])]
         tool_user_id = context.user_id or context.agent_id
 
-        model_calls = 0
-
         async def call_model(msgs, tool_defs, tool_choice):
-            nonlocal model_calls
-            model_calls += 1
             try:
                 return await (llm or self.llm_service).generate(
                     msgs, agent_config, tools=tool_defs, tool_choice=tool_choice, credentials=credentials
                 )
             except LLMToolsNotSupportedError as e:
-                if model_calls == 1:
-                    raise
-                # Tools may already have run: don't let the caller start over.
-                raise LLMError(message=e.message, provider=e.provider, error_code=e.error_code, original_error=e) from e
+                provider = getattr(agent_config.llm_provider, "value", agent_config.llm_provider)
+                model = f"{provider}/{agent_config.model}"
+                if llm is not None and llm.fallback:
+                    model = llm.fallback["to"]
+                raise ValueError(_tools_unsupported_message(model, e.message)) from e
 
         async def run_tool(name, arguments):
             return await tool_service.execute_tool_by_name(name, arguments, tool_user_id, agent_id=context.agent_id)

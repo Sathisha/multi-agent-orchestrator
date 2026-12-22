@@ -40,7 +40,8 @@ make api-client
 cd tool-runner && uv run --no-project --with pytest python -m pytest tests -q
 
 # Whole stack
-cp .env.example .env && docker compose up -d --build
+cp .env.example .env   # then set POSTGRES_PASSWORD and SECURITY_SECRET_KEY
+docker compose up -d --build
 ```
 
 CI runs the backend, frontend and tool-runner checks above (`.github/workflows/`). `tests/integration/` and `tests/e2e/` mostly need a running stack; tests that call a real model carry the `llm` marker (`pytest tests/integration -m "not llm"`). Markers come from the folder, see `tests/conftest.py`.

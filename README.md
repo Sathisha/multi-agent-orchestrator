@@ -113,7 +113,7 @@ Active development, single-tenant. What works and what doesn't yet:
 | Guardrails | Enforced on every agent run and chain node; fail closed |
 | Access control | Enforced on every route; frontend hides what a role can't use |
 | Custom tools | Sandboxed. User-written tools are off until you set `CUSTOM_TOOLS_ENABLED=true`. Per-tool secrets and the network settings in the tool editor are not on `master` yet. |
-| Native tool calling | On by default for OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama; other providers and models without tool support use the prompt-based tool picker |
+| Native tool calling | OpenAI, Azure OpenAI, Anthropic, Gemini and Ollama; agents with tools need a model that can call tools |
 | MCP | Servers can be registered and introspected; agents can't call MCP tools yet. A move to the current MCP spec is planned. |
 | Memory | Recall and store work; no UI to manage memories |
 | Human approval steps | Not built yet |
@@ -136,7 +136,7 @@ cd multi-agent-orchestrator
 cp .env.example .env
 ```
 
-Edit `.env` and set at least `SECURITY_SECRET_KEY`, `SECURITY_ENCRYPTION_KEY` and `TOOL_RUNNER_TOKEN` (commands to generate each are in the file and in [docs/CONFIGURATION.md](docs/CONFIGURATION.md)). Then:
+Edit `.env` and set at least `POSTGRES_PASSWORD`, `SECURITY_SECRET_KEY`, `SECURITY_ENCRYPTION_KEY` and `TOOL_RUNNER_TOKEN` (commands to generate each are in the file and in [docs/CONFIGURATION.md](docs/CONFIGURATION.md)). Then:
 
 ```bash
 docker compose up -d --build     # or: make build && make deploy

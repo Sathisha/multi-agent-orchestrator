@@ -48,24 +48,15 @@ Guard --> Exec : drop flagged items
 Exec -> Exec : wrap context as <untrusted_data>
 
 == Model and tools ==
-alt native tool calling (default: OpenAI, Azure OpenAI,\nAnthropic, Gemini, Ollama)
-  loop until answer, max steps / tool calls
-    Exec -> LLM : messages + tool definitions
-    LLM --> Exec : tool calls
-    Exec -> Tools : run each tool (span execute_tool)
-    Tools -> DB : audit row tool_executed
-    Tools --> Exec : result
-    Exec -> Guard : context stage (tool result)
-  end
-  LLM --> Exec : answer
-else prompt-based tool picking (other providers, models that\nreject tools, or AGENT_RUNTIME_NATIVE_TOOLS=false)
-  Exec -> LLM : which tool fits?
-  Exec -> Tools : run chosen tool
+loop until answer, max steps / tool calls
+  Exec -> LLM : messages + tool definitions
+  LLM --> Exec : tool calls
+  Exec -> Tools : run each tool (span execute_tool)
   Tools -> DB : audit row tool_executed
-  Exec -> Guard : context stage (tool results)
-  Exec -> LLM : prompt with screened context
-  LLM --> Exec : answer
+  Tools --> Exec : result
+  Exec -> Guard : context stage (tool result)
 end
+LLM --> Exec : answer
 
 == Output ==
 Exec -> Guard : output stage: answer

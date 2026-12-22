@@ -239,16 +239,6 @@ async def test_executor_refuses_invalid_routing_config():
     assert "fallback_model" in result.error_message
 
 
-async def test_prompt_based_tool_selection_uses_the_run_models():
-    executor, context, settings = _executor(provider="openai", native=False)
-    _with_config(executor, max_total_tokens=1000)
-    service = _tool_service(4)
-    with patch("shared.services.agent_executor.get_settings", return_value=settings), \
-         patch("shared.services.tool_executor.ToolExecutorService", return_value=service) as cls:
-        await executor._execute_agent_logic(context)
-    assert isinstance(cls.call_args.kwargs["llm_service"], RunModels)
-
-
 # ------------------------------------------------------------ cost budget
 
 
@@ -343,13 +333,15 @@ async def test_executor_fails_run_over_cost_budget_and_records_what_it_spent():
     assert executor.llm_service.generate.await_count == 1
 
 
-async def test_replayed_run_counts_what_it_spent_before_the_approval():
-    executor, context, settings = _executor(provider="openai", native=False)
+async def test_run_resumed_after_an_approval_keeps_its_spending():
+    from shared.services.agent_runtime import _LoopState
+
+    executor, context, settings = _executor()
     _with_config(executor, llm_provider="openai", model_name="gpt-4o", max_cost_usd=0.01)
+    state = {"mode": "native", "user_content": "2+2?", "loop": _LoopState(transcript=[]).to_checkpoint(),
+             "spent": {"tokens": 40, "cost": 0.02}}
     with patch("shared.services.agent_executor.get_settings", return_value=settings), \
          patch("shared.services.tool_executor.ToolExecutorService", return_value=_tool_service(4)):
-        result = await executor._execute_agent_logic(
-            context, resume_state={"mode": "replay", "spent": {"tokens": 40, "cost": 0.02}}
-        )
-    assert "Cost budget exceeded" in result.error_message
-    assert result.tokens_used == 40
+        result = await executor._execute_agent_logic(context, resume_state=state)
+    assert "Cost budget exceeded: the run used $0.02 of its $0.01" in result.error_message
+    assert (result.tokens_used, result.cost) == (40, 0.02)

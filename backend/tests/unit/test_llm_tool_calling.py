@@ -364,7 +364,7 @@ async def test_ollama_model_without_tool_support_raises_tools_not_supported():
     provider = _ollama_provider(recorder)
 
     # Answering without the tools would silently drop the agent's tools; the
-    # executor falls back to prompt-based tool selection on this error instead.
+    # executor fails the run on this error instead.
     with pytest.raises(LLMToolsNotSupportedError):
         await provider.generate_response(
             LLMRequest(messages=[LLMMessage(role="user", content="hi")], model="gemma:2b", tools=[WEATHER])

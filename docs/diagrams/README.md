@@ -36,7 +36,7 @@ plantuml -tsvg diagram.puml
 |---|---|---|
 | `architecture-overview.puml` | yes | Services, the tool sandbox and model providers |
 | `architecture-security.puml` | yes | Auth, permissions, guardrails, encrypted keys and sandbox boundaries |
-| `flow-agent-execution.puml` | yes | One agent run: guardrail stages, context, native and prompt-based tool calling |
+| `flow-agent-execution.puml` | yes | One agent run: guardrail stages, context, tool calling |
 | `flow-authentication.puml` | yes | Sign-in, token and API key checks, permission policy |
 | `flow-workflow-orchestration.puml` | yes | Chain execution |
 | `flow-interactive-workflow.puml` | `interactive-workflow.png` | The smartphone buying guide example |

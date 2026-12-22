@@ -8,7 +8,7 @@ All settings are environment variables. Docker Compose reads them from `.env` ne
 |---|---|
 | `SECURITY_SECRET_KEY` | **Required.** Signs login tokens. Compose refuses to start without it, and outside `ENVIRONMENT=development` (also `dev`, `local`, `test`) the backend refuses an empty key, one shorter than 32 characters, or a placeholder from this repository. Use `openssl rand -hex 32`. |
 | `SECURITY_ENCRYPTION_KEY` | Fernet key that encrypts stored LLM API keys. Generate with `python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. If unset, a key is derived from `SECURITY_SECRET_KEY`. If it changes, stored keys can't be decrypted and must be entered again. |
-| `POSTGRES_PASSWORD` | Database password, default `postgres`. |
+| `POSTGRES_PASSWORD` | **Required.** Database password; Compose refuses to start without it. Use `openssl rand -hex 32`: it goes into a URL, so stick to letters and digits. Postgres stores it when the database volume is first created, so changing `.env` alone later locks the backend out; see [UPGRADING.md](UPGRADING.md#set-the-database-password). |
 | `TOOL_RUNNER_TOKEN` | Shared secret between the backend and the tool sandbox, at least 32 characters (`openssl rand -hex 32`). Without it, user-written tools are refused and built-in tools run in-process. |
 | `SEED_ADMIN_EMAIL`, `SEED_ADMIN_PASSWORD` | The admin account the seed creates (`FORCE_SEEDING`, default `true`). Email defaults to `admin@example.com`. With no password, a random one is generated and printed **once** in the backend log (`docker compose logs backend`). A password under 12 characters is refused outside development. |
 
@@ -79,16 +79,15 @@ Both Compose files pass `GUARDRAILS_CLASSIFIER` and `GUARDRAILS_LLAMA_GUARD_MODE
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `AGENT_RUNTIME_NATIVE_TOOLS` | `true` | Agents with tools use the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama). `false` uses the prompt-based tool picker for every provider. |
 | `AGENT_RUNTIME_MAX_STEPS` | `5` | Model calls per run before tools are switched off (1 to 20) |
 | `AGENT_RUNTIME_MAX_TOOL_CALLS` | `10` | Tool executions per run (1 to 50) |
 
-**Which tool-calling path a run takes.** With native tool calling on, a run of an agent that has tools uses the provider's tool calling. It uses the prompt-based picker instead when:
+**Agents with tools need a model that can call tools.** Tools run through the provider's own tool calling (OpenAI, Azure OpenAI, Anthropic, Google, Ollama). A run of an agent that has tools ends as `failed`, with an error naming the model, when:
 
-- the provider has no native tool calling in this platform (anything other than the five above);
-- the model or endpoint rejects tools, for example an Ollama model without tool support (`gemma3`, `deepseek-r1`), a Gemini model without function calling, or an OpenAI-compatible server started without a tool parser. The run then continues with the prompt-based picker, and later runs of that provider and model go straight to it until the backend restarts. This only happens when the first model call fails, so no tool runs twice.
+- the provider has no tool calling in this platform (anything other than the five above);
+- the model or endpoint rejects tools, for example an Ollama model without tool support (`gemma3`, `deepseek-r1`), a Gemini model without function calling, or an OpenAI-compatible server started without a tool parser.
 
-The run's `output_data.tool_calling` says which path it took: `native`, `prompt` or `prompt_fallback`.
+Choose another model for the agent, or remove its tools. Agents without tools run on any model.
 
 Azure OpenAI deployments are called with API version `2024-10-21`; the `2023-05-15` version used before has no tool calling.
 
@@ -103,7 +102,7 @@ A tool can be marked **Needs approval** (tool page, or `requires_approval: true`
 
 This works for agent runs, workflow (chain) runs, chat and the MCP server. In a workflow the agent node waits, other branches carry on, and the workflow waits once nothing else can run; in chat the answer is posted to the conversation after the decision. Paused runs are stored in the database (`tool_approvals`), so they survive a restart; the backend checks every 30 minutes for decisions whose run never picked up again and for calls past their deadline.
 
-When the run used native tool calling (`output_data.tool_calling` is `native`, the default) it continues exactly where it stopped. When it used the prompt-based picker (`prompt` or `prompt_fallback`) the run starts again from the top after the decision and the decided call is answered from the stored decision, so an approved call still runs only once; if the model then asks for something different, that call needs its own approval.
+The run continues exactly where it stopped. (A run that was already waiting for approval when you upgraded from a version with the prompt-based tool picker, and used that picker, starts again from the top; the decided call is answered from the stored decision if the model asks for it again with the same arguments, and any other call needs its own approval.)
 
 Tools discovered on an MCP server need approval by default unless the server marks them read-only (`readOnlyHint`); an admin can change that per tool, and later refreshes keep the choice. Other tools default to not needing approval. A caller that can't pause (for example `POST /api/v1/tools/{id}/execute`, which a person runs directly) is not affected; any other code path refuses to run such a tool.
 

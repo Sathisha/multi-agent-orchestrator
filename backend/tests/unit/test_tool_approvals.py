@@ -229,7 +229,6 @@ def factory(async_engine):
 @pytest.fixture
 def approval_env(monkeypatch, factory):
     settings = get_settings()
-    monkeypatch.setattr(settings.agent_runtime, "native_tools", True)
     monkeypatch.setattr(settings.tool_approval, "allow_self_approval", True)
     FakeRegistry.calls = []
     with patch("shared.services.tool_executor.ToolRegistryService", FakeRegistry), \

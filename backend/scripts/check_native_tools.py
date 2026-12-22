@@ -20,8 +20,8 @@ Environment (a provider is skipped when its variables are missing):
     OLLAMA_BASE_URL                                 OLLAMA_MODEL (llama3.2)
 
 Set OLLAMA_NO_TOOLS_MODEL (for example gemma3) to also check that a model
-without tool support is reported as such, which is what makes agent runs fall
-back to prompt-based tool selection.
+without tool support is reported as such, which is what makes agent runs fail
+with a message that says so.
 
 Exit code 0 when every provider that ran passed.
 """

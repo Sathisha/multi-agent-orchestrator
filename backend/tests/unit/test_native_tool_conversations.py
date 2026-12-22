@@ -9,7 +9,7 @@ the shape each API returns. They check what the live APIs are strict about:
 - Gemini 3+ gets each call's thought signature back (it answers HTTP 400 without);
 - the last allowed step switches tools off in the provider's own way;
 - "this model can't take tools" errors become LLMToolsNotSupportedError,
-  which makes the executor fall back to prompt-based tool selection.
+  which makes the executor fail the run with a clear message.
 """
 
 import base64
