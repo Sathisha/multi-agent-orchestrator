@@ -33,7 +33,7 @@ UI -> UI: Basic Validation
 == Step 3: LLM Model Selection ==
 
 UI --> Dev: Show LLM Model Dropdown
-Dev -> UI: Select LLM Model\n(e.g., "gpt-4")
+Dev -> UI: Select LLM Model\n(e.g., "gpt-6-luna")
 UI --> Dev: Show Model Parameters:\n- Temperature (0.0-2.0)\n- Max Tokens\n- Top P
 Dev -> UI: Configure:\n- Temperature: 0.7\n- Max Tokens: 2000
 

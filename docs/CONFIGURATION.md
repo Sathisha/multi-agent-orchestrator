@@ -97,6 +97,12 @@ Choose another model for the agent, or remove its tools. Agents without tools ru
 
 Azure OpenAI deployments are called with API version `2024-10-21`; the `2023-05-15` version used before has no tool calling.
 
+**OpenAI and Anthropic models.** Three things depend on the model or endpoint:
+
+- **Temperature** is only sent to models that take one: OpenAI's GPT-4 family and Claude 4.6 and earlier. Newer models reject a custom value, so an agent's temperature has no effect on them.
+- **`max_tokens` includes reasoning.** Newer models think before they answer. If a run uses up `max_tokens` before any answer, or the model declines the request, the run goes to the agent's fallback model, or fails with an error that says so. Raise `max_tokens` (up to 128000) for such an agent.
+- **OpenAI is called through its Responses API**, which GPT-6 models need for tools, with `store: false`. If `OPENAI_BASE_URL` points at another server (LM Studio, vLLM), Chat Completions is used instead.
+
 To check tool calling against your own models before relying on it, run `backend/scripts/check_native_tools.py` with the providers' keys in the environment (instructions at the top of the file). It makes a short two-tool conversation per provider and reports pass or fail.
 
 ## Tool approvals

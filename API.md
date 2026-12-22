@@ -101,7 +101,7 @@ Status is one of `pending`, `running`, `paused`, `completed`, `failed`, `cancell
 ```bash
 curl -X POST http://localhost:8001/api/v1/llm-models/ \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
-  -d '{"name": "gpt-4o", "provider": "openai", "api_key": "sk-..."}'
+  -d '{"name": "gpt-6-luna", "provider": "openai", "api_key": "sk-..."}'
 ```
 
 The key is stored encrypted and is never returned. `GET /llm-models/discover-ollama` lists local Ollama models; `POST /llm-models/test` tries a model. Creating, changing and deleting models needs `system.configure`.

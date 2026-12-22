@@ -200,7 +200,8 @@ class AgentRuntime:
                 )
 
             state.transcript.append(
-                LLMMessage(role="assistant", content=response.content or "", tool_calls=response.tool_calls)
+                LLMMessage(role="assistant", content=response.content or "", tool_calls=response.tool_calls,
+                           provider_state=response.provider_state)
             )
             state.pending_calls = list(response.tool_calls)
 

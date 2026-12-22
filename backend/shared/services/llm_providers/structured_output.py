@@ -5,7 +5,8 @@ each provider's own JSON-schema mode:
 
 | Provider            | Request field                                                     |
 |---------------------|-------------------------------------------------------------------|
-| OpenAI, Azure OpenAI| ``response_format = {"type": "json_schema", "json_schema": {...}}`` |
+| OpenAI              | ``text = {"format": {"type": "json_schema", ...}}``               |
+| Azure OpenAI, OpenAI-compatible | ``response_format = {"type": "json_schema", "json_schema": {...}}`` |
 | Anthropic           | ``output_config = {"format": {"type": "json_schema", "schema": ...}}`` |
 | Gemini              | ``response_mime_type="application/json"``, ``response_json_schema`` |
 | Ollama              | ``format = <schema>``                                             |
@@ -125,17 +126,24 @@ def close_objects(schema: Dict[str, Any]) -> Dict[str, Any]:
 # --- Provider request fields ---------------------------------------------------
 
 def apply_openai_output_params(params: Dict[str, Any], request: Any) -> None:
-    """OpenAI and Azure OpenAI chat completions."""
+    """Chat Completions: Azure OpenAI and OpenAI-compatible servers."""
     schema = getattr(request, "output_schema", None)
-    if not schema:
-        return
-    params["response_format"] = {
-        "type": "json_schema",
-        "json_schema": {
-            "name": schema_name(getattr(request, "output_schema_name", None)),
-            "schema": schema,
-            "strict": is_strict_compatible(schema),
-        },
+    if schema:
+        params["response_format"] = {"type": "json_schema", "json_schema": _openai_schema(request, schema)}
+
+
+def apply_responses_output_params(params: Dict[str, Any], request: Any) -> None:
+    """OpenAI's Responses API."""
+    schema = getattr(request, "output_schema", None)
+    if schema:
+        params["text"] = {"format": {"type": "json_schema", **_openai_schema(request, schema)}}
+
+
+def _openai_schema(request: Any, schema: Dict[str, Any]) -> Dict[str, Any]:
+    return {
+        "name": schema_name(getattr(request, "output_schema_name", None)),
+        "schema": schema,
+        "strict": is_strict_compatible(schema),
     }
 
 

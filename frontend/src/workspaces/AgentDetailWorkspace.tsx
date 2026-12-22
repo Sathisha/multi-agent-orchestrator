@@ -72,7 +72,7 @@ const AgentDetailWorkspace: React.FC = () => {
     const [name, setName] = useState('')
     const [description, setDescription] = useState('')
     const [systemPrompt, setSystemPrompt] = useState('')
-    const [model, setModel] = useState('gpt-4')
+    const [model, setModel] = useState('gpt-6-luna')
     const [temperature, setTemperature] = useState(0.7)
     const [maxTokens, setMaxTokens] = useState(2000)
     const [fallbackModel, setFallbackModel] = useState('')
@@ -149,7 +149,7 @@ const AgentDetailWorkspace: React.FC = () => {
         setSystemPrompt(data.system_prompt || '')
         setStatus((data.status || 'draft') as AgentStatus)
         // Use model from config or fallback
-        setModel(data.config?.model || data.config?.model_name || 'gpt-4')
+        setModel(data.config?.model || data.config?.model_name || 'gpt-6-luna')
         setFallbackModel(data.config?.fallback_model?.model_name || '')
         setTokenBudget(data.config?.max_total_tokens ? String(data.config.max_total_tokens) : '')
         setCostBudget(data.config?.max_cost_usd ? String(data.config.max_cost_usd) : '')
@@ -204,7 +204,7 @@ const AgentDetailWorkspace: React.FC = () => {
 
         // Only if absolutely nothing found and not loading, show fallback
         if (models.length === 0 && !isLoadingConfigured && !isLoadingOllama) {
-            addModel('gpt-4', 'GPT-4 (Default/Fallback)', 'openai', 'Default');
+            addModel('gpt-6-luna', 'GPT-6 Luna (Default/Fallback)', 'openai', 'Default');
         }
 
         return models;

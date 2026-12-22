@@ -84,8 +84,31 @@ def _parse_arguments(raw: Union[str, Dict[str, Any], None], tool_name: str) -> D
     return parsed if isinstance(parsed, dict) else {"_value": parsed}
 
 
+def reasoning_state(provider: str, model: str, items: List[Any], reasoning_types: Tuple[str, ...]) -> Optional[Dict[str, Any]]:
+    """``LLMResponse.provider_state`` for a turn: its raw items, if it holds reasoning.
+
+    Reasoning models expect their (signed or encrypted) reasoning back with the
+    tool results, in its original place, so the turn is kept whole and JSON-safe.
+    """
+    if not any(getattr(item, "type", None) in reasoning_types for item in items or []):
+        return None
+    return {
+        "provider": provider,
+        "model": model,
+        "items": [item.to_dict(mode="json", exclude_none=True) for item in items],
+    }
+
+
+def _own_items(msg: Any, provider: str, model: Optional[str]) -> Optional[List[Dict[str, Any]]]:
+    """The raw items of an assistant turn, if this same model wrote it (a run can switch to its fallback)."""
+    state = getattr(msg, "provider_state", None) or {}
+    if state.get("provider") == provider and state.get("model") == model:
+        return state.get("items") or None
+    return None
+
+
 # --------------------------------------------------------------------------
-# OpenAI / Azure OpenAI (Chat Completions)
+# OpenAI-compatible servers / Azure OpenAI (Chat Completions)
 # --------------------------------------------------------------------------
 
 def to_openai_tools(tools: List[ToolDefinition]) -> List[Dict[str, Any]]:
@@ -148,6 +171,71 @@ def from_openai_message(message: Any) -> List[ToolCall]:
 
 
 # --------------------------------------------------------------------------
+# OpenAI (Responses API)
+# --------------------------------------------------------------------------
+
+def to_responses_input(messages: List[Any], model: str) -> List[Dict[str, Any]]:
+    """Map LLMMessage objects to Responses API input items."""
+    out: List[Dict[str, Any]] = []
+    for msg in messages:
+        if msg.role == "tool":
+            out.append({"type": "function_call_output", "call_id": msg.tool_call_id, "output": msg.content})
+            continue
+        if msg.role == "assistant" and msg.tool_calls:
+            items = _own_items(msg, "openai", model)
+            if items:
+                out.extend(items)
+                continue
+            if msg.content:
+                out.append({"role": "assistant", "content": msg.content})
+            out.extend(
+                {"type": "function_call", "call_id": c.id, "name": c.name, "arguments": json.dumps(c.arguments)}
+                for c in msg.tool_calls
+            )
+            continue
+        out.append({"role": msg.role, "content": msg.content})
+    return out
+
+
+def apply_responses_tool_params(params: Dict[str, Any], request: Any) -> None:
+    """Add tools and tool_choice to a Responses API request."""
+    if not request.tools:
+        return
+    params["tools"] = [
+        {
+            "type": "function",
+            "name": t.name,
+            "description": t.description,
+            "parameters": t.input_schema,
+            # Unset means "strict if possible" here, which would make optional arguments required.
+            "strict": False,
+        }
+        for t in request.tools
+    ]
+    if request.tool_choice:
+        params["tool_choice"] = request.tool_choice
+
+
+def from_responses_output(output: Optional[List[Any]]) -> Tuple[str, List[ToolCall], bool]:
+    """Read (text, tool calls, whether the model refused) from Responses API output items."""
+    text = ""
+    calls: List[ToolCall] = []
+    refused = False
+    for item in output or []:
+        if item.type == "function_call":
+            calls.append(
+                ToolCall(id=item.call_id, name=item.name, arguments=_parse_arguments(item.arguments, item.name))
+            )
+        elif item.type == "message":
+            for part in item.content or []:
+                if part.type == "output_text":
+                    text += part.text
+                elif part.type == "refusal":
+                    refused = True
+    return text, calls, refused
+
+
+# --------------------------------------------------------------------------
 # Anthropic (Messages API)
 # --------------------------------------------------------------------------
 
@@ -164,11 +252,12 @@ def to_anthropic_tool_choice(choice: Optional[str]) -> Optional[Dict[str, Any]]:
     )
 
 
-def to_anthropic_messages(messages: List[Any]) -> Tuple[Optional[str], List[Dict[str, Any]]]:
+def to_anthropic_messages(messages: List[Any], model: Optional[str] = None) -> Tuple[Optional[str], List[Dict[str, Any]]]:
     """Map LLMMessage objects to (system, messages) for the Messages API.
 
     System messages are joined into the system prompt. Tool results become
     ``tool_result`` blocks in a user turn; consecutive results share one turn.
+    Turns that ``model`` wrote with thinking go back as they came.
     """
     system_parts: List[str] = []
     out: List[Dict[str, Any]] = []
@@ -189,6 +278,10 @@ def to_anthropic_messages(messages: List[Any]) -> Tuple[Optional[str], List[Dict
             continue
 
         if msg.role == "assistant" and msg.tool_calls:
+            own = _own_items(msg, "anthropic", model)
+            if own:
+                out.append({"role": "assistant", "content": own})
+                continue
             blocks: List[Dict[str, Any]] = []
             if msg.content:
                 blocks.append({"type": "text", "text": msg.content})
