@@ -16,6 +16,7 @@ Agents remember earlier conversations through semantic memory: each exchange is 
 - `backend/shared/services/memory_manager.py` stores vectors in ChromaDB (embedded client, files under `MEMORY_VECTOR_DB_PATH`) and metadata in PostgreSQL.
 - `AgentExecutorService` asks for the closest memories to the (screened) user message, adds them to the system prompt inside an untrusted-data block, and stores the new exchange at the end of the run.
 - Each agent has one Chroma collection, `agent_<agent_id>`. Memories stored before multi-tenancy was removed are in `tenant_<t>_agent_<agent_id>`; the backend renames that collection the first time the agent uses memory, or you can rename them all at once with `scripts/migrate_memory_collections.py` (see [UPGRADING.md](UPGRADING.md)).
+- Deleting an agent keeps its memories; they are no longer used. Clear them first if they should be erased, or afterwards with `DELETE /{agent_id}/memories`.
 - Deleting a memory removes its vector first and then its database row. If the vector store can't be reached, the API answers 503 and nothing is deleted, so a deleted memory can never still be recalled.
 
 ## API

@@ -9,7 +9,7 @@ from sqlalchemy import select
 
 async def main():
     async with get_database_session() as session:
-        result = await session.execute(select(Chain))
+        result = await session.execute(select(Chain).where(Chain.is_deleted.is_(False)))
         chains = result.scalars().all()
         print('Existing workflows:')
         for c in chains:
