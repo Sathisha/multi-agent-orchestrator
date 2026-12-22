@@ -21,6 +21,8 @@ import {
 } from '@mui/icons-material'
 import { Node } from 'reactflow'
 import { Agent } from '../../api/agents'
+import type { StepInputField } from '../../utils/stepInput'
+import InputFieldsEditor, { tidyFields } from './InputFieldsEditor'
 
 interface NodeConfigPanelProps {
     node: Node | null
@@ -39,6 +41,7 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
     const [instructions, setInstructions] = useState('')
     const [onReject, setOnReject] = useState<'stop' | 'continue'>('stop')
     const [timeoutHours, setTimeoutHours] = useState('')
+    const [fields, setFields] = useState<StepInputField[]>([])
 
     useEffect(() => {
         if (node) {
@@ -53,6 +56,7 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
             setRetryDelay(config.retryDelay || 1)
             setInstructions(config.instructions || '')
             setOnReject(config.on_reject === 'continue' ? 'continue' : 'stop')
+            setFields(Array.isArray(config.fields) ? config.fields : [])
             setTimeoutHours(config.timeout_hours == null ? '' : String(config.timeout_hours))
         }
     }, [node])
@@ -61,7 +65,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
         return null
     }
 
-    const isApprovalNode = node.data.nodeType === 'approval'
+    const isInputNode = node.data.nodeType === 'input'
+    // Both wait for a person and share these settings
+    const isPersonNode = node.data.nodeType === 'approval' || isInputNode
 
     const applyChanges = () => {
         const selectedAgent = agents.find(a => a.id === selectedAgentId)
@@ -72,13 +78,14 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                 ...node.data,
                 label,
                 description,
-                ...(isApprovalNode ? {
+                ...(isPersonNode ? {
                     config: {
                         ...node.data.config,
                         instructions: instructions.trim(),
                         on_reject: onReject,
                         // Empty means the server's default
                         timeout_hours: hours === '' ? undefined : Number(hours),
+                        ...(isInputNode ? { fields: tidyFields(fields) } : {}),
                     }
                 } : {
                     agentId: selectedAgentId || undefined,
@@ -110,8 +117,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
             sx={{
                 width: 350,
                 height: '100%',
-                borderLeft: '1px solid #e0e0e0',
-                backgroundColor: '#fafafa',
+                borderLeft: '1px solid',
+                borderColor: 'divider',
+                backgroundColor: 'background.paper',
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden'
@@ -124,8 +132,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                     display: 'flex',
                     alignItems: 'center',
                     justifyContent: 'space-between',
-                    borderBottom: '1px solid #e0e0e0',
-                    backgroundColor: '#fff'
+                    borderBottom: '1px solid',
+                    borderColor: 'divider',
+                    backgroundColor: 'background.paper'
                 }}
             >
                 <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
@@ -193,22 +202,23 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                         </FormControl>
                     )}
 
-                    {isApprovalNode && (
+                    {isPersonNode && (
                         <>
+                            {isInputNode && <InputFieldsEditor fields={fields} onChange={setFields} />}
                             <TextField
-                                label="Instructions for the reviewer"
+                                label={isInputNode ? 'Instructions for the person' : 'Instructions for the reviewer'}
                                 fullWidth
                                 multiline
                                 rows={3}
                                 size="small"
                                 value={instructions}
                                 onChange={(e) => setInstructions(e.target.value)}
-                                placeholder="What should the reviewer check?"
+                                placeholder={isInputNode ? 'What do you need from them?' : 'What should the reviewer check?'}
                                 sx={{ mb: 2 }}
                             />
                             <TextField
                                 select
-                                label="If rejected or expired"
+                                label={isInputNode ? 'If declined or expired' : 'If rejected or expired'}
                                 fullWidth
                                 size="small"
                                 value={onReject}
@@ -248,7 +258,7 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                 </Box>
 
                 {/* Advanced Settings */}
-                {!isApprovalNode && <Accordion defaultExpanded={false} elevation={0}>
+                {!isPersonNode && <Accordion defaultExpanded={false} elevation={0}>
                     <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                         <Typography variant="subtitle2" fontWeight="bold">
                             Advanced Settings
@@ -301,8 +311,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
             <Box
                 sx={{
                     p: 2,
-                    borderTop: '1px solid #e0e0e0',
-                    backgroundColor: '#fff',
+                    borderTop: '1px solid',
+                    borderColor: 'divider',
+                    backgroundColor: 'background.paper',
                     display: 'flex',
                     gap: 1,
                     justifyContent: 'flex-end'

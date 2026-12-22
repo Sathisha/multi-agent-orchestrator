@@ -12,10 +12,11 @@ export const listToolApprovals = (
 ): Promise<Schemas['ToolApprovalListResponse']> =>
     api.get('/api/v1/tool-approvals', { query: { ...(status ? { status } : {}), limit, offset } })
 
-export const approveToolCall = (id: string, reason?: string): Promise<ToolApproval> =>
+/** `values` are the answers to a workflow input step, by field name. */
+export const approveToolCall = (id: string, reason?: string, values?: Record<string, unknown>): Promise<ToolApproval> =>
     api.post('/api/v1/tool-approvals/{approval_id}/approve', {
         path: { approval_id: id },
-        body: reason ? { reason } : {},
+        body: { ...(reason ? { reason } : {}), ...(values ? { values } : {}) },
     })
 
 export const rejectToolCall = (id: string, reason?: string): Promise<ToolApproval> =>

@@ -27,7 +27,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    op.execute("DELETE FROM tool_approvals WHERE kind = 'workflow_step'")
+    op.execute("DELETE FROM tool_approvals WHERE kind <> 'tool_call'")
     op.alter_column('tool_approvals', 'agent_execution_id', existing_type=sa.String(length=64), nullable=False)
     op.drop_column('tool_approvals', 'instructions')
     op.drop_column('tool_approvals', 'kind')

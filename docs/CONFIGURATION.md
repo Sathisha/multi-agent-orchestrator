@@ -127,7 +127,7 @@ Tools discovered on an MCP server need approval by default unless the server mar
 | `TOOL_APPROVAL_TIMEOUT_HOURS` | `24` | Hours a call waits before it counts as rejected (`expired`). `0` means it waits until someone decides. |
 | `TOOL_APPROVAL_ALLOW_SELF_APPROVAL` | `true` | Whether the user who started the run may decide its calls. Set `false` to require a second person. |
 
-Both settings also apply to approval steps in workflows; a step can set its own expiry.
+Both settings also apply to approval and input steps in workflows; a step can set its own expiry.
 
 Every request and decision is written to the audit log (`tool_approval_requested`, `tool_approval_decided`; arguments are recorded as a SHA-256 hash only), and the `tool_executed` record of an approved call carries `approval_id` and `approved_by`.
 
@@ -142,6 +142,20 @@ A workflow can have a step of type `approval`: it waits there until someone with
 | `timeout_hours` | `TOOL_APPROVAL_TIMEOUT_HOURS` | Hours until the step expires; `0` waits until someone decides. |
 
 The step passes its input on and adds `approval`: `{"decision": "approved" | "rejected" | "expired", "reason", "decided_by", "decided_at"}`. With `on_reject: continue`, put a condition on the outgoing edges (field `approval.decision`, equals `approved` or `rejected`); an edge without a condition is followed whatever the decision.
+
+### Input steps in workflows
+
+A step of type `input` waits until someone with `tool.approve` fills in its fields. It shows on the same page and API (`kind` is `workflow_input`, `input_fields` the form) and takes the same config as an approval step, where `on_reject` applies when the person declines, plus:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `fields` | required | 1 to 20 fields, each `{"name", "label", "type", "required", "options", "default"}`. `type` is `text` (default), `multiline`, `number`, `boolean` or `select` (needs `options`). Only `name` is required: letters, digits and `_`; `approval` is reserved. |
+
+A field named like a key of the data that reached the step starts with that value, if it fits the field's type, and the answer replaces it. That is how a person edits something: a `multiline` field called `content` edits the answer of the agent before it.
+
+Answer over the API with `POST /api/v1/tool-approvals/{id}/approve` and `{"values": {"name": answer}}`. A field left out keeps its default, `null` clears it, and answers that don't fit get a 422 while the step keeps waiting.
+
+The step passes its input on with the answers added under their names, so edges can route on them, and `approval` as above with `answers` in it. An agent reads only the `message` (or `input`) of its data when there is one, so the other answers are added below that message for the next agent. The answers are stored with the request and in the run's results; the audit log keeps only their SHA-256 hash.
 
 ## MCP servers
 

@@ -16,7 +16,8 @@ Flow:
 
 An approval step in a workflow (chain node of type ``approval``) uses the same
 table, permission, expiry and resume: ``create_step_request`` records it and
-the chain orchestrator routes on the decision.
+the chain orchestrator routes on the decision. An input step (type ``input``)
+does too: approving it means answering its fields, declining is a rejection.
 
 Everything is in the database, so paused runs survive a restart, and
 ``resume_decided_runs`` (run by the lifecycle monitor) picks up decisions
@@ -39,6 +40,7 @@ from ..models.tool_approval import (
     ToolApprovalStatus,
     arguments_hash,
 )
+from ..schemas.step_input import StepInputError, StepInputField, check_answers, prefill
 from .agent_runtime import ToolApprovalRequired
 
 logger = logging.getLogger(__name__)
@@ -68,7 +70,9 @@ def _now() -> datetime:
 
 def approval_summary(approval: ToolApproval) -> Dict[str, Any]:
     """What a paused run's output says about the call it waits for."""
+    fields = approval.input_fields
     return {
+        **({"input_fields": [f.model_dump(mode="json") for f in fields]} if fields is not None else {}),
         "id": str(approval.id),
         "kind": approval.kind,
         "tool_name": approval.tool_name,
@@ -82,17 +86,22 @@ def approval_summary(approval: ToolApproval) -> Dict[str, Any]:
 def describe_waiting(approvals: List[Dict[str, Any]]) -> str:
     """What a paused run waits for, from its approval summaries.
     Completes the sentence "waiting for ..."."""
-    steps = sorted({
-        a.get("tool_name") or "a step" for a in approvals if a.get("kind") == ApprovalKind.WORKFLOW_STEP.value
-    })
-    tools = sorted({
-        a.get("tool_name") or "a tool" for a in approvals if a.get("kind") != ApprovalKind.WORKFLOW_STEP.value
-    })
+    def names(kind: ApprovalKind, fallback: str) -> List[str]:
+        return sorted({
+            a.get("tool_name") or fallback for a in approvals
+            if a.get("kind", ApprovalKind.TOOL_CALL.value) == kind.value
+        })
+
+    tools = names(ApprovalKind.TOOL_CALL, "a tool")
+    steps = names(ApprovalKind.WORKFLOW_STEP, "a step")
+    inputs = names(ApprovalKind.WORKFLOW_INPUT, "a step")
     parts = []
-    if tools or not steps:
+    if tools or not (steps or inputs):
         parts.append(f"approval to run {', '.join(tools) or 'a tool'}")
     if steps:
         parts.append(f"approval at the workflow step {', '.join(steps)}")
+    if inputs:
+        parts.append(f"input at the workflow step {', '.join(inputs)}")
     return " and ".join(parts)
 
 
@@ -182,13 +191,18 @@ class ToolApprovalService:
 
     async def create_step_request(self, *, label: str, data: Dict[str, Any], instructions: Optional[str],
                                   chain_execution_id: Any, chain_node_id: str, user_id: Any,
-                                  timeout_hours: Optional[float] = None) -> ToolApproval:
-        """Record a workflow approval step waiting for a person. Commits with the
-        caller's next commit. ``timeout_hours`` None uses the global setting, 0 never expires."""
+                                  timeout_hours: Optional[float] = None,
+                                  fields: Optional[List[StepInputField]] = None) -> ToolApproval:
+        """Record a workflow approval step waiting for a person, or an input step
+        when ``fields`` are given. Commits with the caller's next commit.
+        ``timeout_hours`` None uses the global setting, 0 never expires."""
+        state = {}
+        if fields is not None:
+            state["fields"] = [f.model_dump(mode="json") for f in prefill(fields, data)]
         hours = get_settings().tool_approval.timeout_hours if timeout_hours is None else timeout_hours
         return await self._add_request(ToolApproval(
             id=uuid.uuid4(),
-            kind=ApprovalKind.WORKFLOW_STEP.value,
+            kind=(ApprovalKind.WORKFLOW_STEP if fields is None else ApprovalKind.WORKFLOW_INPUT).value,
             status=ToolApprovalStatus.PENDING.value,
             tool_name=label,
             instructions=instructions or None,
@@ -199,14 +213,14 @@ class ToolApprovalService:
             requested_by=_uuid_or_none(user_id),
             created_by=_uuid_or_none(user_id),
             expires_at=_now() + timedelta(hours=hours) if hours else None,
-            resume_state={},
+            resume_state=state,
         ))
 
     async def _add_request(self, approval: ToolApproval) -> ToolApproval:
         self.session.add(approval)
         self.session.add(self._audit(
             approval, AuditEventType.TOOL_APPROVAL_REQUESTED, approval.requested_by,
-            AuditOutcome.SUCCESS, f"{_subject(approval)} waits for approval",
+            AuditOutcome.SUCCESS, f"{_subject(approval)} waits for {'approval' if approval.input_fields is None else 'input'}",
         ))
         await self.session.flush()
         return approval
@@ -229,8 +243,10 @@ class ToolApprovalService:
         return list(rows.scalars().all()), total
 
     async def decide(self, approval_id: uuid.UUID, user: Any, approve: bool,
-                     reason: Optional[str] = None) -> ToolApproval:
-        """Approve or reject a pending call. The caller then starts resume_run."""
+                     reason: Optional[str] = None, values: Optional[Dict[str, Any]] = None) -> ToolApproval:
+        """Approve or reject a pending call. The caller then starts resume_run.
+
+        ``values`` are the answers to an input step; StepInputError if they don't fit its fields."""
         approval = await self.get(approval_id)
         if approval is None:
             raise ApprovalNotFound()
@@ -244,13 +260,19 @@ class ToolApprovalService:
         ):
             raise ApprovalForbidden("Someone other than the person who started the run has to decide")
 
+        answers: Dict[str, Any] = {}
+        if approve and approval.input_fields is not None:
+            answers["result"] = check_answers(approval.input_fields, values)
+        elif approve and values:
+            raise StepInputError("This request doesn't ask for input")
+
         new_status = ToolApprovalStatus.APPROVED if approve else ToolApprovalStatus.REJECTED
         # Only one decision wins, even with two reviewers clicking at once.
         changed = await self.session.execute(
             update(ToolApproval)
             .where(ToolApproval.id == approval.id, ToolApproval.status == ToolApprovalStatus.PENDING.value)
             .values(status=new_status.value, decided_by=user.id, decided_at=_now(),
-                    decision_reason=(reason or None), updated_by=user.id)
+                    decision_reason=(reason or None), updated_by=user.id, **answers)
             .execution_options(synchronize_session=False)
         )
         if changed.rowcount != 1:
@@ -259,7 +281,10 @@ class ToolApprovalService:
         self.session.add(self._audit(
             approval, AuditEventType.TOOL_APPROVAL_DECIDED, user.id, AuditOutcome.SUCCESS,
             f"{_subject(approval)} {new_status.value}",
-            extra={"decision": new_status.value, "reason": reason or None},
+            extra={
+                "decision": new_status.value, "reason": reason or None,
+                **({"answers_sha256": arguments_hash(answers["result"])} if answers else {}),
+            },
         ))
         await self.session.commit()
         await self.session.refresh(approval)
@@ -333,7 +358,7 @@ class ToolApprovalService:
             correlation_id=approval.agent_execution_id or str(approval.chain_execution_id or ""),
             user_id=user_id,
             source_service="tool_approval",
-            resource_type="workflow" if approval.kind == ApprovalKind.WORKFLOW_STEP.value else "tool",
+            resource_type="workflow" if approval.is_workflow_step else "tool",
             resource_id=str(approval.tool_id) if approval.tool_id else None,
             resource_name=approval.tool_name,
             action="approval_requested" if event == AuditEventType.TOOL_APPROVAL_REQUESTED else "approval_decided",
@@ -346,7 +371,7 @@ class ToolApprovalService:
 
 
 def _subject(approval: ToolApproval) -> str:
-    if approval.kind == ApprovalKind.WORKFLOW_STEP.value:
+    if approval.is_workflow_step:
         return f"Workflow step {approval.tool_name}"
     return f"Tool {approval.tool_name} call"
 

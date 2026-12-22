@@ -2761,6 +2761,10 @@ export interface paths {
         /**
          * Approve Tool Call
          * @description Run the call, or pass the workflow step, and let the paused run continue.
+         *
+         *     A step that asks for input (``kind`` is ``workflow_input``) takes the answers in
+         *     ``values``, by field name. A field left out keeps its default; answers that don't
+         *     fit the fields give a 422 and the step keeps waiting.
          */
         post: operations["approve_tool_call_api_v1_tool_approvals__approval_id__approve_post"];
         delete?: never;
@@ -3357,7 +3361,7 @@ export interface components {
          * ApprovalKind
          * @enum {string}
          */
-        ApprovalKind: "tool_call" | "workflow_step";
+        ApprovalKind: "tool_call" | "workflow_step" | "workflow_input";
         /**
          * AuditEventType
          * @enum {string}
@@ -4061,7 +4065,7 @@ export interface components {
          * @description Types of nodes in a chain.
          * @enum {string}
          */
-        ChainNodeType: "agent" | "condition" | "aggregator" | "parallel_split" | "parallel_join" | "start" | "end" | "approval";
+        ChainNodeType: "agent" | "condition" | "aggregator" | "parallel_split" | "parallel_join" | "start" | "end" | "approval" | "input";
         /**
          * ChainResponse
          * @description Response schema for a chain.
@@ -5112,6 +5116,44 @@ export interface components {
             permissions?: string[] | null;
         };
         /**
+         * StepInputField
+         * @description One question of an input step.
+         */
+        StepInputField: {
+            /**
+             * Name
+             * @description Key of the answer in the step's output. A key of the incoming data makes the field edit that value
+             */
+            name: string;
+            /**
+             * Label
+             * @description What the person sees; the name when empty
+             */
+            label?: string | null;
+            /** @default text */
+            type?: components["schemas"]["StepInputFieldType"];
+            /**
+             * Required
+             * @default false
+             */
+            required?: boolean;
+            /**
+             * Options
+             * @description Choices of a select field
+             */
+            options?: string[];
+            /**
+             * Default
+             * @description Value the form starts with
+             */
+            default?: boolean | number | string | null;
+        };
+        /**
+         * StepInputFieldType
+         * @enum {string}
+         */
+        StepInputFieldType: "text" | "multiline" | "number" | "boolean" | "select";
+        /**
          * SystemStatusResponse
          * @description Response model for system status.
          */
@@ -5222,6 +5264,11 @@ export interface components {
         ToolApprovalDecision: {
             /** Reason */
             reason?: string | null;
+            /**
+             * Values
+             * @description Answers to an input step, by field name. Only used when approving one
+             */
+            values?: Record<string, any> | null;
         };
         /** ToolApprovalListResponse */
         ToolApprovalListResponse: {
@@ -5293,6 +5340,16 @@ export interface components {
             resumed_at?: string | null;
             /** Executed At */
             executed_at?: string | null;
+            /**
+             * Input Fields
+             * @description What an input step asks for
+             */
+            input_fields?: components["schemas"]["StepInputField"][] | null;
+            /**
+             * Input Values
+             * @description The answers given to an input step
+             */
+            input_values?: Record<string, any> | null;
         };
         /**
          * ToolApprovalStatus

@@ -29,6 +29,7 @@ class ChainNodeType(str, Enum):
     START = "start"
     END = "end"
     APPROVAL = "approval"  # pauses the chain until a person approves or rejects
+    INPUT = "input"  # pauses the chain until a person fills in the step's fields
 
 
 class ChainExecutionStatus(str, Enum):

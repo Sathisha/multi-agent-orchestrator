@@ -97,6 +97,11 @@ In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."
 ### ✋ Approval Steps in Workflows
 To have a person check a workflow before it goes on, open the workflow, click **Add Node**, choose **Approval step**, connect it and save. Click the step to set instructions for the reviewer, how long it waits, and what a rejection does: stop the workflow (default) or continue, so that edges can route on `approval.decision`. When a run reaches the step it shows **awaiting_approval**, and the request appears on the **Approvals** page with the data it covers. Reviewers see the number of waiting requests on the **Approvals** icon in the navigation bar. Details: [CONFIGURATION.md](CONFIGURATION.md#approval-steps-in-workflows).
 
+### 📝 Input Steps in Workflows
+To have a person add or edit something halfway through a workflow, choose **Input step** under **Add Node** and list its fields: short or long text, a number, yes or no, or a choice from a list. When a run reaches the step, someone with permission to approve clicks **Answer** on the **Approvals** page, fills in the form, and the run continues with the answers.
+
+To let them edit what the step before produced, name a field after that value: `content` for an agent's answer, `message` for the message the workflow started with. The form then starts with the current text. Declining works like a rejection. Details: [CONFIGURATION.md](CONFIGURATION.md#input-steps-in-workflows).
+
 ### 💵 Cost Budget for a Whole Workflow
 To limit what one run of a workflow can spend, open the workflow, click **Edit Info** and set **Cost budget per run (USD)** (`max_cost_usd` on the workflow in the API; `null` removes it). All agent steps share it, on top of any budget of their own:
 

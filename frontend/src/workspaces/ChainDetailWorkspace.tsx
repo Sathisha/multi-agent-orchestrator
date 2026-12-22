@@ -328,12 +328,17 @@ const ChainDetailWorkspace: React.FC = () => {
     }
 
     // Add a step where the workflow waits for a person
-    const handleAddApprovalStep = () => {
+    const handleAddPersonStep = (nodeType: 'approval' | 'input') => {
         setNodes((nds) => [...nds, {
-            id: `approval-${Date.now()}`,
+            id: `${nodeType}-${Date.now()}`,
             type: 'agentNode',
             position: { x: 250, y: nds.length * 100 + 50 },
-            data: { label: 'Approval', nodeType: 'approval', config: { on_reject: 'stop' } },
+            data: nodeType === 'approval'
+                ? { label: 'Approval', nodeType, config: { on_reject: 'stop' } }
+                : {
+                    label: 'Input', nodeType,
+                    config: { on_reject: 'stop', fields: [{ name: 'message', label: 'Message', type: 'multiline', required: true }] },
+                },
         }])
         setAddNodeDialogOpen(false)
     }
@@ -568,10 +573,16 @@ const ChainDetailWorkspace: React.FC = () => {
                 <DialogTitle>Add Node</DialogTitle>
                 <DialogContent>
                     <List>
-                        <ListItemButton onClick={handleAddApprovalStep} divider>
+                        <ListItemButton onClick={() => handleAddPersonStep('approval')} divider>
                             <ListItemText
                                 primary="Approval step"
                                 secondary="The workflow waits here until a person approves or rejects"
+                            />
+                        </ListItemButton>
+                        <ListItemButton onClick={() => handleAddPersonStep('input')} divider>
+                            <ListItemText
+                                primary="Input step"
+                                secondary="The workflow waits here until a person fills in or edits the fields you choose"
                             />
                         </ListItemButton>
                         {agents.map((agent) => (
