@@ -186,6 +186,18 @@ class GuardrailsSettings(BaseSettings):
     )
     openai_moderation_model: str = Field(default="omni-moderation-latest")
     openai_base_url: str = Field(default="https://api.openai.com/v1")
+    injection_classifier: str = Field(
+        default="none",
+        description="Prompt-injection classifier for retrieved documents, memories and tool results: "
+        "prompt_guard or none (rule pre-filter only)",
+    )
+    prompt_guard_url: str = Field(
+        default="http://prompt-guard:80",
+        description="Text Embeddings Inference server that serves Llama Prompt Guard 2",
+    )
+    prompt_guard_threshold: float = Field(
+        default=0.5, gt=0, le=1, description="Malicious score from which a text counts as prompt injection"
+    )
     timeout_seconds: float = Field(default=15.0, description="Per-check classifier timeout")
     pii_mode: str = Field(default="redact", description="Default PII handling: redact, block or allow")
     policy_version: str = Field(default="2026-12-06.1", description="Recorded with every guardrail decision")

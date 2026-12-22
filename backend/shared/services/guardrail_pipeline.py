@@ -12,6 +12,7 @@ Every agent run passes through three checkpoints:
 Checks run through providers that implement :class:`GuardrailProvider`. The
 default stack is a fast, high-precision rule pre-filter followed by a real
 safety classifier (Llama Guard via Ollama, or the OpenAI moderation API).
+Llama Prompt Guard 2 can be added for the ``CONTEXT`` stage.
 
 The pipeline fails closed: a provider that errors or times out produces a
 ``BLOCK`` decision, never "valid by default".
@@ -385,6 +386,91 @@ class OpenAIModerationProvider(GuardrailProvider):
         return GuardrailVerdict(self.name, GuardrailAction.BLOCK, cats, f"flagged: {', '.join(cats)}")
 
 
+# Prompt Guard 2 reads at most 512 tokens. Text is cut into overlapping windows that
+# normally fit; the server refuses one that doesn't, and it is then halved.
+PROMPT_GUARD_WINDOW_CHARS = 1200
+PROMPT_GUARD_OVERLAP_CHARS = 200
+PROMPT_GUARD_BATCH_SIZE = 8
+_PROMPT_GUARD_MIN_WINDOW_CHARS = 100
+
+# Meta publishes the model without label names, so a server may show the raw class index.
+_PROMPT_GUARD_MALICIOUS_LABELS = {"MALICIOUS", "LABEL_1"}
+_PROMPT_GUARD_BENIGN_LABELS = {"BENIGN", "LABEL_0"}
+
+
+def split_windows(text: str, size: int = PROMPT_GUARD_WINDOW_CHARS,
+                  overlap: int = PROMPT_GUARD_OVERLAP_CHARS) -> List[str]:
+    """Cut text into overlapping windows, so an attack on a boundary is whole in one of them."""
+    step = size - overlap
+    return [text[i:i + size] for i in range(0, max(len(text) - overlap, 1), step)]
+
+
+def parse_prompt_guard(predictions: Any) -> float:
+    """Return the malicious probability from one /predict result. Raises on anything unexpected."""
+    scores = {str(p["label"]).upper(): float(p["score"]) for p in predictions}
+    malicious = [v for k, v in scores.items() if k in _PROMPT_GUARD_MALICIOUS_LABELS]
+    if len(malicious) != 1 or len(scores) != 2 or not (scores.keys() & _PROMPT_GUARD_BENIGN_LABELS):
+        raise ValueError(f"unexpected Prompt Guard labels: {sorted(scores)}")
+    if not 0.0 <= malicious[0] <= 1.0:  # also catches NaN
+        raise ValueError(f"unexpected Prompt Guard score: {malicious[0]}")
+    return malicious[0]
+
+
+class PromptGuardProvider(GuardrailProvider):
+    """Meta Llama Prompt Guard 2 served by Hugging Face Text Embeddings Inference.
+
+    Looks for injected instructions in retrieved documents, memories and tool results.
+    """
+
+    name = "prompt_guard"
+    stages = (GuardrailStage.CONTEXT,)
+
+    def __init__(self, base_url: str, threshold: float = 0.5, timeout: float = 15.0,
+                 client: Optional[httpx.AsyncClient] = None):
+        self.base_url = base_url.rstrip("/")
+        self.threshold = threshold
+        self.timeout = timeout
+        self._client = client
+
+    async def check(self, text: str, stage: GuardrailStage, policy: GuardrailPolicy) -> GuardrailVerdict:
+        windows = [w for w in split_windows(text) if w.strip()]
+        client = self._client or httpx.AsyncClient(timeout=self.timeout)
+        try:
+            for start in range(0, len(windows), PROMPT_GUARD_BATCH_SIZE):
+                score = await self._max_score(client, windows[start:start + PROMPT_GUARD_BATCH_SIZE])
+                if score >= self.threshold:
+                    return GuardrailVerdict(
+                        self.name, GuardrailAction.BLOCK, ["prompt_injection"],
+                        f"prompt injection score {score:.2f} (threshold {self.threshold:.2f})",
+                    )
+        finally:
+            if self._client is None:
+                await client.aclose()
+        return GuardrailVerdict(self.name, GuardrailAction.ALLOW)
+
+    async def _max_score(self, client: httpx.AsyncClient, windows: List[str]) -> float:
+        """Highest malicious score of the windows, splitting any the server finds too long."""
+        resp = await client.post(
+            f"{self.base_url}/predict",
+            # truncate=False: an over-long window must be refused, not cut short unnoticed.
+            json={"inputs": [[w] for w in windows], "truncate": False},
+            timeout=self.timeout,
+        )
+        if resp.status_code in (413, 422):
+            # The server refuses the whole batch when one window is over the token limit
+            # (422 in the code of Text Embeddings Inference 1.10, 413 in its API docs).
+            if len(windows) > 1:
+                return max([await self._max_score(client, [w]) for w in windows])
+            if len(windows[0]) > _PROMPT_GUARD_MIN_WINDOW_CHARS:
+                half = len(windows[0]) // 2
+                return await self._max_score(client, split_windows(windows[0], half + half // 4, half // 4))
+        resp.raise_for_status()
+        results = resp.json()
+        if len(results) != len(windows):
+            raise ValueError(f"Prompt Guard returned {len(results)} results for {len(windows)} inputs")
+        return max(parse_prompt_guard(r) for r in results)
+
+
 # ---------------------------------------------------------------------------
 # Pipeline
 # ---------------------------------------------------------------------------
@@ -474,6 +560,13 @@ def build_guardrail_pipeline(settings=None, audit_sink: Optional[AuditSink] = No
         settings = get_settings().guardrails
 
     providers: List[GuardrailProvider] = [RuleBasedPrefilter()]
+    injection_classifier = (settings.injection_classifier or "").strip().lower()
+    if injection_classifier == "prompt_guard":
+        providers.append(PromptGuardProvider(settings.prompt_guard_url, settings.prompt_guard_threshold,
+                                             settings.timeout_seconds))
+    elif injection_classifier != "none":
+        raise GuardrailConfigError(f"Unknown GUARDRAILS_INJECTION_CLASSIFIER {settings.injection_classifier!r}")
+
     classifier = (settings.classifier or "").strip().lower()
 
     if classifier == "llama_guard":
@@ -491,7 +584,7 @@ def build_guardrail_pipeline(settings=None, audit_sink: Optional[AuditSink] = No
                 "GUARDRAILS_CLASSIFIER=none requires GUARDRAILS_ALLOW_RULES_ONLY=true; "
                 "agent runs are blocked until a classifier is configured"
             )
-        logger.warning("Guardrails running with rule pre-filter only (no classifier). Do not use in production.")
+        logger.warning("Guardrails running with rule pre-filter only (no safety classifier). Do not use in production.")
     else:
         raise GuardrailConfigError(f"Unknown GUARDRAILS_CLASSIFIER {settings.classifier!r}")
 

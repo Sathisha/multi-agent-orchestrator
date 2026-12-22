@@ -1058,6 +1058,7 @@ Machine-readable CycloneDX SBOMs: `make sbom`, and attached to each GitHub relea
 | apache/superset | 3.0.0 | Dashboards | medium | 2026-12-06 | Optional (compose profile extras); admin password from SUPERSET_ADMIN_PASSWORD; used in docker-compose.yml |
 | docker | 29-cli | Docker CLI base for the tool runner, which starts sandbox containers | high | 2026-12-06 | Runner gets the engine socket; keep it on the internal tool-runner network only; used in tool-runner/Dockerfile |
 | fluent/fluentd | v1.16-debian-1 | Log shipping | low | 2026-12-07 | Optional (compose profile logging); nothing reads its output; used in docker-compose.yml |
+| ghcr.io/huggingface/text-embeddings-inference | cpu-1.10.1 | Serves the Llama Prompt Guard 2 prompt-injection classifier | medium | 2026-12-22 | Optional (compose profile prompt-guard); amd64 only; used in docker-compose.yml |
 | keycloak/keycloak | 22.0 | Identity provider | high | 2026-12-06 | Optional (compose profile extras); not used by the backend; used in docker-compose.yml |
 | kong | 3.4 | API gateway | high | 2026-12-06 | Optional (compose profile extras); not used by the frontend; used in docker-compose.yml |
 | nginx | alpine | Serves the frontend | high | 2026-12-06 | used in frontend/Dockerfile |
