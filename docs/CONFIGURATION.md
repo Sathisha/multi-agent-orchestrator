@@ -70,6 +70,12 @@ Guardrails run on every agent run and fail closed. Details in [GUARDRAILS.md](GU
 | `GUARDRAILS_CLASSIFIER` | `llama_guard` | `llama_guard` (local, via Ollama), `openai_moderation` or `none` |
 | `GUARDRAILS_LLAMA_GUARD_MODEL` | `llama-guard3:1b` | Must be pulled into Ollama |
 | `GUARDRAILS_OPENAI_API_KEY` | `OPENAI_API_KEY` | For `openai_moderation` |
+| `GUARDRAILS_INJECTION_CLASSIFIER` | `none` | `prompt_guard` screens retrieved documents, memories and tool results. Needs the `prompt-guard` Compose profile and `HF_TOKEN`; see [GUARDRAILS.md](GUARDRAILS.md#prompt-guard). |
+| `GUARDRAILS_PROMPT_GUARD_MODEL` | `meta-llama/Llama-Prompt-Guard-2-86M` | Model the `prompt-guard` service downloads |
+| `GUARDRAILS_PROMPT_GUARD_URL` | `http://prompt-guard:80` | Prompt Guard server |
+| `GUARDRAILS_PROMPT_GUARD_THRESHOLD` | `0.5` | Malicious score from which an item is dropped |
+| `GUARDRAILS_TIMEOUT_SECONDS` | `15` | Per-check classifier timeout; the run is blocked when it passes |
+| `HF_TOKEN` | empty | Hugging Face read token; only passed to the `prompt-guard` service |
 | `GUARDRAILS_PII_MODE` | `redact` | `redact`, `block` or `allow`; agents can override |
 | `GUARDRAILS_ALLOW_RULES_ONLY` | `false` | Required before `none` is accepted. Local development only. |
 

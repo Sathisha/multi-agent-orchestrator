@@ -2701,7 +2701,7 @@ export interface paths {
         };
         /**
          * Guardrails Status
-         * @description Which classifier and policy version agent runs are checked against.
+         * @description Which classifiers and policy version agent runs are checked against.
          */
         get: operations["guardrails_status_api_v1_guardrails_status_get"];
         put?: never;
@@ -4416,6 +4416,8 @@ export interface components {
         GuardrailsStatusResponse: {
             /** Classifier */
             classifier: string;
+            /** Injection Classifier */
+            injection_classifier: string;
             /** Policy Version */
             policy_version: string;
             /** Pii Mode */

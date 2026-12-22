@@ -8554,7 +8554,7 @@
           "guardrails"
         ],
         "summary": "Guardrails Status",
-        "description": "Which classifier and policy version agent runs are checked against.",
+        "description": "Which classifiers and policy version agent runs are checked against.",
         "operationId": "guardrails_status_api_v1_guardrails_status_get",
         "responses": {
           "200": {
@@ -12887,6 +12887,10 @@
             "type": "string",
             "title": "Classifier"
           },
+          "injection_classifier": {
+            "type": "string",
+            "title": "Injection Classifier"
+          },
           "policy_version": {
             "type": "string",
             "title": "Policy Version"
@@ -12899,6 +12903,7 @@
         "type": "object",
         "required": [
           "classifier",
+          "injection_classifier",
           "policy_version",
           "pii_mode"
         ],

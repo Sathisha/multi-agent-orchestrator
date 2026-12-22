@@ -81,6 +81,11 @@ services:
       - GUARDRAILS_LLAMA_GUARD_MODEL=${GUARDRAILS_LLAMA_GUARD_MODEL:-llama-guard3:1b}
       - GUARDRAILS_OPENAI_API_KEY=${GUARDRAILS_OPENAI_API_KEY:-}
       - GUARDRAILS_PII_MODE=${GUARDRAILS_PII_MODE:-redact}
+      # Prompt-injection classifier for documents, memories and tool results (prompt_guard or none).
+      - GUARDRAILS_INJECTION_CLASSIFIER=${GUARDRAILS_INJECTION_CLASSIFIER:-none}
+      - GUARDRAILS_PROMPT_GUARD_URL=${GUARDRAILS_PROMPT_GUARD_URL:-http://prompt-guard:80}
+      - GUARDRAILS_PROMPT_GUARD_THRESHOLD=${GUARDRAILS_PROMPT_GUARD_THRESHOLD:-0.5}
+      - GUARDRAILS_TIMEOUT_SECONDS=${GUARDRAILS_TIMEOUT_SECONDS:-15}
       # Agent runtime (see docs/CONFIGURATION.md)
       - AGENT_RUNTIME_MAX_STEPS=${AGENT_RUNTIME_MAX_STEPS:-5}
       - AGENT_RUNTIME_MAX_TOOL_CALLS=${AGENT_RUNTIME_MAX_TOOL_CALLS:-10}
@@ -272,6 +277,30 @@ services:
       - ai-agent-network
     restart: always
 
+  # Llama Prompt Guard 2: looks for prompt injection in retrieved documents, memories and
+  # tool results. Optional: start it with --profile prompt-guard, and set HF_TOKEN and
+  # GUARDRAILS_INJECTION_CLASSIFIER=prompt_guard in .env (docs/GUARDRAILS.md). amd64 only.
+  prompt-guard:
+    image: ghcr.io/huggingface/text-embeddings-inference:cpu-1.10.1@sha256:65757d88b73e0a897d63716e4069116e90789b3dd7524dab420133f175e3718f
+    profiles: ["prompt-guard"]
+    container_name: ai-agent-framework-prompt-guard
+    environment:
+      - HF_TOKEN=${HF_TOKEN:-}
+      - GUARDRAILS_PROMPT_GUARD_MODEL=${GUARDRAILS_PROMPT_GUARD_MODEL:-meta-llama/Llama-Prompt-Guard-2-86M}
+    volumes:
+      - prompt_guard_data:/data
+      - ./infrastructure/docker/prompt-guard/start.sh:/start.sh:ro
+    entrypoint: ["/bin/bash", "/start.sh"]
+    healthcheck:
+      test: [ "CMD", "curl", "--fail", "--silent", "http://127.0.0.1:80/health" ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 300s
+    networks:
+      - ai-agent-network
+    restart: unless-stopped
+
   # Prometheus Monitoring
   prometheus:
     image: prom/prometheus:v2.47.0@sha256:c5dd3503828713c4949ae1bccd1d8d69f382c33d441954674a6b78ebe69c3331
@@ -327,6 +356,7 @@ volumes:
   superset_data:
   chroma_data:
   ollama_data:
+  prompt_guard_data:
 
 
 networks:

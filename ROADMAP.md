@@ -18,6 +18,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Approval step for side-effecting tools: the run pauses until someone with `tool.approve` decides, with a timeout
 - Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
+- Optional prompt-injection classifier (Llama Prompt Guard 2) for retrieved documents, memories and tool results, next to the rule pre-filter
 
 **Clean-up and quality**
 - Multi-tenant, billing, BPMN and other dead code removed; schema and seed data only through Alembic
@@ -39,9 +40,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 
 **Runtime**
 - Cost budgets for a whole workflow run (today each step has its own)
-
-**Security**
-- Prompt-injection classifier (Prompt Guard) for retrieved documents and tool results, next to the rule pre-filter
 
 **Quality**
 - More frontend tests

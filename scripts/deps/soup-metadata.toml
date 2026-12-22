@@ -118,6 +118,7 @@ ts-node = { purpose = "Runs the bridge from TypeScript source (the image's start
 "keycloak/keycloak" = { purpose = "Identity provider", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the backend" }
 "kong" = { purpose = "API gateway", risk = "high", reviewed = "2026-12-06", notes = "Optional (compose profile extras); not used by the frontend" }
 "ollama/ollama" = { purpose = "Local model serving", risk = "medium", reviewed = "2026-12-06", notes = "Pinned to a release tag; bump deliberately" }
+"ghcr.io/huggingface/text-embeddings-inference" = { purpose = "Serves the Llama Prompt Guard 2 prompt-injection classifier", risk = "medium", reviewed = "2026-12-22", notes = "Optional (compose profile prompt-guard); amd64 only" }
 "prom/prometheus" = { purpose = "Metrics", risk = "low", reviewed = "2026-12-06" }
 "apache/superset" = { purpose = "Dashboards", risk = "medium", reviewed = "2026-12-06", notes = "Optional (compose profile extras); admin password from SUPERSET_ADMIN_PASSWORD" }
 "fluent/fluentd" = { purpose = "Log shipping", risk = "low", reviewed = "2026-12-07", notes = "Optional (compose profile logging); nothing reads its output" }
