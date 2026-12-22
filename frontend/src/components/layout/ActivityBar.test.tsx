@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 import React from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { renderWithProviders } from '../../test/render'
 import { allows, UserAccess } from '../../auth/permissions'
 
 let access: UserAccess | null = null
@@ -17,18 +18,23 @@ vi.mock('../../context/AuthContext', () => ({
     }),
 }))
 
+const listToolApprovals = vi.hoisted(() => vi.fn())
+vi.mock('../../api/toolApprovals', () => ({ listToolApprovals }))
+
 import ActivityBar from './ActivityBar'
+import { APPROVALS_QUERY_KEY } from '../../hooks/usePendingApprovals'
 import RequirePermission from '../../routes/RequirePermission'
 
 const navLabels = () =>
     Array.from(document.querySelectorAll('[aria-label]')).map(el => el.getAttribute('aria-label'))
 
 const renderBar = () =>
-    render(
-        <MemoryRouter>
-            <ActivityBar onViewChange={() => {}} onToggleSidePanel={() => {}} />
-        </MemoryRouter>
-    )
+    renderWithProviders(<ActivityBar onViewChange={() => {}} onToggleSidePanel={() => {}} />)
+
+beforeEach(() => {
+    listToolApprovals.mockReset()
+    listToolApprovals.mockResolvedValue({ items: [], total: 0 })
+})
 
 afterEach(() => {
     cleanup()
@@ -51,6 +57,30 @@ describe('ActivityBar', () => {
         access = { isSystemAdmin: false, roles: ['service_user'], permissions: ['agent.view', 'tool.approve'] }
         renderBar()
         expect(navLabels()).toContain('Approvals')
+    })
+
+    it('shows a reviewer how many approvals are waiting', async () => {
+        access = { isSystemAdmin: false, roles: ['service_user'], permissions: ['tool.approve'] }
+        listToolApprovals.mockResolvedValue({ items: [], total: 3 })
+        renderBar()
+        expect(await screen.findByLabelText('Approvals (3 waiting)')).toHaveTextContent('3')
+        expect(listToolApprovals).toHaveBeenCalledWith('pending', 1)
+    })
+
+    it('drops the count once the approvals are decided', async () => {
+        access = { isSystemAdmin: false, roles: ['service_user'], permissions: ['tool.approve'] }
+        listToolApprovals.mockResolvedValueOnce({ items: [], total: 1 })
+        const { queryClient } = renderBar()
+        await screen.findByLabelText('Approvals (1 waiting)')
+        // What the Approvals page does after a decision.
+        queryClient.invalidateQueries({ queryKey: APPROVALS_QUERY_KEY })
+        await waitFor(() => expect(navLabels()).toContain('Approvals'))
+    })
+
+    it('does not ask for approvals on behalf of users who cannot decide', () => {
+        access = { isSystemAdmin: false, roles: ['view_user'], permissions: ['agent.view'] }
+        renderBar()
+        expect(listToolApprovals).not.toHaveBeenCalled()
     })
 
     it('shows everything to a system admin', () => {

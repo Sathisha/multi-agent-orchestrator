@@ -1,5 +1,5 @@
 import React from 'react'
-import { Box, IconButton, Tooltip } from '@mui/material'
+import { Badge, Box, IconButton, Tooltip } from '@mui/material'
 import { useNavigate, useLocation } from 'react-router-dom'
 import {
   SmartToy as AgentIcon,
@@ -18,6 +18,7 @@ import {
 } from '@mui/icons-material'
 import { PermissionGuard } from '../PermissionGuard'
 import { ACCESS } from '../../auth/permissions'
+import { usePendingApprovalsCount } from '../../hooks/usePendingApprovals'
 
 interface ActivityBarProps {
   onViewChange: (view: string) => void
@@ -29,6 +30,8 @@ interface MenuItem {
   icon: React.ElementType
   label: string
   path: string
+  /** Shown as a badge when above 0. */
+  waiting?: number
   role?: string
   permission?: string
   requireSuperAdmin?: boolean
@@ -40,6 +43,7 @@ const ActivityBar: React.FC<ActivityBarProps> = ({
 }) => {
   const navigate = useNavigate()
   const location = useLocation()
+  const pendingApprovals = usePendingApprovalsCount()
 
   const menuItems: MenuItem[] = [
     { id: 'agents', icon: AgentIcon, label: 'Agents', path: '/agents', permission: ACCESS.agents.view },
@@ -49,7 +53,7 @@ const ActivityBar: React.FC<ActivityBarProps> = ({
     { id: 'mcp', icon: MCPIcon, label: 'MCP Servers', path: '/mcp', permission: ACCESS.mcp.view },
     { id: 'rag', icon: KnowledgeIcon, label: 'Knowledge Base', path: '/knowledge', permission: ACCESS.knowledge.view },
     { id: 'chat', icon: ChatIcon, label: 'Chat', path: '/chat', permission: ACCESS.chat.view },
-    { id: 'approvals', icon: ApprovalsIcon, label: 'Approvals', path: '/approvals', permission: ACCESS.approvals.view },
+    { id: 'approvals', icon: ApprovalsIcon, label: 'Approvals', path: '/approvals', waiting: pendingApprovals, permission: ACCESS.approvals.view },
     { id: 'vision-test', icon: VisionIcon, label: 'Vision Test', path: '/vision-test', permission: ACCESS.visionTest.view },
     { id: 'monitoring', icon: MonitoringIcon, label: 'Monitoring', path: '/monitoring', permission: ACCESS.monitoring.view },
     { id: 'users', icon: PeopleIcon, label: 'Users', path: '/users', requireSuperAdmin: true },
@@ -98,7 +102,7 @@ const ActivityBar: React.FC<ActivityBarProps> = ({
         const active = isActive(item.path)
 
         const button = (
-          <Tooltip key={item.id} title={item.label} placement="right">
+          <Tooltip key={item.id} title={item.waiting ? `${item.label} (${item.waiting} waiting)` : item.label} placement="right">
             <IconButton
               onClick={() => handleItemClick(item)}
               sx={{
@@ -122,7 +126,9 @@ const ActivityBar: React.FC<ActivityBarProps> = ({
                 },
               }}
             >
-              <Icon />
+              <Badge badgeContent={item.waiting ?? 0} max={99} color="error">
+                <Icon />
+              </Badge>
             </IconButton>
           </Tooltip>
         )
