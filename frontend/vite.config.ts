@@ -1,4 +1,4 @@
-import { defineConfig } from 'vite'
+import { defineConfig } from 'vitest/config'
 import react from '@vitejs/plugin-react'
 
 // https://vitejs.dev/config/
@@ -19,5 +19,10 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     sourcemap: true,
+  },
+  test: {
+    // Pure logic tests run in node; component tests opt in with
+    // `// @vitest-environment jsdom` at the top of the file.
+    setupFiles: ['./src/test/setup.ts'],
   },
 })

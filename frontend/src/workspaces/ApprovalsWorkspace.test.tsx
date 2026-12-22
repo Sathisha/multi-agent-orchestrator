@@ -1,0 +1,90 @@
+// @vitest-environment jsdom
+import React from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderWithProviders } from '../test/render'
+import type { ToolApproval } from '../api/toolApprovals'
+
+const api = vi.hoisted(() => ({
+    listToolApprovals: vi.fn(),
+    approveToolCall: vi.fn(),
+    rejectToolCall: vi.fn(),
+}))
+vi.mock('../api/toolApprovals', () => api)
+
+import ApprovalsWorkspace from './ApprovalsWorkspace'
+
+const approval = (overrides: Partial<ToolApproval> = {}) => ({
+    id: 'ap-1',
+    tool_name: 'send_email',
+    arguments: { to: 'ops@example.com' },
+    status: 'pending',
+    agent_name: 'Support bot',
+    requested_by_email: 'ada@example.com',
+    created_at: '2026-12-20T10:00:00Z',
+    expires_at: '2026-12-21T10:00:00Z',
+    ...overrides,
+}) as ToolApproval
+
+beforeEach(() => {
+    Object.values(api).forEach(fn => fn.mockReset())
+})
+
+describe('ApprovalsWorkspace', () => {
+    it('says so when nothing is waiting', async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [], total: 0 })
+        renderWithProviders(<ApprovalsWorkspace />)
+
+        expect(await screen.findByText('Nothing is waiting for approval.')).toBeInTheDocument()
+        expect(api.listToolApprovals).toHaveBeenCalledWith('pending', 100)
+    })
+
+    it('lists pending calls with their agent and arguments', async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [approval()], total: 1 })
+        renderWithProviders(<ApprovalsWorkspace />)
+
+        const row = (await screen.findAllByTestId('approval-row'))[0]
+        expect(within(row).getByText('send_email')).toBeInTheDocument()
+        expect(within(row).getByText('Support bot')).toBeInTheDocument()
+        expect(within(row).getByRole('button', { name: 'Approve' })).toBeInTheDocument()
+        expect(screen.getByRole('tab', { name: 'Waiting (1)' })).toBeInTheDocument()
+    })
+
+    it('approves a call with the typed reason and reports the result', async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [approval()], total: 1 })
+        api.approveToolCall.mockResolvedValue(approval({ status: 'approved' }))
+        renderWithProviders(<ApprovalsWorkspace />)
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Approve' }))
+        const dialog = await screen.findByRole('dialog')
+        fireEvent.change(within(dialog).getByLabelText('Reason (optional)'), { target: { value: ' looks fine ' } })
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Approve' }))
+
+        await waitFor(() => expect(api.approveToolCall).toHaveBeenCalledWith('ap-1', 'looks fine'))
+        expect(await screen.findByText(/send_email approved/)).toBeInTheDocument()
+        expect(api.rejectToolCall).not.toHaveBeenCalled()
+    })
+
+    it('shows the server error when a rejection fails', async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [approval()], total: 1 })
+        api.rejectToolCall.mockRejectedValue({ response: { data: { detail: 'Approval has expired' } } })
+        renderWithProviders(<ApprovalsWorkspace />)
+
+        fireEvent.click(await screen.findByRole('button', { name: 'Reject' }))
+        const dialog = await screen.findByRole('dialog')
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Reject' }))
+
+        expect(await screen.findByText('Approval has expired')).toBeInTheDocument()
+        expect(api.rejectToolCall).toHaveBeenCalledWith('ap-1', undefined)
+    })
+
+    it('loads every decision on the All tab', async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [], total: 0 })
+        renderWithProviders(<ApprovalsWorkspace />)
+
+        fireEvent.click(await screen.findByRole('tab', { name: 'All' }))
+
+        expect(await screen.findByText('No tool calls have needed approval yet.')).toBeInTheDocument()
+        expect(api.listToolApprovals).toHaveBeenCalledWith(undefined, 100)
+    })
+})
