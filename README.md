@@ -84,7 +84,7 @@ _Question-driven workflow with conditional routing to specialized agents_
 - **Personalized Output**: a summarizer compiles the recommendations
 - **Conversational Flow**: context is kept across messages
 
-A second, smaller example routes customer support messages to a refund, technical or general agent, and comes with a script that builds it for you: see [Example: support triage](docs/workflow_usage.md#example-support-triage).
+Smaller examples, each with a script that builds and runs it for you, show routing (support triage), parallel steps (review panel) and human approval with a cost budget (approved reply): see [Workflow examples](docs/examples/README.md).
 
 ## 🏗️ Architecture
 
@@ -153,7 +153,7 @@ The first start pulls three Ollama models (about 4 GB), so give it a few minutes
 
 Sign in as **`admin@example.com`**. The password is `SEED_ADMIN_PASSWORD` from `.env`, or, if you left it empty, a random one printed once in the backend log (`docker compose logs backend | grep -A1 "generated password"`). To use your own admin account instead, create it with `docker compose exec backend python -m shared.cli.create_superuser --email you@example.com --password '<password>'` and set `FORCE_SEEDING=false`.
 
-No GPU? Remove the `deploy.resources.reservations.devices` blocks from `docker-compose.yml`.
+No NVIDIA GPU? Add `COMPOSE_PATH_SEPARATOR=:` and `COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml` to `.env` (Compose 2.24 or later).
 
 ### Make targets
 
@@ -196,6 +196,7 @@ Every route except login, registration, token refresh and `/health` needs `Autho
 | Doc | For |
 |---|---|
 | [Quickstart](docs/QUICKSTART.md) | First agent on a local model in about 5 minutes |
+| [Workflow examples](docs/examples/README.md) | Three workflows with scripts: routing, parallel review, human approval |
 | [User Guide](docs/USER_GUIDE.md) | Models, agents, knowledge base, workflows |
 | [Workflow Usage](docs/workflow_usage.md) | Building workflows and calling them through the API |
 | [Configuration](docs/CONFIGURATION.md) | Every environment variable |
