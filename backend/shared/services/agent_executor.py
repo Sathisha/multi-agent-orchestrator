@@ -731,7 +731,7 @@ class AgentExecutorService(BaseService):
         except run_recovery.RunLeaseLost:
             raise  # not our run any more: leave its status alone
         except GuardrailBlocked as e:
-            return await self._blocked_result(context, start_time, e)
+            return await self._blocked_result(context, start_time, e, llm=llm)
 
         except Exception as e:
             return await self._failed_result(context, start_time, e, llm=llm)
@@ -996,13 +996,16 @@ class AgentExecutorService(BaseService):
         logger.info(f"[EXEC-LOGIC] Execution {context.execution_id} completed successfully in {execution_time_ms}ms")
         return result
 
-    async def _blocked_result(self, context, start_time, e: GuardrailBlocked) -> AgentExecutionResult:
+    async def _blocked_result(self, context, start_time, e: GuardrailBlocked, llm=None) -> AgentExecutionResult:
         logger.warning(f"[EXEC-LOGIC] Execution {context.execution_id} blocked: {e}")
         result = AgentExecutionResult(
             execution_id=context.execution_id,
             status=ExecutionStatus.BLOCKED,
             output_data={"blocked": True, "guardrails": e.decision.to_dict()},
             error_message=str(e),
+            # Calls made before the block were paid for.
+            tokens_used=llm.used_tokens if llm is not None and llm.used_tokens else None,
+            cost=llm.used_cost if llm is not None and llm.used_tokens else None,
             execution_time_ms=int((time.time() - start_time) * 1000),
             completed_at=datetime.utcnow()
         )
@@ -1060,6 +1063,8 @@ class AgentExecutorService(BaseService):
             execution_id=context.execution_id,
             status=ExecutionStatus.AWAITING_APPROVAL,
             output_data={"awaiting_approval": True, "approval": approval_summary(approval)},
+            tokens_used=(resume_state.get("spent") or {}).get("tokens") or None,
+            cost=(resume_state.get("spent") or {}).get("cost"),
             execution_time_ms=int((time.time() - start_time) * 1000),
         )
         await self._update_execution_result(result)
@@ -1153,7 +1158,7 @@ class AgentExecutorService(BaseService):
         except run_recovery.RunLeaseLost:
             raise  # not our run any more: leave its status alone
         except GuardrailBlocked as e:
-            return await self._blocked_result(context, start_time, e)
+            return await self._blocked_result(context, start_time, e, llm=llm)
         except Exception as e:
             return await self._failed_result(context, start_time, e, llm=llm)
         finally:

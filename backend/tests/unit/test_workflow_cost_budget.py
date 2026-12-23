@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, patch
 
 import pytest
 from pydantic import ValidationError
-from sqlalchemy import select
+from sqlalchemy import event, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.api.v1.endpoints.chains import create_chain, get_chain, update_chain
@@ -23,7 +23,7 @@ from shared.models.chain import (
 )
 from shared.models.tool_approval import ToolApproval
 from shared.schemas.chain import ChainCreateRequest, ChainUpdateRequest, chain_run_usage
-from shared.services.agent_executor import AgentExecutionContext
+from shared.services.agent_executor import AgentExecutionContext, AgentExecutorService
 from shared.services.chain_orchestrator import (
     ChainCostBudgetError,
     ChainExecutionError,
@@ -273,6 +273,78 @@ async def test_unpriced_models_are_refused_before_the_run_starts(factory):
         chain.max_cost_usd = None
         await session.commit()
         assert (await orchestrator.validate_chain(session, chain.id)).is_valid
+
+
+async def test_steps_stop_when_the_run_ends(factory):
+    """A step still waiting for its model when the run timed out used to go on in the background."""
+    stopped = []
+
+    async def hang(self, *args, **kwargs):
+        try:
+            await asyncio.sleep(20)
+        except asyncio.CancelledError:
+            stopped.append(True)
+            raise
+
+    async with factory() as session:
+        chain = await _chain(session, None, ("start>a", "a>end"))
+    with patch.object(PricedLLM, "generate_response", hang):
+        execution, error = await _run(factory, chain, timeout_seconds=1)
+    assert "timeout" in str(error) and execution.status == "failed"
+    assert stopped == [True]
+
+
+async def test_a_run_that_times_out_while_saving_fails(factory, monkeypatch):
+    """The time limit can cut off the workflow's own database write, which spoils its transaction."""
+    from shared.services import run_recovery
+
+    original = run_recovery.fence
+    fences = []
+
+    async def fence(session, lease):
+        await original(session, lease)
+        fences.append(1)
+        if len(fences) == 2:  # saving the first finished step
+            execution = next(o for o in session if isinstance(o, ChainExecution))
+            execution.execution_name = "saving"
+
+            def cut_off(*args):
+                raise asyncio.CancelledError()
+
+            engine = session.sync_session.bind
+            event.listen(engine, "before_cursor_execute", cut_off)
+            try:
+                await session.flush()
+            except asyncio.CancelledError:
+                event.remove(engine, "before_cursor_execute", cut_off)
+                await asyncio.sleep(10)
+
+    monkeypatch.setattr(run_recovery, "fence", fence)
+    async with factory() as session:
+        chain = await _chain(session, None, ("start>a", "a>end"))
+    execution, error = await _run(factory, chain, timeout_seconds=0.3)
+    assert execution.status == "failed" and "timeout" in execution.error_message
+
+
+@pytest.mark.parametrize("blocked", [True, False])
+async def test_a_blocked_or_waiting_agent_run_shows_what_it_spent(factory, blocked):
+    from shared.services.guardrail_pipeline import GuardrailBlocked, GuardrailPipeline, GuardrailStage
+
+    original = GuardrailPipeline.enforce
+
+    async def enforce(self, text, stage, *args, **kwargs):
+        decision = await original(self, text, stage, *args, **kwargs)
+        if stage == GuardrailStage.OUTPUT:
+            raise GuardrailBlocked(decision)
+        return decision
+
+    async with factory() as session:
+        chain = await _chain(session, None, ("start>a", "a>end"), tools=None if blocked else "a")
+        agent = (await session.execute(select(Agent))).scalars().one()
+        with patch.object(GuardrailPipeline, "enforce", enforce):
+            result = await AgentExecutorService(session).execute_agent(str(agent.id), {"message": "go"})
+    assert result.status == ("blocked" if blocked else "awaiting_approval")
+    assert (result.tokens_used, result.cost) == (10, 0.02)
 
 
 # ------------------------------------------------------------ API
