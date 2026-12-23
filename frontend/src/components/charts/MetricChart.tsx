@@ -42,10 +42,11 @@ const CustomTooltip = ({ active, payload, label, unit }: any) => {
 
 const MetricChart: React.FC<MetricChartProps> = ({ title, data, color, unit, loading, height = 200 }) => {
 
+    // Without a chart, still say which one it is
     if (loading) {
         return (
             <Box sx={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#252526', border: '1px solid #2d2d30', borderRadius: 1 }}>
-                <Typography variant="caption" color="text.secondary">Loading...</Typography>
+                <Typography variant="caption" color="text.secondary">{title}: loading...</Typography>
             </Box>
         );
     }
@@ -53,7 +54,7 @@ const MetricChart: React.FC<MetricChartProps> = ({ title, data, color, unit, loa
     if (!data || data.length === 0) {
         return (
             <Box sx={{ height, display: 'flex', alignItems: 'center', justifyContent: 'center', bgcolor: '#252526', border: '1px solid #2d2d30', borderRadius: 1 }}>
-                <Typography variant="caption" color="text.secondary">No data available</Typography>
+                <Typography variant="caption" color="text.secondary">{title}: no data available</Typography>
             </Box>
         );
     }

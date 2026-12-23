@@ -27,6 +27,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Multi-tenant, billing, BPMN and other dead code removed; schema and seed data only through Alembic
 - Dependencies locked (`uv.lock`, synced `package-lock.json`), Python 3.13, TanStack Query v5, PyJWT
 - CI on every pull request: backend unit tests, ruff, ESLint, type check, frontend tests and build, tool-runner tests, `pip-audit`, `npm audit`, a check that the generated API client is up to date; generated SOUP register and SBOMs
+- Frontend tests for the workflow editor, agent pages, tools, knowledge base, users and roles, and monitoring screens
 - Typed frontend API client generated from the backend's OpenAPI spec
 - Evaluation set for every agent template, run in CI against each configured model ([docs/EVALS.md](docs/EVALS.md))
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
@@ -46,7 +47,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 **Runtime**
 
 **Quality**
-- Frontend tests for the remaining screens (tools, knowledge base, users and roles, monitoring); the workflow editor and agent pages have them
 - Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
 
 ## 🧭 Later

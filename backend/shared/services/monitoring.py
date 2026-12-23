@@ -12,8 +12,9 @@ import asyncio
 import time
 import psutil
 import logging
+import os
 from typing import Dict, Any, List, Optional
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from dataclasses import dataclass
 from enum import Enum
 import json
@@ -307,8 +308,8 @@ class HealthChecker:
     
     async def _check_system_resources(self) -> Dict[str, Any]:
         """Check system resource usage"""
-        # CPU usage
-        cpu_percent = psutil.cpu_percent(interval=1)
+        # CPU usage (sampled for a second, in a thread so other checks aren't held up)
+        cpu_percent = await asyncio.to_thread(psutil.cpu_percent, interval=1)
         
         # Memory usage
         memory = psutil.virtual_memory()
@@ -336,11 +337,12 @@ class HealthChecker:
         import httpx
         
         providers_status = {}
+        ollama_url = os.getenv("OLLAMA_BASE_URL", "http://ollama:11434")
         
         # Check Ollama
         try:
             async with httpx.AsyncClient() as client:
-                response = await client.get('http://ollama:11434/api/tags', timeout=5.0)
+                response = await client.get(f"{ollama_url.rstrip('/')}/api/tags", timeout=5.0)
                 providers_status['ollama'] = {
                     'status': 'healthy' if response.status_code == 200 else 'unhealthy',
                     'response_time_ms': response.elapsed.total_seconds() * 1000,
@@ -354,39 +356,36 @@ class HealthChecker:
         
         return providers_status
     
+    @staticmethod
+    def _external_service_urls() -> Dict[str, str]:
+        """Health URLs of the services this install runs next to the backend."""
+        bridge_url = os.getenv("MCP_BRIDGE_URL", "http://ai-agent-framework-mcp-bridge:8000")
+        urls = {'mcp-bridge': f"{bridge_url.rstrip('/')}/health"}
+        # Unset when custom tools run without the sandbox service.
+        runner_url = os.getenv("TOOL_RUNNER_URL")
+        if runner_url:
+            urls['tool-runner'] = f"{runner_url.rstrip('/')}/health"
+        return urls
+
     async def _check_external_services(self) -> Dict[str, Any]:
         """Check external service connectivity"""
         import httpx
         
         services_status = {}
         
-        # Check Kong API Gateway
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get('http://kong:8001/status', timeout=5.0)
-                services_status['kong'] = {
-                    'status': 'healthy' if response.status_code == 200 else 'unhealthy',
-                    'response_time_ms': response.elapsed.total_seconds() * 1000
+        for name, url in self._external_service_urls().items():
+            try:
+                async with httpx.AsyncClient() as client:
+                    response = await client.get(url, timeout=5.0)
+                    services_status[name] = {
+                        'status': 'healthy' if response.status_code == 200 else 'unhealthy',
+                        'response_time_ms': response.elapsed.total_seconds() * 1000
+                    }
+            except Exception as e:
+                services_status[name] = {
+                    'status': 'unhealthy',
+                    'error': str(e)
                 }
-        except Exception as e:
-            services_status['kong'] = {
-                'status': 'unhealthy',
-                'error': str(e)
-            }
-        
-        # Check Keycloak
-        try:
-            async with httpx.AsyncClient() as client:
-                response = await client.get('http://keycloak:8080/', timeout=5.0)
-                services_status['keycloak'] = {
-                    'status': 'healthy' if response.status_code == 200 else 'unhealthy',
-                    'response_time_ms': response.elapsed.total_seconds() * 1000
-                }
-        except Exception as e:
-            services_status['keycloak'] = {
-                'status': 'unhealthy',
-                'error': str(e)
-            }
         
         return services_status
     
@@ -506,7 +505,7 @@ class MonitoringService:
         """Collect and update system metrics"""
         try:
             # CPU usage
-            cpu_percent = psutil.cpu_percent(interval=1)
+            cpu_percent = await asyncio.to_thread(psutil.cpu_percent, interval=1)
             self.metrics.system_cpu_usage.set(cpu_percent)
             
             # Memory usage
@@ -619,7 +618,8 @@ class MonitoringService:
                 alert_id = f"alert:{int(time.time())}:{hash(alert['message'])}"
                 alert_data = {
                     **alert,
-                    'timestamp': datetime.utcnow().isoformat(),
+                    # With the offset, or browsers read it as local time
+                    'timestamp': datetime.now(timezone.utc).isoformat(),
                     'acknowledged': "0"
                 }
                 
@@ -689,34 +689,23 @@ class MonitoringService:
     async def get_dashboard_statistics(self) -> Dict[str, Any]:
         """Get aggregated statistics for dashboard"""
         try:
-            from ..services.agent_service import agent_service
-            # Import tools and workflows services when available
-            # from ..services.tool_service import tool_service
-            
-            # Get agent stats
             async with get_database_session() as session:
-                # This is a placeholder until we have direct service access or DB counts
-                # implementing basic counts via direct DB queries for now
-                
-                # Agents count
-                result = await session.execute(text("SELECT count(*), status FROM agents WHERE NOT is_deleted GROUP BY status"))
-                agent_rows = result.fetchall()
-                
-                total_agents = sum(row[0] for row in agent_rows)
-                active_agents = sum(row[0] for row in agent_rows if row[1] == 'active')
-                
-                # Tools count (placeholder until tool table/service is ready)
-                # result = await session.execute(text("SELECT count(*) FROM tools"))
-                # total_tools = result.scalar() or 0
-                total_tools = 0 
-                
-                # Workflows count (placeholder)
-                # result = await session.execute(text("SELECT count(*), status FROM workflows GROUP BY status"))
-                # workflow_rows = result.fetchall()
-                # total_workflows = sum(row[0] for row in workflow_rows)
-                total_workflows = 0
-                active_workflows = 0
-                
+                async def counts(table: str) -> Dict[str, int]:
+                    result = await session.execute(
+                        text(f"SELECT status, count(*) FROM {table} WHERE NOT is_deleted GROUP BY status")
+                    )
+                    return {status: count for status, count in result.fetchall()}
+
+                agents = await counts("agents")
+                tools = await counts("tools")
+                workflows = await counts("chains")
+                completed_runs = (await session.execute(
+                    text("SELECT count(*) FROM chain_executions WHERE status = 'completed'")
+                )).scalar() or 0
+
+            total_agents = sum(agents.values())
+            active_agents = agents.get('active', 0)
+
             return {
                 "agents": {
                     "total": total_agents,
@@ -724,13 +713,13 @@ class MonitoringService:
                     "inactive": total_agents - active_agents
                 },
                 "tools": {
-                    "total": total_tools,
-                    "available": total_tools # Assuming all are available for now
+                    "total": sum(tools.values()),
+                    "available": tools.get('active', 0)
                 },
                 "workflows": {
-                    "total": total_workflows,
-                    "active": active_workflows,
-                    "completed": total_workflows - active_workflows
+                    "total": sum(workflows.values()),
+                    "active": workflows.get('active', 0),
+                    "completed": completed_runs
                 }
             }
             

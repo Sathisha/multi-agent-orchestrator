@@ -6,13 +6,15 @@ The backend issues its own JWTs. `POST /api/v1/auth/login` with `{"email", "pass
 
 Keycloak still runs in Docker Compose but the application does not use it.
 
-Self-registration is off (`SECURITY_ALLOW_SELF_REGISTRATION=false`): an admin creates users on the **Users** page, or through `POST /api/v1/auth/users`. New users get the `standard_user` role.
+Self-registration is off (`SECURITY_ALLOW_SELF_REGISTRATION=false`): an admin creates users on the **Users** page, or through `POST /api/v1/auth/users`. New users get the `standard_user` role unless you pick others. Only accounts with the status *active* can sign in: suspending or deactivating one also ends its open sessions. Admins can't deactivate themselves.
 
 ## Every route needs a login
 
 Only these are public: `POST /api/v1/auth/register` (when self-registration is on), `login` and `refresh`, `GET /api/v1/mcp-oauth/client-metadata.json` (the OAuth client document MCP authorization servers fetch; 404 unless configured), plus `GET /health`, `GET /` and the Prometheus `GET /metrics` on the app itself. Every other route is mounted on a protected router (`backend/shared/api/__init__.py`) and returns 401 without a valid token. New routers added there are protected by default.
 
 ## Roles and permissions
+
+Admins manage roles on the **Roles** tab of the Users page. Built-in roles can't be renamed or deleted, but their permissions can be changed.
 
 Roles and permissions are seeded by the Alembic migrations `b7c1d2e3f4a5_seed_default_roles.py` and `b4d8e2f6a1c3_tool_approvals.py` (`tool.approve`).
 

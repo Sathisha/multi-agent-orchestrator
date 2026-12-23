@@ -11097,6 +11097,11 @@
               }
             ],
             "title": "Name"
+          },
+          "is_public": {
+            "type": "boolean",
+            "title": "Is Public",
+            "default": false
           }
         },
         "type": "object",
@@ -14423,7 +14428,14 @@
             "title": "Name"
           },
           "display_name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Display Name"
           },
           "description": {
@@ -14438,7 +14450,14 @@
             "title": "Description"
           },
           "permission_level": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Permission Level"
           },
           "is_system_role": {
@@ -14458,8 +14477,6 @@
         "required": [
           "id",
           "name",
-          "display_name",
-          "permission_level",
           "is_system_role"
         ],
         "title": "RoleDetailResponse"
