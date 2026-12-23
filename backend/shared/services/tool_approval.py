@@ -227,6 +227,17 @@ class ToolApprovalService:
             resume_state=state,
         ))
 
+    async def step_request(self, chain_execution_id: Any, chain_node_id: str) -> Optional[ToolApproval]:
+        """The request a workflow's approval or input step already made in this run, if any."""
+        rows = await self.session.execute(
+            select(ToolApproval)
+            .where(ToolApproval.chain_execution_id == _uuid_or_none(chain_execution_id))
+            .where(ToolApproval.chain_node_id == chain_node_id)
+            .where(ToolApproval.kind != ApprovalKind.TOOL_CALL.value)
+            .order_by(ToolApproval.created_at.desc())
+        )
+        return rows.scalars().first()
+
     async def _add_request(self, approval: ToolApproval) -> ToolApproval:
         self.session.add(approval)
         self.session.add(self._audit(
@@ -323,8 +334,16 @@ class ToolApprovalService:
             and approval.expires_at is not None
             and _aware(approval.expires_at) < _now()
         ):
-            approval.status = ToolApprovalStatus.EXPIRED.value
-            approval.decided_at = _now()
+            # Conditional: someone may have decided since the row was read.
+            changed = await self.session.execute(
+                update(ToolApproval)
+                .where(ToolApproval.id == approval.id, ToolApproval.status == ToolApprovalStatus.PENDING.value)
+                .values(status=ToolApprovalStatus.EXPIRED.value, decided_at=_now())
+                .execution_options(synchronize_session=False)
+            )
+            await self.session.refresh(approval)
+            if changed.rowcount != 1:
+                return
             self.session.add(self._audit(
                 approval, AuditEventType.TOOL_APPROVAL_DECIDED, None, AuditOutcome.FAILURE,
                 f"{_subject(approval)} expired without a decision",
@@ -436,12 +455,14 @@ async def resume_run(approval_id: uuid.UUID, session_factory=None) -> None:
             return
 
     lease = None
+    resumed = False
     try:
         if chain_execution_id:
             from .chain_orchestrator import ChainOrchestratorService
 
             # Claims the chain itself, so two resumes can't both run it.
-            await ChainOrchestratorService(session_maker=session_factory).resume_execution(chain_execution_id)
+            orchestrator = ChainOrchestratorService(session_maker=session_factory)
+            resumed = await orchestrator.resume_execution(chain_execution_id) is not None
         else:
             from .agent_executor import AgentExecutorService
 
@@ -458,10 +479,19 @@ async def resume_run(approval_id: uuid.UUID, session_factory=None) -> None:
         run_recovery.drop(lease)
 
     if chain_execution_id:
-        # Only now: had the backend stopped before the chain was claimed, the
-        # sweep below would otherwise skip this decision.
+        # Only once the chain has taken the decision up (or is over). While other
+        # branches run it hasn't: if the backend stopped then, the sweep below has to.
         async with session_factory() as session:
-            await ToolApprovalService(session).claim(approval_id)
+            if resumed or await _chain_has_ended(session, chain_execution_id):
+                await ToolApprovalService(session).claim(approval_id)
+
+
+async def _chain_has_ended(session: AsyncSession, chain_execution_id: uuid.UUID) -> bool:
+    from ..models.chain import ChainExecution
+    from .deletion import FINISHED
+
+    status = await session.scalar(select(ChainExecution.status).where(ChainExecution.id == chain_execution_id))
+    return status is None or status in FINISHED
 
 
 async def resume_decided_runs(session_factory=None, min_age_seconds: int = 60) -> int:

@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Any, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Any, Set, Tuple
 from uuid import UUID, uuid4
 from collections import defaultdict, deque
 
@@ -819,6 +819,7 @@ class ChainOrchestratorService(BaseService):
             active_edges = set(execution.active_edges or [])
             edge_results = dict(execution.edge_results or {})
             inactive_edges = set(node_results.get('__inactive_edges__') or [])
+            self._check_still_fits(node_results, node_states, edge_map.values(), active_edges | inactive_edges)
             for nid in execution.completed_nodes or []:
                 if isinstance(node_results.get(nid), dict) and 'output' in node_results[nid]:
                     context['node_outputs'][nid] = node_results[nid]['output']
@@ -839,6 +840,7 @@ class ChainOrchestratorService(BaseService):
 
         if interrupted:
             node_results = execution.node_results or {}
+            self._check_still_fits(node_results, node_states)
             finished = []
             for nid in execution.completed_nodes or []:
                 if nid in node_map and nid not in finished and 'output' in (node_results.get(nid) or {}):
@@ -1440,16 +1442,21 @@ class ChainOrchestratorService(BaseService):
 
         config = node.config or {}
         asks_input = node.node_type == ChainNodeType.INPUT
-        approval = await ToolApprovalService(session).create_step_request(
-            label=node.label,
-            data=input_data if isinstance(input_data, dict) else {"input": input_data},
-            instructions=config.get("instructions"),
-            timeout_hours=config.get("timeout_hours"),
-            chain_execution_id=context.get('execution_id'),
-            chain_node_id=node.node_id,
-            user_id=context.get('user_id'),
-            fields=parse_fields(config) if asks_input else None,
-        )
+        approval = None
+        if context.get('interrupted'):
+            # The backend may have stopped after asking, before the workflow noted it.
+            approval = await ToolApprovalService(session).step_request(context['execution_id'], node.node_id)
+        if approval is None:
+            approval = await ToolApprovalService(session).create_step_request(
+                label=node.label,
+                data=input_data if isinstance(input_data, dict) else {"input": input_data},
+                instructions=config.get("instructions"),
+                timeout_hours=config.get("timeout_hours"),
+                chain_execution_id=context.get('execution_id'),
+                chain_node_id=node.node_id,
+                user_id=context.get('user_id'),
+                fields=parse_fields(config) if asks_input else None,
+            )
         raise ChainNodeAwaitingApproval(
             f"Step {node.label} waits for {'input' if asks_input else 'approval'}", node_id=node.node_id, approval=approval_summary(approval),
         )
@@ -1679,6 +1686,27 @@ class ChainOrchestratorService(BaseService):
             "cost": getattr(execution_result, "cost", None),
             "agent_execution_id": getattr(execution_result, "execution_id", None),
         }
+
+    @staticmethod
+    def _check_still_fits(node_results: Dict[str, Any], node_states: Dict[str, str],
+                          edges: Iterable[ChainEdge] = (), decided_edges: Set[str] = frozenset()) -> None:
+        """Fail a run whose workflow was edited, while it waited, in a way it can't continue from.
+
+        Without the waiting step nothing would run any more, and the run would
+        end as completed. A connection added after a finished step was never
+        decided, so the step it leads to would wait for it forever.
+        """
+        problem = None
+        for node_id, result in node_results.items():
+            if node_id not in node_states and isinstance(result, dict) and result.get("awaiting_approval"):
+                problem = f"the step {node_id} it waited at is gone"
+        for edge in edges:
+            if node_states.get(edge.source_node_id) in ("COMPLETED", "SKIPPED") and edge.edge_id not in decided_edges:
+                problem = f"the connection from {edge.source_node_id} to {edge.target_node_id} is new"
+        if problem:
+            raise ChainExecutionError(
+                f"The workflow was changed while this run was waiting, so it can't continue: {problem}. Run it again"
+            )
 
     async def _decided_awaiting_nodes(self, session: AsyncSession, execution: ChainExecution,
                                       node_states: Dict[str, str]) -> Dict[str, str]:
