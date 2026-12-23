@@ -291,7 +291,7 @@ class AgentExecutorService(BaseService):
     ) -> str:
         """Start agent execution asynchronously."""
         agent = await self._get_agent(agent_id)
-        if not agent:
+        if not agent or agent.is_deleted:
             raise ValueError(f"Agent {agent_id} not found")
         
         if agent.status != AgentStatus.ACTIVE:
@@ -1339,6 +1339,7 @@ class AgentExecutorService(BaseService):
             del self.lifecycle.execution_tasks[execution_id]
 
     async def _get_agent(self, agent_id: str) -> Optional[Agent]:
+        """Also finds a deleted agent, so that a run in progress can finish."""
         stmt = select(Agent).where(Agent.id == agent_id)
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()

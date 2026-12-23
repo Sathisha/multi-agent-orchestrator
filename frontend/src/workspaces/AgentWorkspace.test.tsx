@@ -122,6 +122,20 @@ describe('AgentWorkspace', () => {
         })
     })
 
+    it('says which workflows keep an agent from being deleted', async () => {
+        const detail = 'Agent "Triage" is used by 1 workflow: "Inbox". Remove it from them first.'
+        agentsApi.deleteAgent.mockRejectedValue({ response: { status: 409, data: { detail } } })
+        vi.spyOn(window, 'confirm').mockReturnValue(true)
+        renderWithProviders(<AgentWorkspace />)
+        await screen.findByText('Your Agents (3)')
+
+        fireEvent.click(screen.getAllByTestId('MoreVertIcon')[2])
+        fireEvent.click(await screen.findByText('Delete'))
+
+        expect(await screen.findByText(detail)).toBeInTheDocument()
+        expect(agentsApi.deleteAgent.mock.calls[0][0]).toBe('a3')
+    })
+
     it('shows draft agents, which is what templates and Duplicate create', async () => {
         agentsApi.getAgents.mockResolvedValue([agent('a1', 'Support bot (Copy)', 'draft')])
         renderWithProviders(<AgentWorkspace />)

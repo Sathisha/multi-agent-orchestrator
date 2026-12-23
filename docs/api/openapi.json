@@ -1912,7 +1912,7 @@
           "agents"
         ],
         "summary": "Delete Agent",
-        "description": "Delete agent",
+        "description": "Delete agent\n\nIt can no longer be opened or run. Its past runs and its memories are kept.\nAnswers 409, naming the workflows, while any workflow uses the agent.",
         "operationId": "delete_agent_api_v1_agents__agent_id__delete",
         "security": [
           {
@@ -1939,6 +1939,9 @@
                 "schema": {}
               }
             }
+          },
+          "409": {
+            "description": "Workflows use the agent"
           },
           "422": {
             "description": "Validation Error",
@@ -4591,7 +4594,7 @@
           "Chains"
         ],
         "summary": "Delete Chain",
-        "description": "Delete a chain.",
+        "description": "Delete a chain.\n\nIt can no longer be opened or run. Its past runs and chats stay readable by id.\nAnswers 409 while a run is in progress.",
         "operationId": "delete_chain_api_v1_chains__chain_id__delete",
         "security": [
           {
@@ -4613,6 +4616,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "The workflow has runs in progress"
           },
           "422": {
             "description": "Validation Error",

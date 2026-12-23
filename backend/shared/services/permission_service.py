@@ -373,11 +373,11 @@ class PermissionService:
         # Super admins can access all resources
         if user.is_superuser or user.is_system_admin:
             if resource_type == 'agent':
-                query = select(Agent.id)
+                query = select(Agent.id).where(Agent.is_deleted.is_(False))
                 result = await self.session.execute(query)
                 return [row[0] for row in result.all()]
             elif resource_type == 'workflow':
-                query = select(Chain.id)
+                query = select(Chain.id).where(Chain.is_deleted.is_(False))
                 result = await self.session.execute(query)
                 return [row[0] for row in result.all()]
         

@@ -165,7 +165,7 @@ class ChainOrchestratorService(BaseService):
         try:
             # Load chain
             result = await session.execute(
-                select(Chain).where(Chain.id == chain_id)
+                select(Chain).where(Chain.id == chain_id, Chain.is_deleted.is_(False))
             )
             chain = result.scalar_one_or_none()
             
@@ -228,7 +228,7 @@ class ChainOrchestratorService(BaseService):
                 else:
                     # Check if agent exists
                     agent_result = await session.execute(
-                        select(Agent).where(Agent.id == node.agent_id)
+                        select(Agent).where(Agent.id == node.agent_id, Agent.is_deleted.is_(False))
                     )
                     agent = agent_result.scalar_one_or_none()
                     if not agent:

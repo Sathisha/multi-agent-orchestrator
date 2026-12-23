@@ -614,6 +614,9 @@ export interface paths {
         /**
          * Delete Agent
          * @description Delete agent
+         *
+         *     It can no longer be opened or run. Its past runs and its memories are kept.
+         *     Answers 409, naming the workflows, while any workflow uses the agent.
          */
         delete: operations["delete_agent_api_v1_agents__agent_id__delete"];
         options?: never;
@@ -1420,6 +1423,9 @@ export interface paths {
         /**
          * Delete Chain
          * @description Delete a chain.
+         *
+         *     It can no longer be opened or run. Its past runs and chats stay readable by id.
+         *     Answers 409 while a run is in progress.
          */
         delete: operations["delete_chain_api_v1_chains__chain_id__delete"];
         options?: never;
@@ -7162,6 +7168,13 @@ export interface operations {
                     "application/json": unknown;
                 };
             };
+            /** @description Workflows use the agent */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
             /** @description Validation Error */
             422: {
                 headers: {
@@ -8709,6 +8722,13 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description The workflow has runs in progress */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -34,7 +34,7 @@ async def create_session(
 ):
     """Create a new chat session linked to a specific chain."""
     # Verify chain exists
-    chain_result = await session.execute(select(Chain).where(Chain.id == request.chain_id))
+    chain_result = await session.execute(select(Chain).where(Chain.id == request.chain_id, Chain.is_deleted.is_(False)))
     chain = chain_result.scalar_one_or_none()
     if not chain:
         raise HTTPException(status_code=404, detail="Chain not found")
@@ -110,6 +110,8 @@ async def send_message(
     chat_session = result.scalar_one_or_none()
     if not chat_session:
         raise HTTPException(status_code=404, detail="Session not found")
+    if await session.scalar(select(Chain.is_deleted).where(Chain.id == chat_session.chain_id)):
+        raise HTTPException(status_code=409, detail="The workflow of this chat was deleted")
 
     # Save User Message
     user_msg = ChatMessage(

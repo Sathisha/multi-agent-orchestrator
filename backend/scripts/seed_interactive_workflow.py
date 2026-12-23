@@ -27,7 +27,7 @@ async def create_workflow():
     async with get_database_session() as session:
         # Get all the agents we created
         result = await session.execute(
-            select(Agent).where(Agent.name.in_([
+            select(Agent).where(Agent.is_deleted.is_(False), Agent.name.in_([
                 "Smartphone Qualifier",
                 "Smartphone Router",
                 "Budget Phone Specialist",
