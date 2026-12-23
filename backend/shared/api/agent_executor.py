@@ -141,7 +141,7 @@ async def restart_execution(
     
     return ExecuteAgentResponse(
         execution_id=new_execution_id,
-        agent_id=execution_status["agent_id"],
+        agent_id=str(execution_status["agent_id"]),
         status=ExecutionStatus.RUNNING.value,
         message="Execution restarted successfully"
     )
