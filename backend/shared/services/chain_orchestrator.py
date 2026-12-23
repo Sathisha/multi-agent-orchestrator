@@ -1673,6 +1673,8 @@ class ChainOrchestratorService(BaseService):
         agent = (await session.execute(select(Agent).where(Agent.id == node.agent_id))).scalar_one_or_none()
         if not agent:
             raise ChainExecutionError(f"Agent {node.agent_id} not found")
+        # The workflow may have been edited while it waited: find out before the approved call runs.
+        parse_step_limits(node.config)
         if approval.resumed_at is None:
             approval.resumed_at = datetime.now(timezone.utc)
             await session.commit()

@@ -151,6 +151,22 @@ async def test_earlier_attempts_count_towards_the_step_budget(factory, trouble):
     assert len(await _retries(factory)) == 1  # running out of budget is not retried
 
 
+async def test_a_retry_that_fails_early_keeps_the_earlier_usage(factory, trouble):
+    trouble.now = Trouble(fail=[2])
+    resolve, calls = AgentExecutorService._resolve_model, []
+
+    async def broken_second(self, *args, **kwargs):
+        calls.append(1)
+        if len(calls) == 2:
+            raise RuntimeError("no credentials")
+        return await resolve(self, *args, **kwargs)
+
+    with patch.object(AgentExecutorService, "_resolve_model", broken_second):
+        run = await _run(factory, await _workflow(factory, {"retryAttempts": 1}))
+    assert run.node_results["a"]["output"]["error_message"] == "no credentials"
+    assert run.node_results["a"]["usage"]["tokens_used"] == 10
+
+
 async def test_errors_that_would_come_back_are_not_retried(factory, trouble):
     trouble.now = Trouble(fail=[1], error=LLMAuthenticationError("bad key", "openai"))
     run = await _run(factory, await _workflow(factory, {"retryAttempts": 3}))
@@ -192,6 +208,14 @@ async def test_a_timeout_does_not_cut_off_saving_the_result(factory):
     with patch.object(run_recovery.AgentCheckpointer, "finish", slow_finish):
         run = await _run(factory, await _workflow(factory, {"timeout": 1}, tools=()))
     assert run.node_results["a"]["output"]["content"] == "echo(go)"
+
+
+async def test_a_timeout_while_saving_is_not_taken_for_the_steps(factory):
+    async with factory() as session:
+        executor = AgentExecutorService(session)
+        with patch.object(executor, "_execute_agent_logic_traced", side_effect=TimeoutError("database")):
+            with pytest.raises(TimeoutError, match="database"):
+                await executor._run_within_deadline(SimpleNamespace(step_timeout_seconds=None), None)
 
 
 async def test_a_timeout_in_a_database_call_rolls_back(factory):
@@ -257,6 +281,24 @@ async def test_a_cancelled_run_is_not_retried(factory, trouble):
     with patch.object(AgentExecutorService, "retry_step", cancel_first):
         run = await _run(factory, chain_id)
     assert run.status == "cancelled" and trouble.now.count == 1
+
+
+async def test_unusable_settings_saved_while_waiting_stop_the_run_before_the_approved_call(factory):
+    with patch.object(base.FakeRegistry, "__init__", autospec=True) as init:
+        def needs_approval(self, *args, **kwargs):
+            self.tool = SimpleNamespace(
+                id=None, name="send", description="Send a mail", requires_approval=True,
+                input_schema=base.SEND.input_schema, tool_type="custom")
+        init.side_effect = needs_approval
+        run = await _run(factory, await _workflow(factory, {}))
+        assert run.status == "awaiting_approval"
+        async with factory() as session:
+            (await session.execute(select(ChainNode).where(ChainNode.node_id == "a"))).scalar_one().config = {
+                "retryAttempts": 9}
+            (await session.execute(select(ToolApproval))).scalar_one().status = "approved"
+            await session.commit()
+        await ChainOrchestratorService(session_maker=factory).resume_execution(run.id)
+    assert (await _only(factory, ChainExecution)).status == "failed" and base.world.sent == []
 
 
 async def test_a_step_that_fails_after_an_approval_is_retried(factory, trouble):
