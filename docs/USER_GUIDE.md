@@ -92,7 +92,7 @@ On the agent's **Configuration** tab:
 
 Both budgets apply to one agent run, so in a workflow each step has its own; to limit the whole workflow, see "Cost Budget for a Whole Workflow" below. Calls made before a run paused for a tool approval count.
 
-In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."}`, `max_total_tokens` and `max_cost_usd`. A workflow node's config can set any of them to override the agent's for that step, as it can for `model_name`.
+In config these are `fallback_model: {"llm_provider": "...", "model_name": "..."}`, `max_total_tokens` and `max_cost_usd`. A workflow node's config can set any of them to override the agent's for that step, as it can for `model_name`. Whoever starts a run can choose its model (`model_override`), but can't change the budgets.
 
 ### ✋ Approval Steps in Workflows
 To have a person check a workflow before it goes on, open the workflow, click **Add Node**, choose **Approval step**, connect it and save. Click the step to set instructions for the reviewer, how long it waits, and what a rejection does: stop the workflow (default) or continue, so that edges can route on `approval.decision`. When a run reaches the step it shows **awaiting_approval**, and the request appears on the **Approvals** page with the data it covers. Reviewers see the number of waiting requests on the **Approvals** icon in the navigation bar. Details: [CONFIGURATION.md](CONFIGURATION.md#approval-steps-in-workflows).
