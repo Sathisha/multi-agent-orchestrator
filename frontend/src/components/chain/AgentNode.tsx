@@ -1,7 +1,7 @@
 import React, { memo } from 'react'
 import { Handle, Position, NodeProps } from 'reactflow'
 import { Box, Typography, Chip, Tooltip } from '@mui/material'
-import { SmartToy as AgentIcon, GppBad as BlockedIcon, HowToReg as ApprovalIcon } from '@mui/icons-material'
+import { SmartToy as AgentIcon, GppBad as BlockedIcon, HowToReg as ApprovalIcon, EditNote as InputIcon } from '@mui/icons-material'
 import { describeBlockedRun, isBlockedRecord } from '../../utils/guardrails'
 
 interface AgentNodeData {
@@ -35,7 +35,8 @@ const getNodeColor = (nodeType: string) => {
         case 'start': return { bg: '#5b9bd5', border: '#4a90e2', icon: '#fff', text: '#fff' }
         case 'end': return { bg: '#ff9563', border: '#ff8142', icon: '#fff', text: '#fff' }
         case 'agent': return { bg: '#5ec97a', border: '#4caf50', icon: '#fff', text: '#fff' }
-        case 'approval': return { bg: '#7e57c2', border: '#673ab7', icon: '#fff', text: '#fff' }
+        case 'approval':
+        case 'input': return { bg: '#7e57c2', border: '#673ab7', icon: '#fff', text: '#fff' }
         default: return { bg: '#ff9563', border: '#ff8142', icon: '#fff', text: '#fff' }
     }
 }
@@ -44,7 +45,7 @@ const AgentNode: React.FC<NodeProps<AgentNodeData>> = ({ data, selected }) => {
     const statusColor = getStatusColor(data.status)
     const isRunning = data.status === 'running'
     const colors = getNodeColor(data.nodeType)
-    const NodeIcon = data.nodeType === 'approval' ? ApprovalIcon : AgentIcon
+    const NodeIcon = data.nodeType === 'approval' ? ApprovalIcon : data.nodeType === 'input' ? InputIcon : AgentIcon
 
     // Override background based on status
     let backgroundColor = colors.bg

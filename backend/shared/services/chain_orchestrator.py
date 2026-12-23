@@ -23,6 +23,7 @@ from shared.services.base import BaseService
 from shared.services import run_recovery
 from shared.services.agent_executor import AgentExecutionResult, AgentExecutorService, ExecutionStatus
 from shared.schemas.chain import chain_run_usage
+from shared.schemas.step_input import StepInputError, parse_fields
 from shared.services.model_router import (
     ModelRoutingConfigError,
     WorkflowSpend,
@@ -241,7 +242,7 @@ class ChainOrchestratorService(BaseService):
                         errors.extend(self._cost_budget_errors(node, agent, model_override))
             
             for node in nodes:
-                if node.node_type == ChainNodeType.APPROVAL:
+                if node.node_type in (ChainNodeType.APPROVAL, ChainNodeType.INPUT):
                     errors.extend(self._approval_config_errors(node))
 
             # Check for disconnected nodes (orphans)
@@ -286,19 +287,27 @@ class ChainOrchestratorService(BaseService):
     
     @staticmethod
     def _approval_config_errors(node: ChainNode) -> List[str]:
-        """Problems in an approval step's config (instructions, timeout_hours, on_reject)."""
+        """Problems in the config of an approval step (instructions, timeout_hours,
+        on_reject) or an input step (also fields)."""
         config = node.config or {}
         errors = []
+        step = "Approval step"
+        if node.node_type == ChainNodeType.INPUT:
+            step = "Input step"
+            try:
+                parse_fields(config)
+            except StepInputError as e:
+                errors.append(f"{step} {node.node_id}: {e}")
         instructions = config.get("instructions")
         if instructions is not None and not isinstance(instructions, str):
-            errors.append(f"Approval step {node.node_id}: instructions must be text")
+            errors.append(f"{step} {node.node_id}: instructions must be text")
         hours = config.get("timeout_hours")
         if hours is not None and (
             isinstance(hours, bool) or not isinstance(hours, (int, float)) or not 0 <= hours <= 8760
         ):
-            errors.append(f"Approval step {node.node_id}: timeout_hours must be a number from 0 to 8760")
+            errors.append(f"{step} {node.node_id}: timeout_hours must be a number from 0 to 8760")
         if config.get("on_reject", ON_REJECT_STOP) not in (ON_REJECT_STOP, ON_REJECT_CONTINUE):
-            errors.append(f"Approval step {node.node_id}: on_reject must be 'stop' or 'continue'")
+            errors.append(f"{step} {node.node_id}: on_reject must be 'stop' or 'continue'")
         return errors
 
     @staticmethod
@@ -1402,7 +1411,7 @@ class ChainOrchestratorService(BaseService):
             return await self._execute_aggregator_node(node, input_data, context)
         elif node.node_type == ChainNodeType.CONDITION:
             return await self._execute_condition_node(node, input_data, context)
-        elif node.node_type == ChainNodeType.APPROVAL:
+        elif node.node_type in (ChainNodeType.APPROVAL, ChainNodeType.INPUT):
             return await self._execute_approval_node(session, node, input_data, context)
         elif node.node_type in [ChainNodeType.START, ChainNodeType.END]:
             # Pass-through nodes
@@ -1424,11 +1433,13 @@ class ChainOrchestratorService(BaseService):
         input_data: Any,
         context: Dict[str, Any]
     ) -> Dict[str, Any]:
-        """Ask a person to approve what reached this step. Always pauses: the
+        """Ask a person to approve what reached this step, or to fill in the
+        fields of an input step. Always pauses: the
         chain continues in _resume_approval_node once someone decides."""
         from shared.services.tool_approval import ToolApprovalService, approval_summary
 
         config = node.config or {}
+        asks_input = node.node_type == ChainNodeType.INPUT
         approval = await ToolApprovalService(session).create_step_request(
             label=node.label,
             data=input_data if isinstance(input_data, dict) else {"input": input_data},
@@ -1437,27 +1448,29 @@ class ChainOrchestratorService(BaseService):
             chain_execution_id=context.get('execution_id'),
             chain_node_id=node.node_id,
             user_id=context.get('user_id'),
+            fields=parse_fields(config) if asks_input else None,
         )
         raise ChainNodeAwaitingApproval(
-            f"Step {node.label} waits for approval", node_id=node.node_id, approval=approval_summary(approval),
+            f"Step {node.label} waits for {'input' if asks_input else 'approval'}", node_id=node.node_id, approval=approval_summary(approval),
         )
 
     async def _resume_decided_node(self, session: AsyncSession, node: ChainNode, approval_id: str,
                                    node_input: Any, context: Dict[str, Any]) -> Dict[str, Any]:
         """Continue a paused node once its approval is decided."""
-        from shared.models.tool_approval import ApprovalKind, ToolApproval
+        from shared.models.tool_approval import ToolApproval
 
         approval = await session.get(ToolApproval, UUID(str(approval_id)))
         if approval is None:
             raise ChainExecutionError(f"Approval {approval_id} for node {node.node_id} not found")
         # The row, not the node, says what was approved: the chain may have been edited since.
-        if approval.kind == ApprovalKind.WORKFLOW_STEP.value:
+        if approval.is_workflow_step:
             return await self._resume_approval_node(session, node, approval, node_input)
         return await self._resume_agent_node(session, node, approval, context)
 
     async def _resume_approval_node(self, session: AsyncSession, node: ChainNode, approval: Any,
                                     node_input: Any) -> Dict[str, Any]:
-        """The step's output: its input plus the decision, for the next nodes and edge conditions."""
+        """The step's output: its input, the answers of an input step and the
+        decision, for the next nodes and edge conditions."""
         from shared.models.tool_approval import ToolApprovalStatus
 
         if approval.resumed_at is None:
@@ -1465,9 +1478,12 @@ class ChainOrchestratorService(BaseService):
             await session.commit()
         approved = approval.status == ToolApprovalStatus.APPROVED.value
         if not approved and (node.config or {}).get("on_reject", ON_REJECT_STOP) != ON_REJECT_CONTINUE:
+            asked_input = approval.input_fields is not None
             if approval.status == ToolApprovalStatus.EXPIRED.value:
-                raise ChainStepRejectedError(f"Nobody approved the step {node.label} in time, so the workflow stopped.")
-            message = f"A reviewer rejected the step {node.label}, so the workflow stopped."
+                verb = "answered" if asked_input else "approved"
+                raise ChainStepRejectedError(f"Nobody {verb} the step {node.label} in time, so the workflow stopped.")
+            who = "Someone declined" if asked_input else "A reviewer rejected"
+            message = f"{who} the step {node.label}, so the workflow stopped."
             if approval.decision_reason:
                 message += f" Reason: {approval.decision_reason}"
             raise ChainStepRejectedError(message)
@@ -1478,7 +1494,35 @@ class ChainOrchestratorService(BaseService):
             "decided_by": str(approval.decided_by) if approval.decided_by else None,
             "decided_at": approval.decided_at.isoformat() if approval.decided_at else None,
         }
+        # Answers from an earlier step stay known when another step follows it.
+        before = node_input.get("approval") if isinstance(node_input, dict) else None
+        given = {a["name"]: a for a in (before.get("answers") or [])} if isinstance(before, dict) else {}
+        if approved and approval.input_fields is not None:
+            answers = approval.input_values or {}
+            output.update(answers)
+            for field in approval.input_fields:
+                given[field.name] = {"name": field.name, "label": field.title, "value": answers.get(field.name)}
+        if given:
+            output["approval"]["answers"] = list(given.values())
         return output
+
+    @staticmethod
+    def _with_answers(input_data: Any) -> Any:
+        """Add an input step's answers to the message of the agent that follows it.
+
+        An agent given a ``message`` (or ``input``) reads only that, so the
+        other answers would be lost. Data with neither reaches it whole.
+        """
+        if not isinstance(input_data, dict) or not isinstance(input_data.get("approval"), dict):
+            return input_data
+        key = next((k for k in ("message", "input") if k in input_data), None)
+        lines = [
+            f"{a['label']}: {a['value']}" for a in input_data["approval"].get("answers") or []
+            if a["name"] != key and a["value"] not in (None, "")
+        ]
+        if key is None or not lines:
+            return input_data
+        return {**input_data, key: "\n".join([f"{input_data[key]}\n", *lines])}
 
     async def _execute_agent_node(
         self,
@@ -1516,7 +1560,7 @@ class ChainOrchestratorService(BaseService):
         local_agent_executor = AgentExecutorService(session)
         
         # Prepare input
-        processed_input = input_data
+        processed_input = self._with_answers(input_data)
         
         # Inject output schema instruction if provided
         if output_schema:
