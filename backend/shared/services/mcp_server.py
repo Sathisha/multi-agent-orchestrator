@@ -179,7 +179,7 @@ def _text_result(text: str, structured: Optional[Dict[str, Any]] = None, is_erro
 def _waiting_text(approvals) -> str:
     return (
         f"The run is waiting for {describe_waiting(approvals)}. It continues on its own once "
-        "someone approves or rejects it."
+        "someone responds."
     )
 
 

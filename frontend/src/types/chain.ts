@@ -13,6 +13,7 @@ export enum ChainNodeType {
     START = 'start',
     END = 'end',
     APPROVAL = 'approval',
+    INPUT = 'input',
 }
 
 export enum ChainStatus {
@@ -153,6 +154,7 @@ function getNodeTypeForReactFlow(nodeType: ChainNodeType): string {
     switch (nodeType) {
         case ChainNodeType.AGENT:
         case ChainNodeType.APPROVAL:
+        case ChainNodeType.INPUT:
             return 'agentNode'
         case ChainNodeType.CONDITION:
             return 'conditionNode'

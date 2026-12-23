@@ -1912,7 +1912,7 @@
           "agents"
         ],
         "summary": "Delete Agent",
-        "description": "Delete agent",
+        "description": "Delete agent\n\nIt can no longer be opened or run. Its past runs and its memories are kept.\nAnswers 409, naming the workflows, while any workflow uses the agent.",
         "operationId": "delete_agent_api_v1_agents__agent_id__delete",
         "security": [
           {
@@ -1939,6 +1939,9 @@
                 "schema": {}
               }
             }
+          },
+          "409": {
+            "description": "Workflows use the agent"
           },
           "422": {
             "description": "Validation Error",
@@ -4591,7 +4594,7 @@
           "Chains"
         ],
         "summary": "Delete Chain",
-        "description": "Delete a chain.",
+        "description": "Delete a chain.\n\nIt can no longer be opened or run. Its past runs and chats stay readable by id.\nAnswers 409 while a run is in progress.",
         "operationId": "delete_chain_api_v1_chains__chain_id__delete",
         "security": [
           {
@@ -4613,6 +4616,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "The workflow has runs in progress"
           },
           "422": {
             "description": "Validation Error",
@@ -8805,7 +8811,7 @@
           "tool-approvals"
         ],
         "summary": "Approve Tool Call",
-        "description": "Run the call, or pass the workflow step, and let the paused run continue.",
+        "description": "Run the call, or pass the workflow step, and let the paused run continue.\n\nA step that asks for input (``kind`` is ``workflow_input``) takes the answers in\n``values``, by field name. A field left out keeps its default; answers that don't\nfit the fields give a 422 and the step keeps waiting.",
         "operationId": "approve_tool_call_api_v1_tool_approvals__approval_id__approve_post",
         "security": [
           {
@@ -10507,7 +10513,8 @@
         "type": "string",
         "enum": [
           "tool_call",
-          "workflow_step"
+          "workflow_step",
+          "workflow_input"
         ],
         "title": "ApprovalKind"
       },
@@ -12166,7 +12173,8 @@
           "parallel_join",
           "start",
           "end",
-          "approval"
+          "approval",
+          "input"
         ],
         "title": "ChainNodeType",
         "description": "Types of nodes in a chain."
@@ -14640,6 +14648,86 @@
         "title": "RunGuardrailsResponse",
         "description": "The guardrail checks of one run, in the order they ran."
       },
+      "StepInputField": {
+        "properties": {
+          "name": {
+            "type": "string",
+            "pattern": "^[A-Za-z_][A-Za-z0-9_]{0,63}$",
+            "title": "Name",
+            "description": "Key of the answer in the step's output. A key of the incoming data makes the field edit that value"
+          },
+          "label": {
+            "anyOf": [
+              {
+                "type": "string",
+                "maxLength": 200
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Label",
+            "description": "What the person sees; the name when empty"
+          },
+          "type": {
+            "$ref": "#/components/schemas/StepInputFieldType",
+            "default": "text"
+          },
+          "required": {
+            "type": "boolean",
+            "title": "Required",
+            "default": false
+          },
+          "options": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "maxItems": 100,
+            "title": "Options",
+            "description": "Choices of a select field"
+          },
+          "default": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "integer"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Default",
+            "description": "Value the form starts with"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "title": "StepInputField",
+        "description": "One question of an input step."
+      },
+      "StepInputFieldType": {
+        "type": "string",
+        "enum": [
+          "text",
+          "multiline",
+          "number",
+          "boolean",
+          "select"
+        ],
+        "title": "StepInputFieldType"
+      },
       "SystemStatusResponse": {
         "properties": {
           "total_active_executions": {
@@ -14800,6 +14888,19 @@
               }
             ],
             "title": "Reason"
+          },
+          "values": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Values",
+            "description": "Answers to an input step, by field name. Only used when approving one"
           }
         },
         "type": "object",
@@ -15054,6 +15155,34 @@
               }
             ],
             "title": "Executed At"
+          },
+          "input_fields": {
+            "anyOf": [
+              {
+                "items": {
+                  "$ref": "#/components/schemas/StepInputField"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Fields",
+            "description": "What an input step asks for"
+          },
+          "input_values": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Input Values",
+            "description": "The answers given to an input step"
           }
         },
         "type": "object",

@@ -89,6 +89,49 @@ describe('ApprovalsWorkspace', () => {
         expect(await screen.findByText(/The workflow stops here/)).toBeInTheDocument()
     })
 
+    const inputStep = () => approval({
+        kind: 'workflow_input', tool_name: 'Brief', agent_name: undefined, chain_name: 'Newsletter',
+        input_fields: [
+            { name: 'message', label: 'Text', type: 'multiline', default: 'Draft', required: true },
+            { name: 'copies', type: 'number', required: true },
+            { name: 'urgent', type: 'boolean' },
+        ],
+    })
+
+    const openForm = async () => {
+        api.listToolApprovals.mockResolvedValue({ items: [inputStep()], total: 1 })
+        renderWithProviders(<ApprovalsWorkspace />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Answer' }))
+        return within(await screen.findByRole('dialog'))
+    }
+
+    it('collects the answers of an input step', async () => {
+        api.approveToolCall.mockResolvedValue({ ...inputStep(), status: 'approved' })
+        const dialog = await openForm()
+
+        expect(dialog.getByLabelText(/Text/)).toHaveValue('Draft')
+        expect(dialog.getByRole('button', { name: 'Submit' })).toBeDisabled()
+        fireEvent.change(dialog.getByLabelText(/Text/), { target: { value: 'Final' } })
+        fireEvent.change(dialog.getByLabelText(/copies/), { target: { value: '2.5' } })
+        fireEvent.click(dialog.getByLabelText('urgent'))
+        fireEvent.click(dialog.getByRole('button', { name: 'Submit' }))
+
+        await waitFor(() => expect(api.approveToolCall).toHaveBeenCalledWith(
+            'ap-1', undefined, { message: 'Final', copies: 2.5, urgent: true },
+        ))
+        expect(await screen.findByText('Brief answered.')).toBeInTheDocument()
+    })
+
+    it('keeps the form open when the server refuses the answers', async () => {
+        api.approveToolCall.mockRejectedValue({ response: { status: 422, data: { detail: 'copies must be a number' } } })
+        const dialog = await openForm()
+        fireEvent.change(dialog.getByLabelText(/copies/), { target: { value: '2' } })
+        fireEvent.click(dialog.getByRole('button', { name: 'Submit' }))
+
+        expect(await dialog.findByText('copies must be a number')).toBeInTheDocument()
+        expect(dialog.getByLabelText(/copies/)).toHaveValue(2)
+    })
+
     it('shows the server error when a rejection fails', async () => {
         api.listToolApprovals.mockResolvedValue({ items: [approval()], total: 1 })
         api.rejectToolCall.mockRejectedValue({ response: { data: { detail: 'Approval has expired' } } })

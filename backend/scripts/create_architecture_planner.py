@@ -23,7 +23,7 @@ async def create_enterprise_architecture_planner(admin_id: uuid.UUID):
         
         # Check if already exists
         result = await session.execute(
-            select(Agent).where(Agent.name == "Architecture Requirements Gatherer")
+            select(Agent).where(Agent.name == "Architecture Requirements Gatherer", Agent.is_deleted.is_(False))
         )
         if result.scalar_one_or_none():
             print("  ✓ Architecture agents already exist")
@@ -323,7 +323,7 @@ Make it comprehensive, well-structured, and actionable.""",
         
         # Get agent IDs for workflow
         result = await session.execute(
-            select(Agent).where(Agent.name.in_([
+            select(Agent).where(Agent.is_deleted.is_(False), Agent.name.in_([
                 "Architecture Requirements Gatherer", "Architecture Router",
                 "Microservices Architect", "Cloud Infrastructure Architect",
                 "DevOps & CI/CD Architect", "Architecture Synthesizer"

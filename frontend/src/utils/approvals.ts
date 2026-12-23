@@ -10,8 +10,8 @@
 
 export interface PendingCall {
     id?: string
-    /** `workflow_step` for an approval step; tool_name is then the step's label. */
-    kind?: 'tool_call' | 'workflow_step'
+    /** `workflow_step` for an approval step, `workflow_input` for an input step; tool_name is then the step's label. */
+    kind?: 'tool_call' | 'workflow_step' | 'workflow_input'
     tool_name?: string
     instructions?: string | null
     arguments?: Record<string, unknown>
@@ -38,19 +38,29 @@ export const pendingCalls = (source: unknown): PendingCall[] => {
         .flatMap(([, value]) => pendingCalls(value))
 }
 
-export const isWorkflowStep = (item: { kind?: string | null }): boolean => item.kind === 'workflow_step'
+/** A workflow step that asks a person to fill in fields. */
+export const isInputStep = (item: { kind?: string | null }): boolean => item.kind === 'workflow_input'
+
+/** An approval or input step of a workflow, not an agent's tool call. */
+export const isWorkflowStep = (item: { kind?: string | null }): boolean =>
+    item.kind === 'workflow_step' || isInputStep(item)
 
 /** One sentence naming the tools and steps a run waits for. */
 export const describePendingCalls = (calls: PendingCall[]): string => {
     const names = (items: PendingCall[], fallback: string) =>
         Array.from(new Set(items.map((c) => c.tool_name || fallback))).sort().join(', ')
-    const steps = names(calls.filter(isWorkflowStep), 'a step')
+    const inputs = names(calls.filter(isInputStep), 'a step')
+    const steps = names(calls.filter((c) => isWorkflowStep(c) && !isInputStep(c)), 'a step')
     const tools = names(calls.filter((c) => !isWorkflowStep(c)), 'a tool')
-    const list = [
-        ...(tools || !steps ? [tools || 'a tool'] : []),
+    const approve = [
+        ...(tools || !(steps || inputs) ? [tools || 'a tool'] : []),
         ...(steps ? [`the workflow step ${steps}`] : []),
     ].join(' and ')
-    return `Waiting for someone to approve ${list}. The run continues on its own after the decision.`
+    const waitingFor = [
+        ...(approve ? [`approve ${approve}`] : []),
+        ...(inputs ? [`fill in the workflow step ${inputs}`] : []),
+    ].join(' and to ')
+    return `Waiting for someone to ${waitingFor}. The run continues on its own ${inputs ? 'afterwards' : 'after the decision'}.`
 }
 
 /** Arguments as short readable text for a list row. */

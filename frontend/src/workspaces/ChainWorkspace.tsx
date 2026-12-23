@@ -3,6 +3,7 @@ import React, { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
+    Alert,
     Box,
     Button,
     Typography,
@@ -34,6 +35,7 @@ import { listChains, createChain, deleteChain, updateChain } from '../api/chains
 import { ChainListItem, ChainStatus } from '../types/chain'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
+import { errorMessage } from '../hooks/useMCPServers'
 
 const ChainWorkspace: React.FC = () => {
     const navigate = useNavigate()
@@ -42,6 +44,7 @@ const ChainWorkspace: React.FC = () => {
     const [createDialogOpen, setCreateDialogOpen] = useState(false)
     const [newChainName, setNewChainName] = useState('')
     const [newChainDescription, setNewChainDescription] = useState('')
+    const [deleteError, setDeleteError] = useState<string | null>(null)
 
     // Fetch chains
     const { data: chains = [], isLoading, refetch } = useQuery<ChainListItem[]>({
@@ -94,11 +97,12 @@ const ChainWorkspace: React.FC = () => {
 
     const handleDeleteChain = async (id: string, name: string) => {
         if (window.confirm(`Are you sure you want to delete workflow "${name}" ? `)) {
+            setDeleteError(null)
             try {
                 await deleteChain(id)
                 refetch()
             } catch (error) {
-                console.error('Failed to delete chain:', error)
+                setDeleteError(errorMessage(error, 'Could not delete the workflow'))
             }
         }
     }
@@ -136,6 +140,12 @@ const ChainWorkspace: React.FC = () => {
                     </Button>
                 </PermissionGuard>
             </Box>
+
+            {deleteError && (
+                <Alert severity="error" onClose={() => setDeleteError(null)} sx={{ mb: 2 }}>
+                    {deleteError}
+                </Alert>
+            )}
 
             {/* Search */}
             <TextField

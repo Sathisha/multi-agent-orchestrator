@@ -96,7 +96,7 @@ def awaiting_approval_message(execution: Any) -> Dict[str, Any]:
     return {
         "content": (
             f"Waiting for {describe_waiting(approvals)}. Someone with permission to approve "
-            "has to approve or reject it on the Approvals page; the answer appears here afterwards."
+            "has to respond on the Approvals page; the answer appears here afterwards."
         ),
         "message_metadata": {
             "awaiting_approval": True,

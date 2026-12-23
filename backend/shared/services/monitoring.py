@@ -525,7 +525,7 @@ class MonitoringService:
                     self.metrics.database_connections_active.set(pool.checkedout())
                     
                     # Update active agents count
-                    result = await session.execute(text("SELECT count(*) FROM agents WHERE status = 'active'"))
+                    result = await session.execute(text("SELECT count(*) FROM agents WHERE status = 'active' AND NOT is_deleted"))
                     active_count = result.scalar() or 0
                     self.metrics.active_agents.set(active_count)
             except Exception as e:
@@ -699,7 +699,7 @@ class MonitoringService:
                 # implementing basic counts via direct DB queries for now
                 
                 # Agents count
-                result = await session.execute(text("SELECT count(*), status FROM agents GROUP BY status"))
+                result = await session.execute(text("SELECT count(*), status FROM agents WHERE NOT is_deleted GROUP BY status"))
                 agent_rows = result.fetchall()
                 
                 total_agents = sum(row[0] for row in agent_rows)

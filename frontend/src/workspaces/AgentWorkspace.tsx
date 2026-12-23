@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import {
-  Box, Typography, Button, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent,
+  Alert, Box, Typography, Button, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent,
   DialogActions, TextField, CircularProgress, IconButton, Menu, MenuItem, Chip,
   InputAdornment, ToggleButtonGroup, ToggleButton, Tooltip, Paper, Divider,
   FormControl, InputLabel, Select, Checkbox, ListItemText, Avatar
@@ -28,6 +28,7 @@ import { assignSourceToAgent } from '../api/rag'
 import AgentCreationWizard from '../components/wizards/AgentCreationWizard'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
+import { errorMessage } from '../hooks/useMCPServers'
 
 // Icon and colour per agent type (the templates API returns neither).
 const AGENT_TYPE_STYLE: Record<string, { icon: string; color: string }> = {
@@ -239,6 +240,12 @@ const AgentWorkspace: React.FC = () => {
             </PermissionGuard>
           </Box>
         </Box>
+
+        {deleteMutation.isError && (
+          <Alert severity="error" onClose={() => deleteMutation.reset()} sx={{ mb: 3 }}>
+            {errorMessage(deleteMutation.error, 'Could not delete the agent')}
+          </Alert>
+        )}
 
         {/* Statistics Cards */}
         <Grid container spacing={2} sx={{ mb: 3 }}>

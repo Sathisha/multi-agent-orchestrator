@@ -9,6 +9,10 @@ it stopped (shared/services/tool_approval.py).
 An approval step (a chain node of type ``approval``) uses the same table with
 ``kind = workflow_step``: tool_name holds the step's label, arguments the data
 the reviewer sees, and there is no agent run.
+
+An input step (type ``input``) is the same with ``kind = workflow_input``: the
+fields to fill in are in ``resume_state``, and approving it stores the answers
+in ``result``.
 """
 
 import hashlib
@@ -16,7 +20,7 @@ import json
 import uuid
 from datetime import datetime
 from enum import Enum
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import DateTime, ForeignKey, String, Text, text
@@ -24,6 +28,7 @@ from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from shared.models.base import BaseEntity
+from shared.schemas.step_input import StepInputField
 
 
 class ToolApprovalStatus(str, Enum):
@@ -36,6 +41,7 @@ class ToolApprovalStatus(str, Enum):
 class ApprovalKind(str, Enum):
     TOOL_CALL = "tool_call"
     WORKFLOW_STEP = "workflow_step"
+    WORKFLOW_INPUT = "workflow_input"
 
 
 # Status shared by agent and chain executions while a call waits for a person.
@@ -86,18 +92,39 @@ class ToolApproval(BaseEntity):
     resumed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     # Set when the approved call ran; its result is kept so a replayed run
     # gets the same answer instead of running the tool twice.
+    # For an input step, result holds the person's answers.
     executed_at: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     result: Mapped[Optional[Dict[str, Any]]] = mapped_column(JSONB, nullable=True)
 
     # Where the run stopped (transcript, pending calls, the screened user
-    # message). Internal; never returned by the API.
+    # message). Internal; never returned by the API, except the fields of an input step.
     resume_state: Mapped[Dict[str, Any]] = mapped_column(JSONB, nullable=False, server_default=text("'{}'::jsonb"))
+
+    @property
+    def is_workflow_step(self) -> bool:
+        """An approval or input step of a workflow, not an agent's tool call."""
+        return self.kind != ApprovalKind.TOOL_CALL.value
+
+    @property
+    def input_fields(self) -> Optional[List[StepInputField]]:
+        """What an input step asks for; None for anything else."""
+        if self.kind != ApprovalKind.WORKFLOW_INPUT.value:
+            return None
+        return [StepInputField.model_validate(f) for f in (self.resume_state or {}).get("fields", [])]
+
+    @property
+    def input_values(self) -> Optional[Dict[str, Any]]:
+        """The answers given to an input step."""
+        return self.result if self.kind == ApprovalKind.WORKFLOW_INPUT.value else None
 
 
 class ToolApprovalDecision(BaseModel):
     """Body of approve and reject."""
 
     reason: Optional[str] = Field(default=None, max_length=2000)
+    values: Optional[Dict[str, Any]] = Field(
+        default=None, description="Answers to an input step, by field name. Only used when approving one",
+    )
 
 
 class ToolApprovalResponse(BaseModel):
@@ -126,6 +153,8 @@ class ToolApprovalResponse(BaseModel):
     decision_reason: Optional[str] = None
     resumed_at: Optional[datetime] = None
     executed_at: Optional[datetime] = None
+    input_fields: Optional[List[StepInputField]] = Field(None, description="What an input step asks for")
+    input_values: Optional[Dict[str, Any]] = Field(None, description="The answers given to an input step")
 
 
 class ToolApprovalListResponse(BaseModel):
