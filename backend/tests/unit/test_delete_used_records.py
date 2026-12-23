@@ -223,3 +223,30 @@ async def test_the_name_of_a_deleted_agent_can_be_used_again(env):
     await env.client.delete(f"{API}/agents/{agent.id}")
 
     assert (await env.client.post(f"{API}/agents", json=body)).status_code == 201
+
+
+async def test_a_knowledge_source_in_use_is_kept_with_its_search_data(env):
+    from unittest.mock import MagicMock
+
+    from shared.api.rag import get_rag_service
+    from shared.services.rag_service import RAGService
+
+    agent = await _agent(env.session)
+    source = await _add(env.session, RAGSource(id=uuid.uuid4(), name="Docs", content_source="x", owner_id=env.user.id))
+    link = await _add(env.session, AgentRAGSource(agent_id=agent.id, rag_source_id=source.id))
+    chroma = MagicMock()
+    app.dependency_overrides[get_rag_service] = lambda: RAGService(
+        env.session, SimpleNamespace(_chroma_client=chroma)
+    )
+
+    refused = await env.client.delete(f"{API}/rag/sources/{source.id}")
+
+    assert refused.status_code == 409
+    assert '1 agent: "Writer"' in refused.json()["detail"]
+    chroma.get_collection.return_value.delete.assert_not_called()
+
+    await env.session.delete(link)
+    await env.session.commit()
+    assert (await env.client.delete(f"{API}/rag/sources/{source.id}")).status_code == 204
+    chroma.get_collection.return_value.delete.assert_called_once()
+    assert await env.session.scalar(select(func.count(RAGSource.id))) == 0

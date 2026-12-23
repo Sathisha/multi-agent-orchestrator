@@ -2264,7 +2264,7 @@ export interface paths {
         post?: never;
         /**
          * Delete Rag Source
-         * @description Delete a RAG source.
+         * @description Delete a RAG source. Answers 409, naming the agents, while agents use it.
          */
         delete: operations["delete_rag_source_api_v1_rag_sources__source_id__delete"];
         options?: never;
@@ -10253,6 +10253,13 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Agents still use the source */
+            409: {
                 headers: {
                     [name: string]: unknown;
                 };

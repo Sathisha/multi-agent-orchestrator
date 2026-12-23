@@ -7600,7 +7600,7 @@
           "RAG Management"
         ],
         "summary": "Delete Rag Source",
-        "description": "Delete a RAG source.",
+        "description": "Delete a RAG source. Answers 409, naming the agents, while agents use it.",
         "operationId": "delete_rag_source_api_v1_rag_sources__source_id__delete",
         "security": [
           {
@@ -7622,6 +7622,9 @@
         "responses": {
           "204": {
             "description": "Successful Response"
+          },
+          "409": {
+            "description": "Agents still use the source"
           },
           "422": {
             "description": "Validation Error",

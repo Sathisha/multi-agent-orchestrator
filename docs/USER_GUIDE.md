@@ -145,6 +145,8 @@ Give your agents access to custom data (PDFs, websites) using Retrieval-Augmente
 
 The system will automatically scrape, chunk, and embed the content.
 
+A source that agents are assigned to can't be deleted; the message names them. Remove it from those agents first.
+
 ### 🔗 Assigning Sources to Agents
 By default, an agent with RAG enabled searches **all** your sources. To restrict access:
 1. Go to the **Agents** workspace and select an agent.

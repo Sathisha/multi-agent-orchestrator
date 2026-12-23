@@ -12,6 +12,7 @@ from shared.database.connection import get_async_db
 from shared.api.auth import get_current_user
 from shared.models.user import User
 from shared.models.rag import RAGSource, RAGSourceType, RAGStatus
+from shared.services.deletion import InUseError
 from shared.services.rag_service import RAGService
 from shared.core.outbound import OutboundURLRejected, validate_outbound_url
 from shared.services.memory_manager import get_memory_manager
@@ -110,14 +111,21 @@ async def list_rag_sources(
     user_roles = [role.role_id for role in current_user.user_roles] if hasattr(current_user, 'user_roles') else []
     return await rag_service.get_accessible_sources(current_user.id, user_roles)
 
-@router.delete("/sources/{source_id}", status_code=204)
+@router.delete(
+    "/sources/{source_id}",
+    status_code=204,
+    responses={409: {"description": "Agents still use the source"}},
+)
 async def delete_rag_source(
     source_id: UUID,
     current_user: User = Depends(get_current_user),
     rag_service: RAGService = Depends(get_rag_service)
 ):
-    """Delete a RAG source."""
-    success = await rag_service.delete_source(source_id, current_user.id)
+    """Delete a RAG source. Answers 409, naming the agents, while agents use it."""
+    try:
+        success = await rag_service.delete_source(source_id, current_user.id)
+    except InUseError as e:
+        raise HTTPException(status_code=409, detail=str(e))
     if not success:
         raise HTTPException(status_code=404, detail="Source not found")
 
