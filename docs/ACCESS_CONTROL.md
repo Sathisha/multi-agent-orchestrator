@@ -33,7 +33,7 @@ Each router has a read permission (for GET) and a write permission (for other me
 | Agents, agent memories, knowledge base | `agent.view` | `agent.manage` |
 | Agent execution, chat, guardrail checks | `agent.view` | `agent.execute` |
 | Agent templates | `agent.view` | `agent.create` |
-| Workflows (chains) | `workflow.view` | `workflow.manage`; execute needs `workflow.execute` |
+| Workflows (chains) | `workflow.view` | `workflow.manage`; execute needs `workflow.execute`; restoring one together with its deleted agents also needs `agent.manage` |
 | Tools, LLM models, MCP servers | `agent.view` | `system.configure` |
 | Users (`/auth/users`) | system admin (`is_system_admin`) | system admin |
 | Roles | any user | `role.manage` |

@@ -174,6 +174,14 @@ Orchestrate multiple agents to solve complex problems.
    - Enter an initial input.
    - Watch the execution flow in real-time.
 
+### ♻️ Restoring Deleted Workflows and Agents
+Deleting keeps the runs, and you can undo it. Choose **Deleted** at the top of the Workflows or Agents page:
+
+- **View runs** shows the past runs of a deleted workflow and what each step did.
+- **Restore** brings a workflow or agent back as it was. If a workflow uses agents that are deleted too, you are asked to restore them with it. An agent whose name is taken by now gets "(restored)" added to its name.
+
+Restoring needs the same rights as deleting. A workflow that was active is active again.
+
 ---
 
 ## 5. API Usage

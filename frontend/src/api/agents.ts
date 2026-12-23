@@ -35,6 +35,15 @@ export const deleteAgent = async (id: string): Promise<void> => {
     await api.delete('/api/v1/agents/{agent_id}', { path: { agent_id: id } })
 }
 
+export type DeletedAgent = Schemas['DeletedAgentResponse']
+export type RestoredAgent = Schemas['RestoredAgentResponse']
+
+export const getDeletedAgents = (): Promise<DeletedAgent[]> =>
+    api.get('/api/v1/agents/deleted', { query: { limit: 1000 } })
+
+export const restoreAgent = (id: string): Promise<RestoredAgent> =>
+    api.post('/api/v1/agents/{agent_id}/restore', { path: { agent_id: id } })
+
 export const executeAgent = (agentId: string, data: ExecuteAgentRequest): Promise<ExecuteAgentResponse> =>
     api.post('/api/v1/agent-executor/{agent_id}/execute', { path: { agent_id: agentId }, body: data })
 
