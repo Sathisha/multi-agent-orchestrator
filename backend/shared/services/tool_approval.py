@@ -19,6 +19,9 @@ table, permission, expiry and resume: ``create_step_request`` records it and
 the chain orchestrator routes on the decision. An input step (type ``input``)
 does too: approving it means answering its fields, declining is a rejection.
 
+With notifications configured, each new request also alerts people by email or
+webhook (approval_alerts.py).
+
 Everything is in the database, so paused runs survive a restart, and
 ``resume_decided_runs`` (run by the lifecycle monitor) picks up decisions
 whose resume never started.
@@ -42,7 +45,7 @@ from ..models.tool_approval import (
     arguments_hash,
 )
 from ..schemas.step_input import StepInputError, StepInputField, check_answers, prefill
-from . import run_recovery
+from . import approval_alerts, run_recovery
 from .agent_runtime import INTERRUPTED_CALL, ToolApprovalRequired
 
 logger = logging.getLogger(__name__)
@@ -233,6 +236,8 @@ class ToolApprovalService:
             approval, AuditEventType.TOOL_APPROVAL_REQUESTED, approval.requested_by,
             AuditOutcome.SUCCESS, f"{_subject(approval)} waits for {'approval' if approval.input_fields is None else 'input'}",
         ))
+        await self.session.flush()  # the alerts refer to the row
+        approval_alerts.enqueue(self.session, approval)
         await self.session.flush()
         return approval
 

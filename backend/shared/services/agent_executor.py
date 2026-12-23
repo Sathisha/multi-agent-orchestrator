@@ -35,7 +35,7 @@ from .agent_runtime import (
     build_tool_definitions,
     supports_native_tools,
 )
-from . import run_recovery
+from . import approval_alerts, run_recovery
 from .llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
 from .llm_providers.base import LLMMessage, LLMToolsNotSupportedError
 from .model_router import (
@@ -173,6 +173,7 @@ class AgentLifecycleManager:
         self.execution_tasks: Dict[str, asyncio.Task] = {}
         self.cleanup_task: Optional[asyncio.Task] = None
         self.recovery_task: Optional[asyncio.Task] = None
+        self.alerts_task: Optional[asyncio.Task] = None
         self.monitoring_enabled = True
     
     def get_executor(self, session: AsyncSession) -> 'AgentExecutorService':
@@ -185,6 +186,8 @@ class AgentLifecycleManager:
             logger.info("Started agent lifecycle monitoring")
         if self.recovery_task is None:
             self.recovery_task = asyncio.create_task(self._recovery_loop())
+        if self.alerts_task is None and approval_alerts.enabled_channels():
+            self.alerts_task = asyncio.create_task(approval_alerts.run_alerts())
     
     async def stop_monitoring(self):
         if self.cleanup_task:
@@ -202,6 +205,13 @@ class AgentLifecycleManager:
             except asyncio.CancelledError:
                 pass
             self.recovery_task = None
+        if self.alerts_task:
+            self.alerts_task.cancel()
+            try:
+                await self.alerts_task
+            except asyncio.CancelledError:
+                pass
+            self.alerts_task = None
         try:
             await run_recovery.release_all()
         except Exception as e:

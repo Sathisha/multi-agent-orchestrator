@@ -45,7 +45,7 @@ The `SECURITY_KEYCLOAK_*` variables are not used for login: sign-in is the backe
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `OUTBOUND_ALLOWED_PRIVATE_HOSTS` | `mcp-bridge,ai-agent-framework-mcp-bridge` | Knowledge-base website sources and MCP server URLs may only reach public addresses (no private, loopback, link-local/metadata or CGNAT ranges). Host names or CIDRs listed here are trusted anyway, for internal MCP servers. |
+| `OUTBOUND_ALLOWED_PRIVATE_HOSTS` | `mcp-bridge,ai-agent-framework-mcp-bridge` | Knowledge-base website sources, MCP server URLs and the approval alert webhook may only reach public addresses (no private, loopback, link-local/metadata or CGNAT ranges). Host names or CIDRs listed here are trusted anyway, for internal MCP servers. |
 
 ## LLM providers and embeddings
 
@@ -130,6 +130,34 @@ Tools discovered on an MCP server need approval by default unless the server mar
 Both settings also apply to approval and input steps in workflows; a step can set its own expiry.
 
 Every request and decision is written to the audit log (`tool_approval_requested`, `tool_approval_decided`; arguments are recorded as a SHA-256 hash only), and the `tool_executed` record of an approved call carries `approval_id` and `approved_by`.
+
+### Alerts outside the app
+
+The backend can send an email, call a webhook, or both when something starts waiting: a tool call, an approval step or an input step. Both are off until configured, and an alert goes out within about 10 seconds.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `NOTIFICATIONS_APP_URL` | `http://localhost:3000` | Address of the app as users reach it, for the link to the **Approvals** page. |
+| `NOTIFICATIONS_SMTP_HOST` | none | Mail server. Setting it turns email alerts on. |
+| `NOTIFICATIONS_SMTP_PORT` | `587` | |
+| `NOTIFICATIONS_SMTP_SECURITY` | `starttls` | `starttls`, `tls` (usually port 465) or `none` (only for a mail server on a trusted network). |
+| `NOTIFICATIONS_SMTP_USERNAME`, `NOTIFICATIONS_SMTP_PASSWORD` | none | Login; leave empty if the server needs none. |
+| `NOTIFICATIONS_EMAIL_FROM` | none | Sender, such as `Orchestrator <alerts@example.com>`. Required for email. |
+| `NOTIFICATIONS_EMAIL_TO` | none | Comma-separated recipients. Empty means every active user with `tool.approve`, except the person who started the run when `TOOL_APPROVAL_ALLOW_SELF_APPROVAL=false`. |
+| `NOTIFICATIONS_WEBHOOK_URL` | none | Gets a JSON `POST`. Setting it turns the webhook on. Private addresses are refused unless listed in `OUTBOUND_ALLOWED_PRIVATE_HOSTS`, and redirects are not followed. |
+| `NOTIFICATIONS_WEBHOOK_SECRET` | none | Base64 key to sign webhooks with (`openssl rand -base64 32`), optionally with `whsec_` in front. |
+
+Restart the backend after changing them, then send a test over each configured channel:
+
+```bash
+docker compose exec backend python -m shared.cli.send_test_alert --to you@example.com
+```
+
+Alerts say what is waiting, for which agent or workflow, until when, and an approval or input step's instructions. They never contain the call's arguments or the data that reached the step; reviewers see those in the app after signing in.
+
+The webhook body is `{"type": "approval.requested", "timestamp", "text", "data"}`. `text` is a one-line summary with the link. `data` has `approval_id`, `kind`, `name` (the tool, or the step's label), `agent_name`, `workflow_name`, `instructions`, `agent_execution_id`, `chain_execution_id`, `requested_by` (a user id), `created_at`, `expires_at` and `url`. The request follows the [Standard Webhooks](https://www.standardwebhooks.com/) format: with a secret set, check the `webhook-signature` header with one of its libraries, or compute the HMAC-SHA256 of `{webhook-id}.{webhook-timestamp}.{body}`.
+
+Any answer outside 200 to 299 counts as a failure. A failed alert is tried six times over about 100 minutes, also across a restart, and dropped once the request is decided or expires. An alert can arrive twice if the backend stops while sending it; both have the same `webhook-id` (or `Message-ID`). Alerts and their last error are in the table `approval_alerts`.
 
 ### Approval steps in workflows
 
