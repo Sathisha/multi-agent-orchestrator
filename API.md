@@ -93,7 +93,7 @@ curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/logs -H "Autho
 curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/guardrails -H "Authorization: Bearer $TOKEN"
 ```
 
-Status is one of `pending`, `running`, `paused`, `completed`, `failed`, `cancelled` or `blocked`. Cancel with `POST /chains/executions/{id}/cancel`. `DELETE /chains/{id}` keeps past runs and answers 409 while a run is in progress. See [docs/workflow_usage.md](docs/workflow_usage.md).
+Status is one of `pending`, `running`, `paused`, `awaiting_approval`, `completed`, `failed`, `cancelled` or `blocked`. Cancel with `POST /chains/executions/{id}/cancel`, also while the run is `awaiting_approval`. `DELETE /chains/{id}` keeps past runs and answers 409 while a run is in progress. See [docs/workflow_usage.md](docs/workflow_usage.md).
 
 ### Chat
 

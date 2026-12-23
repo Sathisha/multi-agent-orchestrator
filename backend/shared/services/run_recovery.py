@@ -331,6 +331,11 @@ async def _carry_on(lease: Lease, kind: str, session_factory) -> None:
                 execution.error_message = reason
                 execution.completed_at = _now()
                 await finish(session, lease)
+                if kind == KIND_CHAIN:
+                    from .tool_approval import ToolApprovalService
+                    await ToolApprovalService(session).close_requests(
+                        "The workflow run ended", chain_execution_id=lease.run_id
+                    )
                 await session.commit()
                 if kind == KIND_CHAIN:
                     from .chat_response import post_chat_followup

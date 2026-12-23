@@ -689,6 +689,11 @@ class ChainOrchestratorService(BaseService):
             )
             execution.error_message = str(e)
             execution.error_details = {'exception_type': type(e).__name__}
+            # Other branches may still wait for a person.
+            from shared.services.tool_approval import ToolApprovalService
+            await ToolApprovalService(session).close_requests(
+                "The workflow run ended", chain_execution_id=execution.id
+            )
             # Includes calls of steps that were still running, e.g. after a timeout.
             self._save_spend(execution, spend)
             execution.completed_at = datetime.now(timezone.utc)
@@ -1438,6 +1443,8 @@ class ChainOrchestratorService(BaseService):
         chain continues in _resume_approval_node once someone decides."""
         from shared.services.tool_approval import ToolApprovalService, approval_summary
 
+        # Not for a run that was cancelled or ended meanwhile: nobody would close the request.
+        await run_recovery.fence(session, run_recovery.held(context.get('execution_id')))
         config = node.config or {}
         asks_input = node.node_type == ChainNodeType.INPUT
         approval = await ToolApprovalService(session).create_step_request(
@@ -1930,16 +1937,30 @@ class ChainOrchestratorService(BaseService):
         session: AsyncSession,
         execution_id: UUID
     ):
-        """Cancel a running execution."""
+        """Cancel an execution that is running or waits for a person."""
+        from sqlalchemy import update as sa_update
+        from shared.services.chat_response import post_chat_followup
+        from shared.services.tool_approval import ToolApprovalService
+
+        # Conditional, so that a decision made at the same moment either finds the
+        # run cancelled or has it running again, which is then stopped like any other.
+        paused = await session.execute(
+            sa_update(ChainExecution)
+            .where(ChainExecution.id == execution_id)
+            .where(ChainExecution.status == ChainExecutionStatus.AWAITING_APPROVAL.value)
+            .values(status=ChainExecutionStatus.CANCELLED.value)
+            .execution_options(synchronize_session=False)
+        )
+        was_paused = paused.rowcount == 1
         result = await session.execute(
-            select(ChainExecution).where(ChainExecution.id == execution_id)
+            select(ChainExecution).where(ChainExecution.id == execution_id).execution_options(populate_existing=True)
         )
         execution = result.scalar_one_or_none()
         
         if not execution:
             raise ValueError(f"Execution {execution_id} not found")
         
-        if execution.status != ChainExecutionStatus.RUNNING:
+        if not was_paused and execution.status != ChainExecutionStatus.RUNNING:
             raise ValueError(f"Execution {execution_id} is not running")
         
         # Without its lease the run stops at its next step and isn't resumed.
@@ -1952,8 +1973,9 @@ class ChainOrchestratorService(BaseService):
                 start_dt = start_dt.replace(tzinfo=timezone.utc)
             execution.duration_seconds = int((execution.completed_at - start_dt).total_seconds())
         
-        await session.commit()
-        
+        await ToolApprovalService(session).close_requests(
+            "The workflow run was cancelled", chain_execution_id=execution_id
+        )
         await self._log_execution_event(
             session,
             execution_id,
@@ -1962,5 +1984,9 @@ class ChainOrchestratorService(BaseService):
             "Execution cancelled by user",
             "WARNING"
         )
+        await session.commit()
+        if was_paused:
+            # A chat that said it is waiting; a running chat request answers for itself.
+            await post_chat_followup(session, execution)
         
         logger.info(f"Execution {execution_id} cancelled")

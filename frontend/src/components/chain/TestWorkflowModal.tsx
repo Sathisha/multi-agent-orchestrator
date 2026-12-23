@@ -147,7 +147,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
             }
         },
         onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['executionStatus', executionId] });
+            queryClient.invalidateQueries({ queryKey: ['executionDetails', executionId] });
         },
     });
 
@@ -476,7 +476,7 @@ const TestWorkflowModal: React.FC<TestWorkflowModalProps> = ({ open, onClose, ch
                                 >
                                     New Test
                                 </Button>
-                                {['running', 'pending'].includes(status?.status || '') && (
+                                {['running', 'pending', 'awaiting_approval'].includes(status?.status || '') && (
                                     <Button
                                         variant="contained"
                                         color="error"
