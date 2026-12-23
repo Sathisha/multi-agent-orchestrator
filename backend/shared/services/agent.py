@@ -8,6 +8,7 @@ import uuid
 
 from ..models.agent import Agent, AgentDeployment, AgentExecution, AgentMemory, AgentType, AgentStatus
 from .base import BaseService
+from .deletion import delete_agent
 from .validation import ValidationService
 from .id_generator import IDGeneratorService
 
@@ -75,9 +76,18 @@ class AgentService(BaseService):
         await self.session.refresh(agent)
         return agent
 
+    async def get_by_id(self, entity_id: str) -> Optional[Agent]:
+        """Get agent by ID, unless it was deleted"""
+        agent = await super().get_by_id(entity_id)
+        return None if agent is None or agent.is_deleted else agent
+
+    async def delete(self, entity_id: str) -> bool:
+        """Delete an agent; raises InUseError while a workflow uses it"""
+        return await delete_agent(self.session, uuid.UUID(str(entity_id)))
+
     async def get_by_name(self, name: str) -> Optional[Agent]:
         """Get agent by name"""
-        stmt = select(Agent).where(Agent.name == name)
+        stmt = select(Agent).where(Agent.name == name, Agent.is_deleted.is_(False))
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 
@@ -90,7 +100,7 @@ class AgentService(BaseService):
         offset: int = 0
     ) -> List[Agent]:
         """List agents with filtering"""
-        stmt = select(Agent)
+        stmt = select(Agent).where(Agent.is_deleted.is_(False))
         
         if agent_type:
             stmt = stmt.where(Agent.type == agent_type)
@@ -187,7 +197,7 @@ class AgentService(BaseService):
         """Get agent with all deployments"""
         stmt = select(Agent).options(
             selectinload(Agent.deployments)
-        ).where(Agent.id == agent_id)
+        ).where(Agent.id == agent_id, Agent.is_deleted.is_(False))
         result = await self.session.execute(stmt)
         return result.scalar_one_or_none()
 

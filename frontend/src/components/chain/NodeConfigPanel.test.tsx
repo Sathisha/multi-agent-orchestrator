@@ -37,6 +37,41 @@ describe('NodeConfigPanel for an approval step', () => {
     })
 })
 
+describe('NodeConfigPanel for an input step', () => {
+    const inputStep = (fields: unknown[]): Node => ({
+        id: 'input-1', position: { x: 0, y: 0 }, data: { label: 'Brief', nodeType: 'input', config: { fields } },
+    })
+
+    it('edits the fields and saves them', () => {
+        const onSave = vi.fn()
+        renderWithProviders(
+            <NodeConfigPanel
+                node={inputStep([{ name: 'tone', type: 'select', options: ['warm'], required: true }])}
+                agents={[]} onClose={vi.fn()} onSave={onSave}
+            />,
+        )
+
+        fireEvent.change(screen.getByLabelText('Choices, one per line'), { target: { value: 'warm\nformal \n\n' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Add field' }))
+        fireEvent.change(screen.getAllByLabelText('Name')[1], { target: { value: 'notes' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Save & Close' }))
+
+        expect(onSave.mock.calls[0][1].data.config.fields).toEqual([
+            { name: 'tone', type: 'select', options: ['warm', 'formal'], required: true },
+            { name: 'notes', type: 'text', required: true },
+        ])
+    })
+
+    it('points out names that cannot be used', () => {
+        renderWithProviders(
+            <NodeConfigPanel node={inputStep([{ name: 'a' }, { name: 'a' }])} agents={[]} onClose={vi.fn()} onSave={vi.fn()} />,
+        )
+        expect(screen.getAllByText('Used twice')).toHaveLength(2)
+        fireEvent.change(screen.getAllByLabelText('Name')[0], { target: { value: 'approval' } })
+        expect(screen.getByText('This name is reserved')).toBeInTheDocument()
+    })
+})
+
 describe('NodeConfigPanel for an agent step', () => {
     const agents = [{ id: 'agent-1', name: 'Writer' }, { id: 'agent-2', name: 'Editor' }] as any
     const agentStep: Node = {

@@ -16,6 +16,7 @@ from shared.models.audit import AuditLog
 from shared.models.chain import Chain, ChainEdge, ChainExecution, ChainNode, ChainNodeType, ChainStatus
 from shared.models.chat import ChatMessage, ChatSession
 from shared.models.tool_approval import ToolApproval, arguments_hash
+from shared.schemas.step_input import StepInputError, check_answers, parse_fields, prefill
 from shared.services.agent_runtime import AgentRuntime, ToolApprovalRequired
 from shared.services.llm_providers.base import LLMMessage, LLMResponse, LLMUsage
 from shared.services.llm_providers.tools import ToolCall, ToolDefinition
@@ -408,12 +409,12 @@ async def test_chain_pauses_and_posts_the_answer_to_chat(approval_env, factory):
 # ------------------------------------------------------------------ workflow approval steps
 
 
-async def _step_chain(session, config=None, extra_nodes=(), extra_edges=()):
-    """start -> check (approval) -> end, plus whatever a test adds."""
+async def _step_chain(session, config=None, extra_nodes=(), extra_edges=(), step=ChainNodeType.APPROVAL):
+    """start -> check (approval or input) -> end, plus whatever a test adds."""
     chain = Chain(name="Newsletter", status=ChainStatus.ACTIVE)
     session.add(chain)
     await session.flush()
-    nodes = [("start", ChainNodeType.START, None), ("check", ChainNodeType.APPROVAL, config or {}),
+    nodes = [("start", ChainNodeType.START, None), ("check", step, config or {}),
              ("end", ChainNodeType.END, None), *extra_nodes]
     edges = [("e1", "start", "check", None), ("e2", "check", "end", None), *extra_edges]
     for node_id, node_type, node_config in nodes:
@@ -438,10 +439,10 @@ async def _run_to_step(factory, **kwargs):
         return execution.id, uuid.UUID(execution.node_results["check"]["approval"]["id"])
 
 
-async def _decide_and_resume(factory, approval_id, approve, reason=None):
+async def _decide_and_resume(factory, approval_id, approve, reason=None, values=None):
     async with factory() as session:
         await ToolApprovalService(session).decide(
-            approval_id, SimpleNamespace(id=uuid.uuid4()), approve=approve, reason=reason
+            approval_id, SimpleNamespace(id=uuid.uuid4()), approve=approve, reason=reason, values=values
         )
     await resume_run(approval_id)
 
@@ -578,3 +579,171 @@ async def test_step_config_is_validated(factory, config, ok):
         chain = await _step_chain(session, config=config)
         result = await ChainOrchestratorService().validate_chain(session, chain.id)
     assert result.is_valid is ok, result.errors
+
+
+# ------------------------------------------------------------------ workflow input steps
+
+FIELDS = [
+    {"name": "audience", "label": "Who is it for?", "type": "select", "options": ["team", "customers"], "required": True},
+    {"name": "message", "type": "multiline"},
+    {"name": "copies", "type": "number", "default": 1},
+]
+
+
+async def _run_to_input(factory, **config):
+    return await _run_to_step(factory, config={"fields": FIELDS, **config}, step=ChainNodeType.INPUT)
+
+
+async def test_input_step_passes_the_answers_on(approval_env, factory):
+    execution_id, approval_id = await _run_to_input(factory, instructions="Polish it")
+    async with factory() as session:
+        approval = await session.get(ToolApproval, approval_id)
+        assert (approval.kind, approval.instructions) == ("workflow_input", "Polish it")
+        # A field named like incoming data starts with that data.
+        assert [f.default for f in approval.input_fields] == [None, "Draft", 1]
+        execution = await session.get(ChainExecution, execution_id)
+        summary = execution.node_results["check"]["approval"]
+        assert [f["name"] for f in summary["input_fields"]] == ["audience", "message", "copies"]
+
+    await _decide_and_resume(factory, approval_id, True, values={"audience": "team", "message": "Final"})
+
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "completed"
+        output = execution.output_data
+        assert (output["audience"], output["message"], output["copies"]) == ("team", "Final", 1)
+        assert output["approval"]["decision"] == "approved"
+        logs = (await session.execute(
+            select(AuditLog).where(AuditLog.source_service == "tool_approval").order_by(AuditLog.created_at)
+        )).scalars().all()
+        assert "waits for input" in logs[0].message
+        assert "answers_sha256" in logs[1].details and "Final" not in json.dumps(logs[1].details)
+
+
+async def test_wrong_answers_leave_the_step_waiting(approval_env, factory):
+    execution_id, approval_id = await _run_to_input(factory)
+    async with factory() as session:
+        service = ToolApprovalService(session)
+        user = SimpleNamespace(id=uuid.uuid4())
+        with pytest.raises(StepInputError, match=r"Unknown field 'x'. Who is it for\? is required. copies must be a number"):
+            await service.decide(approval_id, user, approve=True, values={"x": 1, "copies": "two"})
+        with pytest.raises(StepInputError, match="must be one of: team, customers"):
+            await service.decide(approval_id, user, approve=True, values={"audience": "press"})
+        assert (await service.get(approval_id)).status == "pending"
+        assert (await session.get(ChainExecution, execution_id)).status == "awaiting_approval"
+
+
+async def test_approval_step_takes_no_answers(approval_env, factory):
+    _, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        with pytest.raises(StepInputError):
+            await ToolApprovalService(session).decide(
+                approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True, values={"a": 1}
+            )
+
+
+async def test_declined_input_step(approval_env, factory):
+    execution_id, approval_id = await _run_to_input(factory)
+    await _decide_and_resume(factory, approval_id, False, "no idea")
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "cancelled"
+        assert "Someone declined the step check" in execution.error_message and "no idea" in execution.error_message
+
+    execution_id, approval_id = await _run_to_input(factory, on_reject="continue")
+    await _decide_and_resume(factory, approval_id, False)
+    async with factory() as session:
+        output = (await session.get(ChainExecution, execution_id)).output_data
+        assert output["message"] == "Draft" and "audience" not in output
+        assert output["approval"]["decision"] == "rejected" and "answers" not in output["approval"]
+
+
+async def test_the_next_agent_reads_the_answers(approval_env, factory, monkeypatch):
+    """Agents read only ``message``, so the other answers are added to it, also past an approval step."""
+    from shared.services.agent_executor import AgentExecutionResult, AgentExecutorService, ExecutionStatus
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    seen = []
+
+    async def execute_agent(self, agent_id, input_data, **kwargs):
+        seen.append(input_data["message"])
+        return AgentExecutionResult(execution_id="r", status=ExecutionStatus.COMPLETED, output_data={"content": "ok"})
+
+    monkeypatch.setattr(AgentExecutorService, "execute_agent", execute_agent)
+    async with factory() as session:
+        agent = await _agent(session)
+        chain = await _step_chain(
+            session, config={"fields": FIELDS}, step=ChainNodeType.INPUT,
+            extra_nodes=[("sign", ChainNodeType.APPROVAL, None), ("write", ChainNodeType.AGENT, None)],
+            extra_edges=[("e3", "check", "sign", None), ("e4", "sign", "write", None)],
+        )
+        node = (await session.execute(select(ChainNode).where(
+            ChainNode.chain_id == chain.id, ChainNode.node_id == "write"))).scalar_one()
+        node.agent_id = agent.id
+        await session.commit()
+        execution = await ChainOrchestratorService(session_maker=factory).execute_chain(
+            session, chain.id, {"message": "Draft"}
+        )
+        execution_id = execution.id
+    for node_id, values in (("check", {"audience": "team", "message": "Final"}), ("sign", None)):
+        async with factory() as session:
+            waiting = (await session.get(ChainExecution, execution_id)).node_results[node_id]["approval"]["id"]
+        await _decide_and_resume(factory, uuid.UUID(waiting), True, values=values)
+
+    assert seen == ["Final\n\nWho is it for?: team\ncopies: 1"]
+    async with factory() as session:
+        assert (await session.get(ChainExecution, execution_id)).node_results["sign"]["output"]["message"] == "Final"
+
+
+@pytest.mark.parametrize("fields, problem", [
+    (None, "at least one field"), ([], "at least one field"), ("a", "at least one field"),
+    ([{"name": "a b"}], "name"), ([{"name": "approval"}], "reserved"), ([{"name": "a"}, {"name": "a"}], "used twice"),
+    ([{"name": "a", "type": "select"}], "needs options"), ([{"name": "a", "type": "date"}], "type"),
+    ([{"name": "a", "type": "number", "default": "x"}], "must be a number"),
+    ([{"name": "a", "colour": "red"}], "colour"), ([{"name": f"f{i}"} for i in range(21)], "at most 20"),
+    (FIELDS, None),
+])
+async def test_input_fields_are_validated(factory, fields, problem):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    async with factory() as session:
+        chain = await _step_chain(session, config={"fields": fields}, step=ChainNodeType.INPUT)
+        result = await ChainOrchestratorService().validate_chain(session, chain.id)
+    assert result.is_valid is (problem is None)
+    if problem:
+        assert problem in result.errors[0]
+
+
+def test_answers_keep_defaults_and_can_be_cleared():
+    fields = parse_fields({"fields": [{"name": "a", "default": "x"}, {"name": "ok", "type": "boolean", "required": True}]})
+    assert check_answers(fields, {"ok": False}) == {"a": "x", "ok": False}
+    assert check_answers(fields, {"ok": True, "a": ""}) == {"a": "", "ok": True}
+    with pytest.raises(StepInputError, match="ok is required"):
+        check_answers(fields, {"a": "y"})
+
+
+def test_prefill_ignores_values_that_do_not_fit():
+    fields = prefill(parse_fields({"fields": FIELDS}), {"audience": "press", "message": {"a": 1}, "copies": 3})
+    assert [f.default for f in fields] == [None, None, 3]
+
+
+async def test_input_step_over_http(approval_env, factory, monkeypatch):
+    """The API returns the fields and answers 422 to unusable values."""
+    from fastapi import HTTPException
+
+    from shared.api import tool_approvals as api
+    from shared.models.tool_approval import ToolApprovalDecision
+
+    resumed = AsyncMock()
+    monkeypatch.setattr(api, "resume_run", resumed)
+    _, approval_id = await _run_to_input(factory)
+    user = SimpleNamespace(id=uuid.uuid4())
+    async with factory() as session:
+        shown = await api.get_tool_approval(approval_id, session)
+        assert shown.kind == "workflow_input" and shown.input_fields[0].options == ["team", "customers"]
+        with pytest.raises(HTTPException) as refused:
+            await api.approve_tool_call(approval_id, ToolApprovalDecision(values={}), session, user)
+        assert refused.value.status_code == 422 and "is required" in refused.value.detail
+        resumed.assert_not_called()
+        done = await api.approve_tool_call(approval_id, ToolApprovalDecision(values={"audience": "team"}), session, user)
+        assert done.status == "approved" and done.input_values["audience"] == "team"

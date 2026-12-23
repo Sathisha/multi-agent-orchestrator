@@ -19,7 +19,7 @@ async def create_research_review_workflow(admin_id: uuid.UUID):
         
         # Check if already exists
         result = await session.execute(
-            select(Agent).where(Agent.name == "Research Agent pro")
+            select(Agent).where(Agent.name == "Research Agent pro", Agent.is_deleted.is_(False))
         )
         if result.scalar_one_or_none():
             print("  ✓ Research agents already exist")
@@ -156,7 +156,7 @@ Final Report Structure:
         
         # Get agent IDs
         result = await session.execute(
-            select(Agent).where(Agent.name.in_([
+            select(Agent).where(Agent.is_deleted.is_(False), Agent.name.in_([
                 "Research Agent pro", "Reviewer - Completeness",
                 "Reviewer - Correctness", "Research Aggregator"
             ]))

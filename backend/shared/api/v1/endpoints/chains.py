@@ -25,6 +25,7 @@ from shared.schemas.guardrails import RunGuardrailsResponse
 from shared.services.run_guardrails import chain_run_decisions
 from shared.api.auth import get_current_user_or_api_key, get_current_user
 from shared.api.dependencies import accepts_api_key, requires_permission
+from shared.services.deletion import InUseError, delete_workflow, missing_agents
 from shared.services.chain_orchestrator import (
     ChainOrchestratorService,
     ChainValidationError,
@@ -48,6 +49,15 @@ def get_chain_orchestrator_service() -> ChainOrchestratorService:
     return _chain_orchestrator_instance
 
 
+async def _check_agents_exist(session: AsyncSession, nodes: List[ChainNodeSchema]) -> None:
+    missing = await missing_agents(session, [node.agent_id for node in nodes if node.agent_id])
+    if missing:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Agents not found: {', '.join(sorted(map(str, missing)))}"
+        )
+
+
 # ============================================================================
 # Chain CRUD Endpoints
 # ============================================================================
@@ -69,6 +79,8 @@ async def create_chain(
     - **edges**: List of connections between nodes (optional).
     """
     try:
+        await _check_agents_exist(session, request.nodes or [])
+
         # Create chain
         chain = Chain(
             name=request.name,
@@ -180,6 +192,8 @@ async def create_chain(
             max_cost_usd=chain.max_cost_usd
         )
         
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(f"Error creating chain: {e}", exc_info=True)
         await session.rollback()
@@ -205,7 +219,7 @@ async def list_chains(
     """
     try:
         # Build query
-        query = select(Chain)
+        query = select(Chain).where(Chain.is_deleted.is_(False))
         
         if status_filter:
             query = query.where(Chain.status == status_filter)
@@ -264,7 +278,7 @@ async def get_chain(
     try:
         # Get chain
         result = await session.execute(
-            select(Chain).where(Chain.id == chain_id)
+            select(Chain).where(Chain.id == chain_id, Chain.is_deleted.is_(False))
         )
         chain = result.scalar_one_or_none()
         
@@ -331,7 +345,7 @@ async def update_chain(
     try:
         # Get chain
         result = await session.execute(
-            select(Chain).where(Chain.id == chain_id)
+            select(Chain).where(Chain.id == chain_id, Chain.is_deleted.is_(False))
         )
         chain = result.scalar_one_or_none()
         
@@ -340,6 +354,9 @@ async def update_chain(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Chain {chain_id} not found"
             )
+        
+        if request.nodes is not None:
+            await _check_agents_exist(session, request.nodes)
         
         # Update basic fields
         if request.name is not None:
@@ -449,29 +466,32 @@ async def update_chain(
         )
 
 
-@router.delete("/{chain_id}", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/{chain_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses={409: {"description": "The workflow has runs in progress"}},
+)
 async def delete_chain(
     chain_id: UUID,
     session: AsyncSession = Depends(get_async_db)
 ):
-    """Delete a chain."""
+    """
+    Delete a chain.
+    
+    It can no longer be opened or run. Its past runs and chats stay readable by id.
+    Answers 409 while a run is in progress.
+    """
     try:
-        result = await session.execute(
-            select(Chain).where(Chain.id == chain_id)
-        )
-        chain = result.scalar_one_or_none()
-        
-        if not chain:
+        if not await delete_workflow(session, chain_id):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Chain {chain_id} not found"
             )
         
-        await session.delete(chain)
-        await session.commit()
-        
         logger.info(f"Deleted chain {chain_id}")
         
+    except InUseError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

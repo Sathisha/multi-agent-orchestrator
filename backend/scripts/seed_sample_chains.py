@@ -28,7 +28,7 @@ async def seed_samples():
             # Check if chain already exists
             print(f"Checking for existing chain: {sample['name']}")
             result = await session.execute(
-                select(Chain).where(Chain.name == sample['name'])
+                select(Chain).where(Chain.name == sample['name'], Chain.is_deleted.is_(False))
             )
             if result.scalar_one_or_none():
                 print(f"Skipping: Chain '{sample['name']}' already exists.")

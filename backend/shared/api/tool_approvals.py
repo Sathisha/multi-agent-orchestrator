@@ -24,6 +24,7 @@ from ..models.tool_approval import (
     ToolApprovalStatus,
 )
 from ..models.user import User
+from ..schemas.step_input import StepInputError
 from ..services.tool_approval import (
     ApprovalConflict,
     ApprovalForbidden,
@@ -98,11 +99,13 @@ async def _decide(approval_id: UUID, approve: bool, body: Optional[ToolApprovalD
                   session: AsyncSession, user: User) -> ToolApprovalResponse:
     service = ToolApprovalService(session)
     try:
-        approval = await service.decide(approval_id, user, approve, body.reason if body else None)
+        approval = await service.decide(approval_id, user, approve, body.reason if body else None, body.values if body else None)
     except ApprovalNotFound:
         raise HTTPException(status_code=404, detail="Approval not found")
     except ApprovalConflict as e:
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    except StepInputError as e:
+        raise HTTPException(status_code=422, detail=str(e))
     except ApprovalForbidden as e:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(e))
 
@@ -120,7 +123,11 @@ async def approve_tool_call(
     session: AsyncSession = Depends(get_async_db),
     current_user: User = Depends(get_current_user),
 ):
-    """Run the call, or pass the workflow step, and let the paused run continue."""
+    """Run the call, or pass the workflow step, and let the paused run continue.
+
+    A step that asks for input (``kind`` is ``workflow_input``) takes the answers in
+    ``values``, by field name. A field left out keeps its default; answers that don't
+    fit the fields give a 422 and the step keeps waiting."""
     return await _decide(approval_id, True, body, session, current_user)
 
 

@@ -12,6 +12,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from ..database.connection import get_async_db
 from ..services.agent import AgentService, AgentDeploymentService, AgentExecutionService, AgentMemoryService
+from ..services.deletion import InUseError
 from ..services.permission_service import PermissionService
 from ..models.agent import Agent, AgentType, AgentStatus, AgentDeployment, AgentExecution, AgentMemory
 from ..middleware.permissions import require_permission
@@ -356,16 +357,24 @@ async def deactivate_agent(
     return {"message": "Agent deactivated successfully"}
 
 
-@router.delete("/{agent_id}")
+@router.delete("/{agent_id}", responses={409: {"description": "Workflows use the agent"}})
 async def delete_agent(
     agent_id: UUID,
     session: AsyncSession = Depends(get_async_db),
     current_user = Depends(require_permission("agent.manage"))
 ):
-    """Delete agent"""
+    """
+    Delete agent
+
+    It can no longer be opened or run. Its past runs and its memories are kept.
+    Answers 409, naming the workflows, while any workflow uses the agent.
+    """
     service = AgentService(session)
     
-    success = await service.delete(str(agent_id))
+    try:
+        success = await service.delete(str(agent_id))
+    except InUseError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
     if not success:
         raise HTTPException(status_code=404, detail="Agent not found")
     

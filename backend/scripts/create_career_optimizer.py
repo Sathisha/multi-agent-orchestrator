@@ -23,7 +23,7 @@ async def create_career_path_optimizer(admin_id: uuid.UUID):
         
         # Check if already exists
         result = await session.execute(
-            select(Agent).where(Agent.name == "Career Profiler")
+            select(Agent).where(Agent.name == "Career Profiler", Agent.is_deleted.is_(False))
         )
         if result.scalar_one_or_none():
             print("  ✓ Career agents already exist")
@@ -479,7 +479,7 @@ Make it comprehensive, structured, and motivating.""",
         
         # Get agent IDs for workflow
         result = await session.execute(
-            select(Agent).where(Agent.name.in_([
+            select(Agent).where(Agent.is_deleted.is_(False), Agent.name.in_([
                 "Career Profiler", "Career Path Router",
                 "Tech Career Specialist", "Leadership Track Specialist",
                 "Career Pivot Specialist", "Resume & Interview Coach",
