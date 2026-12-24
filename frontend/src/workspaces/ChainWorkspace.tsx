@@ -30,6 +30,7 @@ import {
     Search as SearchIcon,
     Edit as EditIcon,
     Delete as DeleteIcon,
+    RestoreFromTrash as DeletedIcon,
 } from '@mui/icons-material'
 import { listChains, createChain, deleteChain, updateChain } from '../api/chains'
 import { ChainListItem, ChainStatus } from '../types/chain'
@@ -96,7 +97,7 @@ const ChainWorkspace: React.FC = () => {
     }
 
     const handleDeleteChain = async (id: string, name: string) => {
-        if (window.confirm(`Are you sure you want to delete workflow "${name}" ? `)) {
+        if (window.confirm(`Delete workflow "${name}"? You can restore it later from Deleted.`)) {
             setDeleteError(null)
             try {
                 await deleteChain(id)
@@ -130,15 +131,24 @@ const ChainWorkspace: React.FC = () => {
                         Create and manage agent orchestration workflows
                     </Typography>
                 </Box>
-                <PermissionGuard permission={ACCESS.workflows.create}>
+                <Box sx={{ display: 'flex', gap: 1 }}>
                     <Button
-                        variant="contained"
-                        startIcon={<AddIcon />}
-                        onClick={() => setCreateDialogOpen(true)}
+                        variant="outlined"
+                        startIcon={<DeletedIcon />}
+                        onClick={() => navigate('/chains/deleted')}
                     >
-                        Create Workflow
+                        Deleted
                     </Button>
-                </PermissionGuard>
+                    <PermissionGuard permission={ACCESS.workflows.create}>
+                        <Button
+                            variant="contained"
+                            startIcon={<AddIcon />}
+                            onClick={() => setCreateDialogOpen(true)}
+                        >
+                            Create Workflow
+                        </Button>
+                    </PermissionGuard>
+                </Box>
             </Box>
 
             {deleteError && (

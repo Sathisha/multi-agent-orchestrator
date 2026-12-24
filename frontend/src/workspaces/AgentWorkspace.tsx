@@ -10,6 +10,7 @@ import {
   SmartToy as AgentIcon,
   MoreVert as MoreVertIcon,
   Delete as DeleteIcon,
+  RestoreFromTrash as DeletedIcon,
   Search as SearchIcon,
   ViewModule as ViewModuleIcon,
   ViewList as ViewListIcon,
@@ -145,7 +146,7 @@ const AgentWorkspace: React.FC = () => {
 
   const handleDelete = (id: string, e?: React.MouseEvent) => {
     e?.stopPropagation()
-    if (window.confirm('Are you sure you want to delete this agent?')) {
+    if (window.confirm('Delete this agent? You can restore it later from Deleted.')) {
       deleteMutation.mutate(id)
     }
     handleCloseMenu()
@@ -208,6 +209,13 @@ const AgentWorkspace: React.FC = () => {
                 <RefreshIcon />
               </IconButton>
             </Tooltip>
+            <Button
+              variant="outlined"
+              startIcon={<DeletedIcon />}
+              onClick={() => navigate('/agents/deleted')}
+            >
+              Deleted
+            </Button>
             <PermissionGuard permission={ACCESS.agents.create}>
               <Button
                 variant="outlined"

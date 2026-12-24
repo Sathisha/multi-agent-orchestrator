@@ -138,6 +138,55 @@ class ChainListResponse(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
 
+class DeletedAgentRef(BaseModel):
+    """A deleted agent that a deleted workflow uses."""
+    id: UUID
+    name: str
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class DeletedChainResponse(BaseModel):
+    """A deleted workflow."""
+    id: UUID
+    name: str
+    description: Optional[str]
+    execution_count: int
+    last_executed_at: Optional[datetime]
+    deleted_at: datetime
+    deleted_agents: List[DeletedAgentRef] = Field(
+        description="Agents it uses that are deleted too, and have to be restored with it"
+    )
+
+
+class DeletedChainDetailResponse(DeletedChainResponse):
+    """A deleted workflow with its steps, to read its past runs."""
+    nodes: List[ChainNodeResponse]
+
+
+class ChainRestoreRequest(BaseModel):
+    """Request schema for restoring a deleted workflow."""
+    restore_agents: bool = Field(
+        False, description="Also restore the deleted agents it uses; needs agent.manage"
+    )
+
+
+class ChainRestoredAgent(BaseModel):
+    """An agent that was restored with its workflow."""
+    id: UUID
+    name: str
+    renamed_from: Optional[str] = Field(
+        None, description="The agent's name before, when another agent has that name now"
+    )
+
+
+class ChainRestoreResponse(BaseModel):
+    """Response schema for a restored workflow."""
+    id: UUID
+    name: str
+    restored_agents: List[ChainRestoredAgent]
+
+
 # ============================================================================
 # Execution Schemas
 # ============================================================================
