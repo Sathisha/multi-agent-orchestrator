@@ -559,13 +559,15 @@ class AgentExecutorService(BaseService):
         """Run the agent, for at most ``context.step_timeout_seconds``. A run that takes longer fails."""
         start_time = time.time()
         self._llm = None
+        deadline = self._deadline = asyncio.timeout(context.step_timeout_seconds)
         try:
-            async with asyncio.timeout(context.step_timeout_seconds) as self._deadline:
+            async with deadline:
                 if resume_state and resume_state.get("mode") == "native":
                     return await self._resume_native_traced(context, resume_state)
                 return await self._execute_agent_logic_traced(context, spent=(resume_state or {}).get("spent"))
         except TimeoutError:
-            # Only the deadline gets here: the run handles its own timeouts.
+            if not deadline.expired():
+                raise  # e.g. the database timed out while the result was saved
             error = StepTimeoutError(context.step_timeout_seconds)
         finally:
             self._deadline = None
@@ -1078,21 +1080,24 @@ class AgentExecutorService(BaseService):
     async def _failed_result(self, context, start_time, e: Exception, llm=None) -> AgentExecutionResult:
         logger.error(f"[EXEC-LOGIC] Execution {context.execution_id} failed: {e}", exc_info=True)
         # What the run spent before it failed, e.g. when it ran out of budget.
-        called_model = llm is not None and llm.used_tokens > 0
+        progress = (self._checkpointer.progress if self._checkpointer is not None else None) or {}
+        # A repeated step that failed before it got to its model still has the earlier attempts' spend.
+        spent = llm.spent() if llm is not None else progress.get("spent") or {}
+        called_model = bool(spent.get("tokens"))
         message = str(e)
         if isinstance(e, TimeoutError) and not message:
             message = f"The model did not answer within {context.timeout_seconds} seconds"
         retry = None
         if self._checkpointer is not None and _worth_retrying(e):
-            retry = dict(self._checkpointer.progress or {"mode": "start", "context": context.model_dump(mode="json")})
+            retry = dict(progress or {"mode": "start", "context": context.model_dump(mode="json")})
             if llm is not None:
                 retry["spent"] = llm.spent()
         result = AgentExecutionResult(
             execution_id=context.execution_id,
             status=ExecutionStatus.FAILED,
             error_message=message,
-            tokens_used=llm.used_tokens if called_model else None,
-            cost=llm.used_cost if called_model else None,
+            tokens_used=spent["tokens"] if called_model else None,
+            cost=spent.get("cost") if called_model else None,
             execution_time_ms=int((time.time() - start_time) * 1000),
             completed_at=datetime.utcnow()
         )
