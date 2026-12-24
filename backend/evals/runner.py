@@ -67,7 +67,7 @@ class EvalExecutor(AgentExecutorService):
             }
         return None  # the provider's own environment variables
 
-    async def _update_execution_result(self, result):
+    async def _update_execution_result(self, result, retry=None):
         pass
 
     async def _audit_guardrail_decision(self, decision, ctx):

@@ -46,27 +46,26 @@ class RBACService:
         if existing_role:
             raise ValueError(f"Role '{name}' already exists")
         
+        role_permissions = [
+            await self.get_or_create_permission(perm_name) for perm_name in permissions or []
+        ]
         role = Role(
             id=role_id or uuid4(),
             name=name,
+            display_name=name,
             description=description,
             created_at=datetime.utcnow(),
-            updated_at=datetime.utcnow()
+            updated_at=datetime.utcnow(),
+            permissions=role_permissions
         )
         
         self.session.add(role)
         
-        # Add permissions if provided
-        if permissions:
-            for perm_name in permissions:
-                permission = await self.get_or_create_permission(perm_name)
-                role.permissions.append(permission)
-        
         await self.session.commit()
-        await self.session.refresh(role)
         
         logger.info(f"Created role: {name}")
-        return role
+        # Read it back with its permissions: a lazy load would fail in async code
+        return await self.get_role_by_id(role.id)
     
     async def get_role_by_name(self, name: str) -> Optional[Role]:
         """Get role by name."""

@@ -28,11 +28,11 @@ NATIVE_TOOL_PROVIDERS = frozenset({"openai", "azure-openai", "anthropic", "googl
 
 WITHHELD_RESULT = "Tool result withheld by guardrails."
 
-# What the model sees for a call that was running when the backend went away.
+# What the model sees for a call that was running when the backend went away or its step ran out of time.
 INTERRUPTED_CALL = {
     "status": "error",
     "error": (
-        "The backend restarted while this tool call was running, so its result was lost. It may or may not "
+        "This tool call was interrupted while it was running, so its result was lost. It may or may not "
         "have taken effect, and it was not run again. Only repeat it if that is safe; otherwise say so."
     ),
 }

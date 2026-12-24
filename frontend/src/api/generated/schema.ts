@@ -593,6 +593,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/agents/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Deleted Agents
+         * @description List deleted agents, last deleted first
+         */
+        get: operations["list_deleted_agents_api_v1_agents_deleted_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/agents/{agent_id}": {
         parameters: {
             query?: never;
@@ -615,7 +635,8 @@ export interface paths {
          * Delete Agent
          * @description Delete agent
          *
-         *     It can no longer be opened or run. Its past runs and its memories are kept.
+         *     It can no longer be opened or run until it is restored. Its past runs and its
+         *     memories are kept.
          *     Answers 409, naming the workflows, while any workflow uses the agent.
          */
         delete: operations["delete_agent_api_v1_agents__agent_id__delete"];
@@ -658,6 +679,29 @@ export interface paths {
          * @description Deactivate agent
          */
         post: operations["deactivate_agent_api_v1_agents__agent_id__deactivate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/agents/{agent_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Agent
+         * @description Restore a deleted agent
+         *
+         *     It comes back with its configuration, status, roles, knowledge sources and
+         *     memories. If another agent has its name now, "(restored)" is added to it.
+         */
+        post: operations["restore_agent_api_v1_agents__agent_id__restore_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1396,6 +1440,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/chains/deleted": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Deleted Chains
+         * @description List deleted chains, last deleted first.
+         */
+        get: operations["list_deleted_chains_api_v1_chains_deleted_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chains/deleted/{chain_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Deleted Chain
+         * @description Get a deleted chain and its steps. Its runs are at `/chains/{chain_id}/executions`.
+         */
+        get: operations["get_deleted_chain_api_v1_chains_deleted__chain_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/chains/{chain_id}": {
         parameters: {
             query?: never;
@@ -1424,10 +1508,34 @@ export interface paths {
          * Delete Chain
          * @description Delete a chain.
          *
-         *     It can no longer be opened or run. Its past runs and chats stay readable by id.
+         *     It can no longer be opened or run until it is restored. Its past runs and chats stay readable by id.
          *     Answers 409 while a run is in progress.
          */
         delete: operations["delete_chain_api_v1_chains__chain_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/chains/{chain_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Restore Chain
+         * @description Restore a deleted chain.
+         *
+         *     It comes back as it was, with its status, runs and chats. Answers 409, naming the
+         *     agents, if it uses deleted agents; `restore_agents` restores those too and also
+         *     needs `agent.manage`. An agent whose name was taken gets "(restored)" added to it.
+         */
+        post: operations["restore_chain_api_v1_chains__chain_id__restore_post"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -3595,6 +3703,11 @@ export interface components {
             file: string;
             /** Name */
             name?: string | null;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public?: boolean;
         };
         /**
          * ChainCreateRequest
@@ -3766,7 +3879,7 @@ export interface components {
             correlation_id?: string | null;
             /**
              * Model Override
-             * @description Global model override for all agents in the chain
+             * @description Model for all agents of this run: llm_provider, model_name, fallback_model, temperature, max_tokens. Other keys, such as budgets, are refused
              */
             model_override?: Record<string, any> | null;
         };
@@ -4169,6 +4282,51 @@ export interface components {
             max_cost_usd?: number | null;
         };
         /**
+         * ChainRestoreRequest
+         * @description Request schema for restoring a deleted workflow.
+         */
+        ChainRestoreRequest: {
+            /**
+             * Restore Agents
+             * @description Also restore the deleted agents it uses; needs agent.manage
+             * @default false
+             */
+            restore_agents?: boolean;
+        };
+        /**
+         * ChainRestoreResponse
+         * @description Response schema for a restored workflow.
+         */
+        ChainRestoreResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Restored Agents */
+            restored_agents: components["schemas"]["ChainRestoredAgent"][];
+        };
+        /**
+         * ChainRestoredAgent
+         * @description An agent that was restored with its workflow.
+         */
+        ChainRestoredAgent: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Renamed From
+             * @description The agent's name before, when another agent has that name now
+             */
+            renamed_from?: string | null;
+        };
+        /**
          * ChainStatus
          * @description Status values for chains.
          * @enum {string}
@@ -4366,6 +4524,98 @@ export interface components {
             failed_login_attempts: number;
             /** Privilege Escalations */
             privilege_escalations: number;
+        };
+        /**
+         * DeletedAgentRef
+         * @description A deleted agent that a deleted workflow uses.
+         */
+        DeletedAgentRef: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+        };
+        /** DeletedAgentResponse */
+        DeletedAgentResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Type */
+            type: string;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+        };
+        /**
+         * DeletedChainDetailResponse
+         * @description A deleted workflow with its steps, to read its past runs.
+         */
+        DeletedChainDetailResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Execution Count */
+            execution_count: number;
+            /** Last Executed At */
+            last_executed_at: string | null;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Deleted Agents
+             * @description Agents it uses that are deleted too, and have to be restored with it
+             */
+            deleted_agents: components["schemas"]["DeletedAgentRef"][];
+            /** Nodes */
+            nodes: components["schemas"]["ChainNodeResponse"][];
+        };
+        /**
+         * DeletedChainResponse
+         * @description A deleted workflow.
+         */
+        DeletedChainResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /** Description */
+            description: string | null;
+            /** Execution Count */
+            execution_count: number;
+            /** Last Executed At */
+            last_executed_at: string | null;
+            /**
+             * Deleted At
+             * Format: date-time
+             */
+            deleted_at: string;
+            /**
+             * Deleted Agents
+             * @description Agents it uses that are deleted too, and have to be restored with it
+             */
+            deleted_agents: components["schemas"]["DeletedAgentRef"][];
         };
         /**
          * ExecuteAgentRequest
@@ -5116,6 +5366,21 @@ export interface components {
              */
             refresh_token: string;
         };
+        /** RestoredAgentResponse */
+        RestoredAgentResponse: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Renamed From
+             * @description The agent's name before, when another agent has that name now
+             */
+            renamed_from?: string | null;
+        };
         /**
          * RoleCreate
          * @description Schema for creating a new role.
@@ -5147,11 +5412,11 @@ export interface components {
             /** Name */
             name: string;
             /** Display Name */
-            display_name: string;
+            display_name?: string | null;
             /** Description */
             description?: string | null;
             /** Permission Level */
-            permission_level: number;
+            permission_level?: number | null;
             /** Is System Role */
             is_system_role: boolean;
             /**
@@ -7139,6 +7404,38 @@ export interface operations {
             };
         };
     };
+    list_deleted_agents_api_v1_agents_deleted_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedAgentResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_agent_api_v1_agents__agent_id__get: {
         parameters: {
             query?: never;
@@ -7292,6 +7589,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_agent_api_v1_agents__agent_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                agent_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RestoredAgentResponse"];
                 };
             };
             /** @description Validation Error */
@@ -8700,6 +9028,69 @@ export interface operations {
             };
         };
     };
+    list_deleted_chains_api_v1_chains_deleted_get: {
+        parameters: {
+            query?: {
+                skip?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedChainResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_deleted_chain_api_v1_chains_deleted__chain_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedChainDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_chain_api_v1_chains__chain_id__get: {
         parameters: {
             query?: never;
@@ -8785,6 +9176,48 @@ export interface operations {
                 content?: never;
             };
             /** @description The workflow has runs in progress */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_chain_api_v1_chains__chain_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chain_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["ChainRestoreRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChainRestoreResponse"];
+                };
+            };
+            /** @description Agents it uses are deleted too */
             409: {
                 headers: {
                     [name: string]: unknown;

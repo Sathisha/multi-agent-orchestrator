@@ -19,13 +19,13 @@ import {
     getRoles, createRole, updateRole, deleteRole, getPermissions,
     Role, Permission, UpdateRoleRequest
 } from '../api/users'
+import { errorMessage } from '../utils/errors'
 
 const RoleManagementTab: React.FC = () => {
     const queryClient = useQueryClient()
 
     // State management
-    const [createDialogOpen, setCreateDialogOpen] = useState(false)
-    const [editDialogOpen, setEditDialogOpen] = useState(false)
+    const [dialog, setDialog] = useState<'create' | 'edit' | null>(null)
     const [selectedRole, setSelectedRole] = useState<Role | null>(null)
     const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
 
@@ -35,16 +35,15 @@ const RoleManagementTab: React.FC = () => {
     const [selectedPermissions, setSelectedPermissions] = useState<string[]>([])
 
     // Queries
-    const { data: roles, isLoading: rolesLoading } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
-    const { data: permissions, isLoading: permissionsLoading } = useQuery({ queryKey: ['permissions'], queryFn: getPermissions })
+    const { data: roles, isLoading: rolesLoading, error: rolesError } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: permissions, isLoading: permissionsLoading, error: permissionsError } = useQuery({ queryKey: ['permissions'], queryFn: getPermissions })
 
     // Mutations
     const createMutation = useMutation({
         mutationFn: createRole,
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['roles'] })
-            setCreateDialogOpen(false)
-            resetForm()
+            setDialog(null)
         },
     })
 
@@ -52,8 +51,7 @@ const RoleManagementTab: React.FC = () => {
         mutationFn: ({ roleId, data }: { roleId: string; data: UpdateRoleRequest }) => updateRole(roleId, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['roles'] })
-            setEditDialogOpen(false)
-            setSelectedRole(null)
+            setDialog(null)
         },
     })
 
@@ -99,7 +97,8 @@ const RoleManagementTab: React.FC = () => {
         updateMutation.mutate({
             roleId: selectedRole.id,
             data: {
-                name: roleName,
+                // The server refuses any name for a system role, even the current one.
+                ...(!selectedRole.is_system_role && { name: roleName }),
                 description: roleDescription,
                 permissions: selectedPermissions
             }
@@ -129,13 +128,15 @@ const RoleManagementTab: React.FC = () => {
         setRoleName(role.name)
         setRoleDescription(role.description || '')
         setSelectedPermissions(role.permissions?.map(p => p.name) || [])
-        setEditDialogOpen(true)
+        updateMutation.reset()
+        setDialog('edit')
         handleCloseMenu()
     }
 
     const handleOpenCreate = () => {
         resetForm()
-        setCreateDialogOpen(true)
+        createMutation.reset()
+        setDialog('create')
     }
 
     const handlePermissionToggle = (permissionName: string) => {
@@ -157,6 +158,10 @@ const RoleManagementTab: React.FC = () => {
             setSelectedPermissions(prev => [...new Set([...prev, ...resourcePermNames])])
         }
     }
+
+    const saving = dialog === 'edit' ? updateMutation : createMutation
+    const isSystemRole = dialog === 'edit' && !!selectedRole?.is_system_role
+    const loadError = rolesError ?? permissionsError
 
     if (rolesLoading || permissionsLoading) {
         return (
@@ -191,6 +196,15 @@ const RoleManagementTab: React.FC = () => {
                 </Button>
             </Box>
 
+            {loadError && (
+                <Alert severity="error" sx={{ mb: 2 }}>{errorMessage(loadError, 'Could not load the roles')}</Alert>
+            )}
+            {deleteMutation.isError && (
+                <Alert severity="error" sx={{ mb: 2 }} onClose={() => deleteMutation.reset()}>
+                    {errorMessage(deleteMutation.error, 'Could not delete the role')}
+                </Alert>
+            )}
+
             {/* Roles Grid */}
             <Grid container spacing={2}>
                 {roles?.map((role) => (
@@ -210,7 +224,7 @@ const RoleManagementTab: React.FC = () => {
                             onClick={() => handleOpenEdit(role)}
                         >
                             <CardContent>
-                                <Box sx={{ display: 'flex', justifyContent: 'between', alignItems: 'flex-start' }}>
+                                <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                                     <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5, flex: 1 }}>
                                         <SecurityIcon sx={{ color: '#569cd6', fontSize: 32 }} />
                                         <Box sx={{ flex: 1 }}>
@@ -239,6 +253,7 @@ const RoleManagementTab: React.FC = () => {
                                     </Box>
                                     <IconButton
                                         size="small"
+                                        aria-label={`Actions for ${role.name}`}
                                         onClick={(e) => handleOpenMenu(e, role)}
                                         sx={{ color: '#969696' }}
                                     >
@@ -285,7 +300,7 @@ const RoleManagementTab: React.FC = () => {
                     </Grid>
                 ))}
 
-                {(!roles || roles.length === 0) && (
+                {roles?.length === 0 && (
                     <Grid item xs={12}>
                         <Paper sx={{ p: 4, textAlign: 'center', bgcolor: '#252526', border: '1px solid #2d2d30' }}>
                             <SecurityIcon sx={{ fontSize: 64, color: '#969696', mb: 2 }} />
@@ -315,129 +330,34 @@ const RoleManagementTab: React.FC = () => {
                     Edit
                 </MenuItem>
                 {selectedRole && !selectedRole.is_system_role && (
-                    <>
-                        <Divider />
-                        <MenuItem onClick={() => selectedRole && handleDelete(selectedRole.id)} sx={{ color: '#f48771' }}>
-                            <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
-                            Delete
-                        </MenuItem>
-                    </>
+                    <MenuItem onClick={() => handleDelete(selectedRole.id)} sx={{ color: '#f48771' }}>
+                        <DeleteIcon fontSize="small" sx={{ mr: 1 }} />
+                        Delete
+                    </MenuItem>
                 )}
             </Menu>
 
-            {/* Create Dialog */}
-            <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} maxWidth="md" fullWidth>
-                <DialogTitle sx={{ bgcolor: '#252526', color: '#cccccc' }}>Create New Role</DialogTitle>
-                <DialogContent sx={{ bgcolor: '#1e1e1e', pt: 2 }}>
-                    <TextField
-                        autoFocus
-                        margin="dense"
-                        label="Role Name"
-                        fullWidth
-                        value={roleName}
-                        onChange={(e) => setRoleName(e.target.value)}
-                        sx={{ mb: 2 }}
-                    />
-                    <TextField
-                        margin="dense"
-                        label="Description"
-                        fullWidth
-                        multiline
-                        rows={2}
-                        value={roleDescription}
-                        onChange={(e) => setRoleDescription(e.target.value)}
-                        sx={{ mb: 2 }}
-                    />
-
-                    <Typography variant="subtitle2" sx={{ color: '#cccccc', mt: 2, mb: 1 }}>
-                        Permissions
-                    </Typography>
-                    {Object.entries(groupedPermissions).map(([resource, perms]) => (
-                        <Accordion key={resource} sx={{ bgcolor: '#252526', mb: 1 }}>
-                            <AccordionSummary expandIcon={<ExpandMoreIcon sx={{ color: '#969696' }} />}>
-                                <Box sx={{ display: 'flex', justifyContent: 'space-between', width: '100%', pr: 2 }}>
-                                    <Typography sx={{ color: '#cccccc', textTransform: 'capitalize' }}>
-                                        {resource}
-                                    </Typography>
-                                    <Typography variant="caption" sx={{ color: '#969696' }}>
-                                        {perms.filter(p => selectedPermissions.includes(p.name)).length}/{perms.length} selected
-                                    </Typography>
-                                </Box>
-                            </AccordionSummary>
-                            <AccordionDetails>
-                                <FormControlLabel
-                                    control={
-                                        <Checkbox
-                                            checked={perms.every(p => selectedPermissions.includes(p.name))}
-                                            indeterminate={
-                                                perms.some(p => selectedPermissions.includes(p.name)) &&
-                                                !perms.every(p => selectedPermissions.includes(p.name))
-                                            }
-                                            onChange={() => handleSelectAllInResource(resource)}
-                                        />
-                                    }
-                                    label={<Typography sx={{ fontWeight: 600 }}>Select All</Typography>}
-                                />
-                                <FormGroup sx={{ pl: 3 }}>
-                                    {perms.map(perm => (
-                                        <FormControlLabel
-                                            key={perm.id}
-                                            control={
-                                                <Checkbox
-                                                    checked={selectedPermissions.includes(perm.name)}
-                                                    onChange={() => handlePermissionToggle(perm.name)}
-                                                />
-                                            }
-                                            label={
-                                                <Box>
-                                                    <Typography variant="body2" sx={{ color: '#cccccc' }}>
-                                                        {perm.name}
-                                                    </Typography>
-                                                    {perm.description && (
-                                                        <Typography variant="caption" sx={{ color: '#969696' }}>
-                                                            {perm.description}
-                                                        </Typography>
-                                                    )}
-                                                </Box>
-                                            }
-                                        />
-                                    ))}
-                                </FormGroup>
-                            </AccordionDetails>
-                        </Accordion>
-                    ))}
-                </DialogContent>
-                <DialogActions sx={{ bgcolor: '#252526' }}>
-                    <Button onClick={() => setCreateDialogOpen(false)} sx={{ color: '#969696' }}>Cancel</Button>
-                    <Button
-                        onClick={handleCreate}
-                        disabled={!roleName || !roleDescription || createMutation.isPending}
-                        variant="contained"
-                        sx={{ backgroundColor: '#007acc' }}
-                    >
-                        Create
-                    </Button>
-                </DialogActions>
-            </Dialog>
-
-            {/* Edit Dialog */}
-            <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="md" fullWidth>
+            {/* Create and edit dialog */}
+            <Dialog open={dialog !== null} onClose={() => setDialog(null)} maxWidth="md" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#252526', color: '#cccccc' }}>
-                    Edit Role
-                    {selectedRole?.is_system_role && (
+                    {dialog === 'edit' ? 'Edit Role' : 'Create New Role'}
+                    {isSystemRole && (
                         <Alert severity="warning" sx={{ mt: 1 }}>
                             This is a system role. You can modify permissions but cannot rename or delete it.
                         </Alert>
                     )}
                 </DialogTitle>
                 <DialogContent sx={{ bgcolor: '#1e1e1e', pt: 2 }}>
+                    {saving.isError && (
+                        <Alert severity="error">{errorMessage(saving.error, 'Could not save the role')}</Alert>
+                    )}
                     <TextField
                         margin="dense"
                         label="Role Name"
                         fullWidth
                         value={roleName}
                         onChange={(e) => setRoleName(e.target.value)}
-                        disabled={selectedRole?.is_system_role}
+                        disabled={isSystemRole}
                         sx={{ mb: 2 }}
                     />
                     <TextField
@@ -510,14 +430,14 @@ const RoleManagementTab: React.FC = () => {
                     ))}
                 </DialogContent>
                 <DialogActions sx={{ bgcolor: '#252526' }}>
-                    <Button onClick={() => setEditDialogOpen(false)} sx={{ color: '#969696' }}>Cancel</Button>
+                    <Button onClick={() => setDialog(null)} sx={{ color: '#969696' }}>Cancel</Button>
                     <Button
-                        onClick={handleEdit}
-                        disabled={updateMutation.isPending}
+                        onClick={dialog === 'edit' ? handleEdit : handleCreate}
+                        disabled={!roleName || !roleDescription || saving.isPending}
                         variant="contained"
                         sx={{ backgroundColor: '#007acc' }}
                     >
-                        Save
+                        {dialog === 'edit' ? 'Save' : 'Create'}
                     </Button>
                 </DialogActions>
             </Dialog>

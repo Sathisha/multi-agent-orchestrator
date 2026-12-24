@@ -1,4 +1,6 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router-dom'
 import {
   Box,
   Typography,
@@ -21,41 +23,22 @@ import {
   Code as CodeIcon,
   Refresh as RefreshIcon,
 } from '@mui/icons-material'
-import { getTools, getMCPServers, Tool, MCPServer } from '../../api/tools'
+import { getTools } from '../../api/tools'
+import { useMCPServers } from '../../hooks/useMCPServers'
 import PermissionGuard from '../PermissionGuard'
 import { ACCESS } from '../../auth/permissions'
 
 const ToolsExplorer: React.FC = () => {
+  const navigate = useNavigate()
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['custom-tools', 'mcp-servers']))
-  const [tools, setTools] = useState<Tool[]>([])
-  const [mcpServers, setMCPServers] = useState<MCPServer[]>([])
-  const [loading, setLoading] = useState<boolean>(true)
-  const [error, setError] = useState<string | null>(null)
+  // Same queries as the screens, so a tool created or deleted there shows here at once.
+  const { data: tools = [], isLoading, error, refetch: refetchTools } = useQuery({ queryKey: ['tools'], queryFn: getTools })
+  const { data: mcpServers = [], refetch: refetchServers } = useMCPServers()
 
-  const fetchData = async () => {
-    setLoading(true)
-    setError(null)
-    try {
-      const [toolsData, mcpData] = await Promise.all([
-        getTools(),
-        getMCPServers().catch(err => {
-          console.warn("Failed to fetch MCP servers", err);
-          return [] as MCPServer[];
-        })
-      ])
-      setTools(toolsData)
-      setMCPServers(mcpData)
-    } catch (err: any) {
-      console.error('Failed to fetch tools:', err)
-      setError('Failed to load tools')
-    } finally {
-      setLoading(false)
-    }
+  const refresh = () => {
+    refetchTools()
+    refetchServers()
   }
-
-  useEffect(() => {
-    fetchData()
-  }, [])
 
   const toggleFolder = (folderId: string) => {
     const newExpanded = new Set(expandedFolders)
@@ -70,7 +53,7 @@ const ToolsExplorer: React.FC = () => {
   // Filter custom tools (assuming anything not MCP is custom for now, or check tool_type)
   const customTools = tools.filter(t => t.tool_type === 'custom' || !t.tool_type)
 
-  if (loading && tools.length === 0) {
+  if (isLoading) {
     return (
       <Box sx={{ p: 2, display: 'flex', justifyContent: 'center' }}>
         <CircularProgress size={20} color="secondary" />
@@ -84,14 +67,14 @@ const ToolsExplorer: React.FC = () => {
         <Typography variant="overline" sx={{ color: '#969696', fontWeight: 'bold' }}>
           Explorer
         </Typography>
-        <IconButton size="small" onClick={fetchData} sx={{ color: '#969696' }}>
+        <IconButton size="small" aria-label="Refresh" onClick={refresh} sx={{ color: '#969696' }}>
           <RefreshIcon fontSize="small" />
         </IconButton>
       </Box>
 
       {error && (
         <Typography sx={{ px: 1, pb: 1, fontSize: '12px', color: '#f48771' }}>
-          {error}
+          Failed to load tools
         </Typography>
       )}
 
@@ -136,6 +119,8 @@ const ToolsExplorer: React.FC = () => {
           <PermissionGuard permission={ACCESS.tools.manage}>
             <IconButton
               size="small"
+              aria-label="Open tools"
+              onClick={(e) => { e.stopPropagation(); navigate('/tools') }}
               sx={{
                 color: '#cccccc',
                 opacity: 0.7,
@@ -165,6 +150,7 @@ const ToolsExplorer: React.FC = () => {
               }}
             >
               <ListItemButton
+                onClick={() => navigate(`/tools/${tool.id}`)}
                 sx={{
                   py: 0.5,
                   px: 1,
@@ -246,6 +232,8 @@ const ToolsExplorer: React.FC = () => {
           <PermissionGuard permission={ACCESS.tools.manage}>
             <IconButton
               size="small"
+              aria-label="Open MCP servers"
+              onClick={(e) => { e.stopPropagation(); navigate('/mcp') }}
               sx={{
                 color: '#cccccc',
                 opacity: 0.7,
@@ -275,6 +263,7 @@ const ToolsExplorer: React.FC = () => {
               }}
             >
               <ListItemButton
+                onClick={() => navigate(`/mcp/${server.id}`)}
                 sx={{
                   py: 0.5,
                   px: 1,
