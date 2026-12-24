@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState } from 'react'
 import { useParams, useNavigate } from 'react-router-dom'
 import {
     Box,
@@ -13,20 +13,21 @@ import {
     Alert,
     Tabs,
     Tab,
-    IconButton,
-    Divider
+    IconButton
 } from '@mui/material'
 import {
     ArrowBack as ArrowBackIcon,
-    PlayArrow as PlayArrowIcon,
     Code as CodeIcon,
     Edit as EditIcon,
     Save as SaveIcon,
     Cancel as CancelIcon
 } from '@mui/icons-material'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { getTool, executeTool, updateTool, Tool, CreateToolRequest } from '../api/tools'
+import { getTool, updateTool, CreateToolRequest } from '../api/tools'
 import ToolAccessSettings, { AccessDraft, accessRequest, draftFromTool } from '../components/tools/ToolAccessSettings'
+import ToolTestPanel from '../components/tools/ToolTestPanel'
+import { errorMessage } from '../utils/errors'
+import { changedToolFields, formFromTool, NEW_TOOL, ToolForm, toolFormProblems } from '../utils/toolForm'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 
@@ -51,86 +52,47 @@ const ToolDetailWorkspace: React.FC = () => {
 
     const [tabValue, setTabValue] = useState(0)
     const [isEditing, setIsEditing] = useState(false)
-    const [editedTool, setEditedTool] = useState<Tool | null>(null)
+    const [form, setForm] = useState<ToolForm>(NEW_TOOL)
     const [accessDraft, setAccessDraft] = useState<AccessDraft>(draftFromTool({}))
 
-    // Test execution state
-    const [testInputs, setTestInputs] = useState('{}')
-    const [testContext, setTestContext] = useState('{}')
-    const [testResult, setTestResult] = useState<any>(null)
-    const [testError, setTestError] = useState<string | null>(null)
-    const [isExecuting, setIsExecuting] = useState(false)
-
-    const { data: tool, isLoading } = useQuery({
+    const { data: tool, isLoading, error: loadError } = useQuery({
         queryKey: ['tool', toolId],
         queryFn: () => getTool(toolId!),
         enabled: !!toolId,
     })
 
-    // Sync local state when the query data changes (v5 removed query onSuccess)
-    useEffect(() => {
-        if (tool) {
-            setEditedTool(tool)
-            setAccessDraft(draftFromTool(tool))
-        }
-    }, [tool])
-
     const updateMutation = useMutation({
         mutationFn: (data: { id: string; tool_request: Partial<CreateToolRequest> }) =>
             updateTool(data.id, data.tool_request),
-        onSuccess: () => {
-            queryClient.invalidateQueries({ queryKey: ['tool', toolId] })
+        onSuccess: (saved) => {
+            queryClient.setQueryData(['tool', toolId], saved)
+            queryClient.invalidateQueries({ queryKey: ['tools'] })
             setIsEditing(false)
         },
     })
 
-    const handleExecuteTest = async () => {
+    const problems = toolFormProblems(form)
+    const canSave = Object.keys(problems).length === 0 && accessRequest(accessDraft).problems.length === 0
+
+    // The form is filled when editing starts, so a refetch meanwhile can't undo what was typed.
+    const handleEdit = () => {
         if (!tool) return
-
-        setIsExecuting(true)
-        setTestError(null)
-        setTestResult(null)
-
-        try {
-            const parsedInputs = JSON.parse(testInputs)
-            const parsedContext = JSON.parse(testContext)
-            const result = await executeTool(
-                tool.id,
-                parsedInputs,
-                parsedContext,
-                tool.timeout_seconds
-            )
-            setTestResult(result)
-        } catch (e: any) {
-            setTestError(e.response?.data?.detail || e.message || 'An unknown error occurred')
-        } finally {
-            setIsExecuting(false)
-        }
+        setForm(formFromTool(tool))
+        setAccessDraft(draftFromTool(tool))
+        updateMutation.reset()
+        setIsEditing(true)
     }
 
     const handleSave = () => {
-        if (!editedTool) return
-        const access = accessRequest(accessDraft)
-        if (access.problems.length) return
-
+        if (!tool || !canSave) return
         updateMutation.mutate({
-            id: editedTool.id,
-            tool_request: {
-                name: editedTool.name,
-                description: editedTool.description,
-                code: editedTool.code,
-                input_schema: editedTool.input_schema,
-                output_schema: editedTool.output_schema,
-                entry_point: editedTool.entry_point,
-                timeout_seconds: editedTool.timeout_seconds,
-                ...access.fields
-            }
+            id: tool.id,
+            tool_request: { ...changedToolFields(tool, form), ...accessRequest(accessDraft).fields }
         })
     }
 
     const handleCancelEdit = () => {
-        setEditedTool(tool || null)
-        setAccessDraft(draftFromTool(tool || {}))
+        updateMutation.reset()
         setIsEditing(false)
     }
 
@@ -142,10 +104,10 @@ const ToolDetailWorkspace: React.FC = () => {
         )
     }
 
-    if (!tool || !editedTool) {
+    if (!tool) {
         return (
             <Box sx={{ p: 3 }}>
-                <Alert severity="error">Tool not found</Alert>
+                <Alert severity="error">{errorMessage(loadError, 'Tool not found')}</Alert>
             </Box>
         )
     }
@@ -155,7 +117,7 @@ const ToolDetailWorkspace: React.FC = () => {
             {/* Header */}
             <Box sx={{ p: 3, borderBottom: '1px solid #2d2d30' }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', mb: 2 }}>
-                    <IconButton onClick={() => navigate('/tools')} sx={{ mr: 2, color: '#cccccc' }}>
+                    <IconButton aria-label="Back to tools" onClick={() => navigate('/tools')} sx={{ mr: 2, color: '#cccccc' }}>
                         <ArrowBackIcon />
                     </IconButton>
                     <Box sx={{ flex: 1 }}>
@@ -216,7 +178,7 @@ const ToolDetailWorkspace: React.FC = () => {
                                     variant="contained"
                                     startIcon={<SaveIcon />}
                                     onClick={handleSave}
-                                    disabled={updateMutation.isPending || accessRequest(accessDraft).problems.length > 0}
+                                    disabled={updateMutation.isPending || !canSave}
                                     sx={{
                                         backgroundColor: '#007acc',
                                         '&:hover': {
@@ -232,7 +194,7 @@ const ToolDetailWorkspace: React.FC = () => {
                                 <Button
                                     variant="outlined"
                                     startIcon={<EditIcon />}
-                                    onClick={() => setIsEditing(true)}
+                                    onClick={handleEdit}
                                     sx={{
                                         borderColor: '#007acc',
                                         color: '#007acc',
@@ -269,6 +231,17 @@ const ToolDetailWorkspace: React.FC = () => {
 
             {/* Content */}
             <Box sx={{ flex: 1, overflow: 'auto', p: 3 }}>
+                {/* Above the tabs: Save works from any of them */}
+                {updateMutation.isError && (
+                    <Alert severity="error" sx={{ mb: 2 }}>
+                        {errorMessage(updateMutation.error, 'Could not save the tool')}
+                    </Alert>
+                )}
+                {isEditing && !canSave && (
+                    <Alert severity="warning" sx={{ mb: 2 }}>
+                        Some fields on the Overview tab need fixing before you can save.
+                    </Alert>
+                )}
                 <TabPanel value={tabValue} index={0}>
                     {/* Overview Tab */}
                     <Card sx={{ backgroundColor: '#252526', border: '1px solid #2d2d30', mb: 2 }}>
@@ -282,8 +255,11 @@ const ToolDetailWorkspace: React.FC = () => {
                                     <TextField
                                         fullWidth
                                         size="small"
-                                        value={editedTool.name}
-                                        onChange={(e) => setEditedTool({ ...editedTool, name: e.target.value })}
+                                        value={form.name}
+                                        inputProps={{ 'aria-label': 'Name' }}
+                                        onChange={(e) => setForm({ ...form, name: e.target.value })}
+                                        error={!!problems.name}
+                                        helperText={problems.name}
                                     />
                                 ) : (
                                     <Typography sx={{ color: '#cccccc' }}>{tool.name}</Typography>
@@ -296,8 +272,9 @@ const ToolDetailWorkspace: React.FC = () => {
                                         size="small"
                                         multiline
                                         rows={2}
-                                        value={editedTool.description || ''}
-                                        onChange={(e) => setEditedTool({ ...editedTool, description: e.target.value })}
+                                        value={form.description}
+                                        inputProps={{ 'aria-label': 'Description' }}
+                                        onChange={(e) => setForm({ ...form, description: e.target.value })}
                                     />
                                 ) : (
                                     <Typography sx={{ color: '#cccccc' }}>{tool.description || 'No description'}</Typography>
@@ -308,8 +285,9 @@ const ToolDetailWorkspace: React.FC = () => {
                                     <TextField
                                         fullWidth
                                         size="small"
-                                        value={editedTool.entry_point || 'execute'}
-                                        onChange={(e) => setEditedTool({ ...editedTool, entry_point: e.target.value })}
+                                        value={form.entryPoint}
+                                        inputProps={{ 'aria-label': 'Entry Point' }}
+                                        onChange={(e) => setForm({ ...form, entryPoint: e.target.value })}
                                     />
                                 ) : (
                                     <Typography sx={{ color: '#cccccc' }}>{tool.entry_point || 'execute'}</Typography>
@@ -321,8 +299,11 @@ const ToolDetailWorkspace: React.FC = () => {
                                         fullWidth
                                         size="small"
                                         type="number"
-                                        value={editedTool.timeout_seconds || 60}
-                                        onChange={(e) => setEditedTool({ ...editedTool, timeout_seconds: parseInt(e.target.value) })}
+                                        value={form.timeout}
+                                        inputProps={{ 'aria-label': 'Timeout Seconds' }}
+                                        onChange={(e) => setForm({ ...form, timeout: e.target.value })}
+                                        error={!!problems.timeout}
+                                        helperText={problems.timeout}
                                     />
                                 ) : (
                                     <Typography sx={{ color: '#cccccc' }}>{tool.timeout_seconds || 60} seconds</Typography>
@@ -350,16 +331,6 @@ const ToolDetailWorkspace: React.FC = () => {
                         draft={accessDraft}
                         onChange={setAccessDraft}
                     />
-                    {updateMutation.isError && (
-                        <Alert severity="error" sx={{ mb: 2 }}>
-                            {(() => {
-                                const detail = (updateMutation.error as any)?.response?.data?.detail
-                                if (Array.isArray(detail)) return detail.map((d: any) => d.msg).join('. ')
-                                return detail || 'Could not save the tool'
-                            })()}
-                        </Alert>
-                    )}
-
                     {/* Schemas */}
                     <Card sx={{ backgroundColor: '#252526', border: '1px solid #2d2d30', mb: 2 }}>
                         <CardContent>
@@ -371,14 +342,11 @@ const ToolDetailWorkspace: React.FC = () => {
                                     fullWidth
                                     multiline
                                     rows={6}
-                                    value={JSON.stringify(editedTool.input_schema, null, 2)}
-                                    onChange={(e) => {
-                                        try {
-                                            setEditedTool({ ...editedTool, input_schema: JSON.parse(e.target.value) })
-                                        } catch {
-                                            // Invalid JSON, ignore
-                                        }
-                                    }}
+                                    value={form.inputSchema}
+                                    inputProps={{ 'aria-label': 'Input Schema' }}
+                                    onChange={(e) => setForm({ ...form, inputSchema: e.target.value })}
+                                    error={!!problems.inputSchema}
+                                    helperText={problems.inputSchema}
                                     sx={{
                                         '& .MuiInputBase-input': {
                                             fontFamily: 'monospace',
@@ -411,14 +379,11 @@ const ToolDetailWorkspace: React.FC = () => {
                                     fullWidth
                                     multiline
                                     rows={6}
-                                    value={JSON.stringify(editedTool.output_schema, null, 2)}
-                                    onChange={(e) => {
-                                        try {
-                                            setEditedTool({ ...editedTool, output_schema: JSON.parse(e.target.value) })
-                                        } catch {
-                                            // Invalid JSON, ignore
-                                        }
-                                    }}
+                                    value={form.outputSchema}
+                                    inputProps={{ 'aria-label': 'Output Schema' }}
+                                    onChange={(e) => setForm({ ...form, outputSchema: e.target.value })}
+                                    error={!!problems.outputSchema}
+                                    helperText={problems.outputSchema}
                                     sx={{
                                         '& .MuiInputBase-input': {
                                             fontFamily: 'monospace',
@@ -457,8 +422,9 @@ const ToolDetailWorkspace: React.FC = () => {
                                     fullWidth
                                     multiline
                                     rows={20}
-                                    value={editedTool.code || ''}
-                                    onChange={(e) => setEditedTool({ ...editedTool, code: e.target.value })}
+                                    value={form.code}
+                                    inputProps={{ 'aria-label': 'Code' }}
+                                    onChange={(e) => setForm({ ...form, code: e.target.value })}
                                     sx={{
                                         '& .MuiInputBase-input': {
                                             fontFamily: 'monospace',
@@ -492,92 +458,9 @@ const ToolDetailWorkspace: React.FC = () => {
                                 Test Tool Execution
                             </Typography>
 
-                            <Typography variant="body2" sx={{ color: '#969696', mb: 1 }}>
-                                Inputs (JSON):
-                            </Typography>
-                            <TextField
-                                fullWidth
-                                multiline
-                                rows={8}
-                                value={testInputs}
-                                onChange={(e) => setTestInputs(e.target.value)}
-                                sx={{
-                                    mb: 2,
-                                    '& .MuiInputBase-input': {
-                                        fontFamily: 'monospace',
-                                    },
-                                }}
-                                placeholder='{"param1": "value1", "param2": "value2"}'
-                            />
-
-                            <Typography variant="body2" sx={{ color: '#969696', mb: 1 }}>
-                                Context (JSON, Optional):
-                            </Typography>
-                            <TextField
-                                fullWidth
-                                multiline
-                                rows={4}
-                                value={testContext}
-                                onChange={(e) => setTestContext(e.target.value)}
-                                sx={{
-                                    mb: 2,
-                                    '& .MuiInputBase-input': {
-                                        fontFamily: 'monospace',
-                                    },
-                                }}
-                                placeholder='{"user_id": "123", "session_id": "abc"}'
-                            />
-
-                            <PermissionGuard permission={ACCESS.tools.execute}>
-                                <Button
-                                    variant="contained"
-                                    startIcon={isExecuting ? <CircularProgress size={20} /> : <PlayArrowIcon />}
-                                    onClick={handleExecuteTest}
-                                    disabled={isExecuting}
-                                    sx={{
-                                        backgroundColor: '#007acc',
-                                        '&:hover': {
-                                            backgroundColor: '#005a9e',
-                                        },
-                                    }}
-                                >
-                                    {isExecuting ? 'Executing...' : 'Execute Test'}
-                                </Button>
-                            </PermissionGuard>
+                            <ToolTestPanel tool={tool} />
                         </CardContent>
                     </Card>
-
-                    {/* Results */}
-                    {testError && (
-                        <Alert severity="error" sx={{ mb: 2 }}>
-                            <Typography variant="h6" sx={{ mb: 1 }}>Error:</Typography>
-                            <pre style={{ margin: 0, whiteSpace: 'pre-wrap', fontFamily: 'monospace' }}>
-                                {testError}
-                            </pre>
-                        </Alert>
-                    )}
-
-                    {testResult && (
-                        <Card sx={{ backgroundColor: '#252526', border: '1px solid #4ec9b0' }}>
-                            <CardContent>
-                                <Typography variant="h6" sx={{ color: '#4ec9b0', mb: 2 }}>
-                                    ✓ Execution Successful
-                                </Typography>
-                                <Divider sx={{ mb: 2, borderColor: '#4ec9b0' }} />
-                                <Paper
-                                    sx={{
-                                        backgroundColor: '#1e1e1e',
-                                        p: 2,
-                                        overflow: 'auto',
-                                    }}
-                                >
-                                    <pre style={{ margin: 0, color: '#d4d4d4', fontFamily: 'monospace' }}>
-                                        {JSON.stringify(testResult, null, 2)}
-                                    </pre>
-                                </Paper>
-                            </CardContent>
-                        </Card>
-                    )}
                 </TabPanel>
             </Box>
         </Box>

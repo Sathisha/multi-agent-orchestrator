@@ -49,6 +49,14 @@ CONDITION_OPERATOR_ALIASES = {
 }
 
 
+# What a run's model_override may set. Budgets, tools and other settings of the agents and
+# steps are not up to whoever starts the run. api_base is sent by the UI and not used.
+MODEL_OVERRIDE_KEYS = frozenset({
+    "llm_provider", "model_name", "fallback_model", "temperature", "max_tokens", "api_base",
+})
+MODEL_OVERRIDE_VARIABLE = "_model_override"
+
+
 class ChainValidationError(Exception):
     """Raised when chain validation fails."""
     pass
@@ -455,6 +463,15 @@ class ChainOrchestratorService(BaseService):
 
         ``chat_session_id`` is where the reply goes if a restart interrupts a chat's run.
         """
+        if variables and MODEL_OVERRIDE_VARIABLE in variables:
+            raise ChainValidationError(f"The variable {MODEL_OVERRIDE_VARIABLE} is reserved; use model_override")
+        not_allowed = sorted(set(model_override or {}) - MODEL_OVERRIDE_KEYS)
+        if not_allowed:
+            raise ChainValidationError(
+                f"model_override can't set {', '.join(not_allowed)}. "
+                f"It takes {', '.join(sorted(MODEL_OVERRIDE_KEYS - {'api_base'}))}"
+            )
+
         # Validate chain first
         validation_result = await self.validate_chain(session, chain_id, model_override)
         if not validation_result.is_valid:
@@ -463,9 +480,9 @@ class ChainOrchestratorService(BaseService):
             )
         
         # Prepare variables, injecting model override if present
-        exec_variables = variables or {}
+        exec_variables = dict(variables or {})
         if model_override:
-            exec_variables['_model_override'] = model_override
+            exec_variables[MODEL_OVERRIDE_VARIABLE] = model_override
 
         # Create execution record
         execution = ChainExecution(
@@ -1593,7 +1610,7 @@ class ChainOrchestratorService(BaseService):
         logger.debug(f"[CHAIN] Agent node input_data: {input_data}")
         
         # Check for model override in variables
-        model_override = context.get('variables', {}).get('_model_override')
+        model_override = context.get('variables', {}).get(MODEL_OVERRIDE_VARIABLE)
         
         # Prepare execution config
         execution_config = node.config or {}

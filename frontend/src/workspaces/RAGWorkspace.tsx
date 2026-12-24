@@ -5,7 +5,7 @@ import {
     DialogActions, TextField, CircularProgress, IconButton, Chip, Paper,
     Tab, Tabs, List, ListItem, Switch, FormControlLabel,
     TableContainer, Table, TableHead, TableRow, TableCell, TableBody,
-    Select, MenuItem, FormControl, InputLabel
+    Select, MenuItem, FormControl, InputLabel, Alert
 } from '@mui/material'
 import {
     Add as AddIcon,
@@ -24,6 +24,8 @@ import {
 import { getRoles, Role } from '../api/roles'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
+import { useAuth } from '../context/AuthContext'
+import { errorMessage } from '../utils/errors'
 
 interface TabPanelProps {
     children?: React.ReactNode;
@@ -53,6 +55,8 @@ function CustomTabPanel(props: TabPanelProps) {
 
 const RAGWorkspace: React.FC = () => {
     const queryClient = useQueryClient()
+    const { user, hasPermission } = useAuth()
+    const canQuery = hasPermission(ACCESS.agents.execute)
     const [addDialogOpen, setAddDialogOpen] = useState(false)
     const [tabValue, setTabValue] = useState(0)
     const [websiteUrl, setWebsiteUrl] = useState('')
@@ -67,13 +71,16 @@ const RAGWorkspace: React.FC = () => {
     const [selectedAccessType, setSelectedAccessType] = useState<SourceRoleResponse['access_type']>('view')
 
     const [testQuery, setTestQuery] = useState('')
-    const [queryResults, setQueryResults] = useState<any[]>([])
 
-    const { data: sources, isLoading } = useQuery({ queryKey: ['rag-sources'], queryFn: getRAGSources })
-    const { data: availableRoles } = useQuery<Role[]>({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: sources, isLoading, error: loadError } = useQuery({ queryKey: ['rag-sources'], queryFn: getRAGSources })
+    const { data: availableRoles } = useQuery<Role[]>({
+        queryKey: ['roles'],
+        queryFn: getRoles,
+        enabled: manageAccessOpen,
+    })
 
     // Fetch roles for selected source
-    const { data: sourceRoles, isLoading: sourceRolesLoading } = useQuery({
+    const { data: sourceRoles, isLoading: sourceRolesLoading, error: sourceRolesError } = useQuery({
         queryKey: ['source-roles', selectedSourceForAccess?.id],
         queryFn: () => getSourceRoles(selectedSourceForAccess!.id),
         enabled: !!selectedSourceForAccess,
@@ -91,12 +98,12 @@ const RAGWorkspace: React.FC = () => {
     })
 
     const uploadPdfMutation = useMutation({
-        mutationFn: ({ file, name }: { file: File, name?: string }) => uploadPDFSource(file, name),
+        mutationFn: ({ file, name, isPublic }: { file: File, name: string, isPublic: boolean }) => uploadPDFSource(file, name, isPublic),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['rag-sources'] })
             setAddDialogOpen(false)
             setPdfFile(null)
-            setIsPublic(false) // Note: PDF upload API doesn't support is_public yet in frontend call, added to TODO
+            setIsPublic(false)
         },
     })
 
@@ -109,19 +116,13 @@ const RAGWorkspace: React.FC = () => {
 
     const queryMutation = useMutation({
         mutationFn: (query: string) => queryRAG(query),
-        onSuccess: (data) => {
-            setQueryResults(data)
-        },
     })
 
     const visibilityMutation = useMutation({
         mutationFn: ({ id, isPublic }: { id: string, isPublic: boolean }) => updateSourceVisibility(id, isPublic),
-        onSuccess: () => {
+        onSuccess: (source) => {
             queryClient.invalidateQueries({ queryKey: ['rag-sources'] })
-            // Update local state if dialog open
-            if (selectedSourceForAccess) {
-                setSelectedSourceForAccess(prev => prev ? { ...prev, is_public: !prev.is_public } : null)
-            }
+            setSelectedSourceForAccess(prev => prev?.id === source.id ? { ...prev, is_public: source.is_public } : prev)
         },
     })
 
@@ -143,17 +144,13 @@ const RAGWorkspace: React.FC = () => {
 
     const handleAddWebsite = () => {
         if (websiteUrl && websiteName) {
-            // Updated to pass isPublic - need to update API function signature or pass obj if mismatch
-            // Actually addWebsiteSource signature takes CreateWebsiteSourceRequest which doesn't have isPublic in frontend interface yet
-            // Assuming we updated interface in rag.ts
-            addWebsiteMutation.mutate({ name: websiteName, url: websiteUrl })
-            // TODO: Update rag.ts interface to include isPublic
+            addWebsiteMutation.mutate({ name: websiteName, url: websiteUrl, is_public: isPublic })
         }
     }
 
     const handleUploadPdf = () => {
         if (pdfFile) {
-            uploadPdfMutation.mutate({ file: pdfFile, name: pdfFile.name })
+            uploadPdfMutation.mutate({ file: pdfFile, name: pdfFile.name, isPublic })
         }
     }
 
@@ -164,13 +161,24 @@ const RAGWorkspace: React.FC = () => {
     }
 
     const handleTestQuery = () => {
-        if (testQuery) {
-            queryMutation.mutate(testQuery)
+        if (testQuery.trim() && canQuery && !queryMutation.isPending) {
+            queryMutation.mutate(testQuery.trim())
         }
     }
 
+    const handleOpenAdd = () => {
+        addWebsiteMutation.reset()
+        uploadPdfMutation.reset()
+        setAddDialogOpen(true)
+    }
+
+    const accessMutations = [visibilityMutation, assignRoleMutation, removeRoleMutation]
+    const accessError = accessMutations.find(mutation => mutation.isError)?.error ?? sourceRolesError
+
     const handleManageAccess = (source: RAGSource) => {
         setSelectedSourceForAccess(source)
+        setSelectedRole('')
+        accessMutations.forEach(mutation => mutation.reset())
         setManageAccessOpen(true)
     }
 
@@ -200,7 +208,7 @@ const RAGWorkspace: React.FC = () => {
                     <Button
                         variant="contained"
                         startIcon={<AddIcon />}
-                        onClick={() => setAddDialogOpen(true)}
+                        onClick={handleOpenAdd}
                         sx={{ bgcolor: '#007acc' }}
                     >
                         Add Source
@@ -214,6 +222,14 @@ const RAGWorkspace: React.FC = () => {
                     <Typography variant="h6" sx={{ color: '#cccccc', mb: 2 }}>
                         Data Sources
                     </Typography>
+                    {loadError && (
+                        <Alert severity="error" sx={{ mb: 2 }}>{errorMessage(loadError, 'Could not load the sources')}</Alert>
+                    )}
+                    {deleteMutation.isError && (
+                        <Alert severity="error" sx={{ mb: 2 }} onClose={() => deleteMutation.reset()}>
+                            {errorMessage(deleteMutation.error, 'Could not delete the source')}
+                        </Alert>
+                    )}
                     {isLoading ? (
                         <CircularProgress />
                     ) : (
@@ -232,7 +248,8 @@ const RAGWorkspace: React.FC = () => {
                                                         {source.name}
                                                     </Typography>
                                                 </Box>
-                                                <PermissionGuard permission={ACCESS.knowledge.manage}>
+                                                {/* The server lets only the owner change or delete a source. */}
+                                                {source.owner_id === user?.id && <PermissionGuard permission={ACCESS.knowledge.manage}>
                                                     <Box>
                                                         <IconButton size="small" aria-label="Manage access" title="Manage access" onClick={() => handleManageAccess(source)} sx={{ color: '#969696' }}>
                                                             <LockIcon />
@@ -241,7 +258,7 @@ const RAGWorkspace: React.FC = () => {
                                                             <DeleteIcon />
                                                         </IconButton>
                                                     </Box>
-                                                </PermissionGuard>
+                                                </PermissionGuard>}
                                             </Box>
                                             <Typography variant="body2" sx={{ color: '#969696', mt: 1, wordBreak: 'break-all' }}>
                                                 {source.content_source}
@@ -256,7 +273,13 @@ const RAGWorkspace: React.FC = () => {
                                                 <Typography variant="caption" sx={{ color: '#569cd6' }}>
                                                     {new Date(source.created_at).toLocaleDateString()}
                                                 </Typography>
+                                                {source.is_public && <Chip label="public" size="small" variant="outlined" />}
                                             </Box>
+                                            {source.status === 'failed' && (
+                                                <Typography variant="body2" sx={{ color: '#f48771', mt: 1, wordBreak: 'break-word' }}>
+                                                    {source.processing_metadata?.error || 'The content could not be processed.'}
+                                                </Typography>
+                                            )}
                                         </CardContent>
                                     </Card>
                                 </Grid>
@@ -290,7 +313,7 @@ const RAGWorkspace: React.FC = () => {
                                 onKeyPress={(e) => e.key === 'Enter' && handleTestQuery()}
                             />
                             <PermissionGuard permission={ACCESS.agents.execute}>
-                                <IconButton onClick={handleTestQuery} disabled={queryMutation.isPending} sx={{ color: '#007acc' }}>
+                                <IconButton aria-label="Search" onClick={handleTestQuery} disabled={queryMutation.isPending} sx={{ color: '#007acc' }}>
                                     <SearchIcon />
                                 </IconButton>
                             </PermissionGuard>
@@ -298,8 +321,15 @@ const RAGWorkspace: React.FC = () => {
 
                         {queryMutation.isPending && <CircularProgress size={20} />}
 
+                        {queryMutation.isError && (
+                            <Alert severity="error">{errorMessage(queryMutation.error, 'The search failed')}</Alert>
+                        )}
+                        {queryMutation.data?.length === 0 && (
+                            <Typography variant="body2" sx={{ color: '#969696' }}>Nothing found in your sources.</Typography>
+                        )}
+
                         <List sx={{ overflow: 'auto', maxHeight: 500 }}>
-                            {queryResults.map((result, idx) => (
+                            {queryMutation.data?.map((result, idx) => (
                                 <ListItem key={idx} sx={{ flexDirection: 'column', alignItems: 'flex-start', borderBottom: '1px solid #333' }}>
                                     <Typography variant="subtitle2" sx={{ color: '#4ec9b0' }}>
                                         Score: {result.score.toFixed(3)}
@@ -347,6 +377,9 @@ const RAGWorkspace: React.FC = () => {
                     </Box>
 
                     <CustomTabPanel value={tabValue} index={0}>
+                        {addWebsiteMutation.isError && (
+                            <Alert severity="error" sx={{ mb: 2 }}>{errorMessage(addWebsiteMutation.error, 'Could not add the website')}</Alert>
+                        )}
                         <TextField
                             fullWidth
                             label="Name"
@@ -373,6 +406,9 @@ const RAGWorkspace: React.FC = () => {
                     </CustomTabPanel>
 
                     <CustomTabPanel value={tabValue} index={1}>
+                        {uploadPdfMutation.isError && (
+                            <Alert severity="error" sx={{ mb: 2 }}>{errorMessage(uploadPdfMutation.error, 'Could not upload the file')}</Alert>
+                        )}
                         <Button
                             variant="outlined"
                             component="label"
@@ -385,6 +421,7 @@ const RAGWorkspace: React.FC = () => {
                                 type="file"
                                 hidden
                                 accept="application/pdf"
+                                aria-label="PDF file"
                                 onChange={(e) => setPdfFile(e.target.files?.[0] || null)}
                             />
                         </Button>
@@ -405,16 +442,21 @@ const RAGWorkspace: React.FC = () => {
             <Dialog open={manageAccessOpen} onClose={() => setManageAccessOpen(false)} maxWidth="md" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#252526', color: '#cccccc' }}>Manage Access: {selectedSourceForAccess?.name}</DialogTitle>
                 <DialogContent sx={{ bgcolor: '#1e1e1e', p: 3 }}>
+                    {accessError && (
+                        <Alert severity="error" sx={{ mb: 2 }}>{errorMessage(accessError, 'Could not change the access')}</Alert>
+                    )}
                     {/* Visibility Toggle */}
                     <Paper sx={{ p: 2, mb: 3, bgcolor: '#252526', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                         <Box>
                             <Typography variant="subtitle1" sx={{ color: '#e1e1e1' }}>Public Access</Typography>
                             <Typography variant="body2" sx={{ color: '#969696' }}>
-                                Allow any user to view and search this source
+                                Show this source to every user
                             </Typography>
                         </Box>
                         <Switch
                             checked={selectedSourceForAccess?.is_public || false}
+                            disabled={visibilityMutation.isPending}
+                            inputProps={{ 'aria-label': 'Public Access' }}
                             onChange={(e) => handleVisibilityToggle(selectedSourceForAccess!.id, e.target.checked)}
                             color="success"
                         />
@@ -425,8 +467,9 @@ const RAGWorkspace: React.FC = () => {
                     {/* Add Role Form */}
                     <Box sx={{ display: 'flex', gap: 2, mb: 3, alignItems: 'flex-end' }}>
                         <FormControl fullWidth size="small">
-                            <InputLabel>Select Role</InputLabel>
+                            <InputLabel id="access-role-label">Select Role</InputLabel>
                             <Select
+                                labelId="access-role-label"
                                 value={selectedRole}
                                 label="Select Role"
                                 onChange={(e) => setSelectedRole(e.target.value)}
@@ -437,8 +480,9 @@ const RAGWorkspace: React.FC = () => {
                             </Select>
                         </FormControl>
                         <FormControl sx={{ minWidth: 150 }} size="small">
-                            <InputLabel>Permission</InputLabel>
+                            <InputLabel id="access-type-label">Permission</InputLabel>
                             <Select
+                                labelId="access-type-label"
                                 value={selectedAccessType}
                                 label="Permission"
                                 onChange={(e) => setSelectedAccessType(e.target.value as SourceRoleResponse['access_type'])}
@@ -474,7 +518,7 @@ const RAGWorkspace: React.FC = () => {
                                     <TableRow><TableCell colSpan={3} align="center" sx={{ color: '#666' }}>No specific roles assigned</TableCell></TableRow>
                                 ) : (
                                     sourceRoles?.map((role) => (
-                                        <TableRow key={role.role_id}>
+                                        <TableRow key={`${role.role_id}-${role.access_type}`}>
                                             <TableCell sx={{ color: '#e1e1e1' }}>{role.role_name}</TableCell>
                                             <TableCell>
                                                 <Chip
@@ -487,6 +531,7 @@ const RAGWorkspace: React.FC = () => {
                                             <TableCell align="right">
                                                 <IconButton
                                                     size="small"
+                                                    aria-label={`Remove ${role.role_name}`}
                                                     onClick={() => handleRemoveRole(role.role_id)}
                                                     sx={{ color: '#f48771' }}
                                                 >

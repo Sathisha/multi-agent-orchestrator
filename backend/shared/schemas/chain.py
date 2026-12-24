@@ -197,7 +197,11 @@ class ChainExecuteRequest(BaseModel):
     execution_name: Optional[str] = Field(None, description="Name for this execution")
     variables: Optional[Dict[str, Any]] = Field(None, description="Initial variables")
     correlation_id: Optional[str] = Field(None, description="Correlation ID for tracking")
-    model_override: Optional[Dict[str, Any]] = Field(None, description="Global model override for all agents in the chain")
+    model_override: Optional[Dict[str, Any]] = Field(
+        None,
+        description="Model for all agents of this run: llm_provider, model_name, fallback_model, temperature, "
+                    "max_tokens. Other keys, such as budgets, are refused",
+    )
 
 
 def chain_run_usage(node_results: Optional[Dict[str, Any]]) -> Tuple[Optional[int], Optional[float]]:

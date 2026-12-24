@@ -26,6 +26,7 @@ from .custom_tool_sandbox import (
     CustomToolRunError,
     CustomToolsDisabledError,
     EXIT_ERROR,
+    EXIT_INTERRUPTED,
     EXIT_REFUSED,
     EXIT_SUCCESS,
     code_hash,
@@ -43,6 +44,9 @@ from ..logging.config import get_logger
 from ..core.tracing import tool_span
 
 logger = get_logger(__name__)
+
+# A shutdown waits 5 seconds for its runs to stop (run_recovery.release_all).
+INTERRUPTED_RECORD_SECONDS = 3
 
 
 class ToolValidationError(Exception):
@@ -335,6 +339,15 @@ class ToolRegistryService(BaseService):
                 }
                 error = None
                 
+            except asyncio.CancelledError:
+                # The run was stopped or timed out, or the backend is shutting down. The call
+                # may have taken effect, so it is recorded like any other.
+                run_report["exit_reason"] = EXIT_INTERRUPTED
+                await self._record_interrupted_call(tool_audit_record(
+                    tool, user_id, context, execution_id, int((time.time() - start_time) * 1000), run_report,
+                    "The call was cut off before it ended; it may or may not have taken effect",
+                ))
+                raise
             except Exception as e:
                 execution_time = int((time.time() - start_time) * 1000)
                 run_report.setdefault(
@@ -365,6 +378,18 @@ class ToolRegistryService(BaseService):
                 )
                 await session.rollback()
             return response
+
+    @staticmethod
+    async def _record_interrupted_call(record: AuditLog) -> None:
+        """Save the audit record of a call that was cut off, without holding up its cancellation for long."""
+        try:
+            async with asyncio.timeout(INTERRUPTED_RECORD_SECONDS):
+                # Its own session: the call's may have been cut off in the middle of a query.
+                async with get_database_session() as session:
+                    session.add(record)
+                    await session.commit()
+        except Exception:
+            logger.exception(f"Could not write the audit record of an interrupted tool call: {record.message}")
     
     async def get_tool_templates(self) -> List[Dict[str, Any]]:
         """Get available tool templates for development."""

@@ -28,15 +28,16 @@ import { getDashboardStats, getHealthStatus } from '../../api/monitoring'
 const MonitoringExplorer: React.FC = () => {
   const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set(['system-health']))
 
-  const { data: dashboardStats } = useQuery({
-    queryKey: ['dashboard-stats-explorer'],
+  // Same queries as the monitoring screen
+  const { data: dashboardStats, refetch: refetchStats } = useQuery({
+    queryKey: ['dashboard-stats'],
     queryFn: getDashboardStats,
     refetchInterval: 30000,
   })
 
   // We can fetch basic health for the CPU/Memory stats if we want them in the explorer too
-  const { data: health } = useQuery({
-    queryKey: ['health-status-explorer'],
+  const { data: health, refetch: refetchHealth } = useQuery({
+    queryKey: ['health-status'],
     queryFn: getHealthStatus,
     refetchInterval: 60000,
   })
@@ -53,12 +54,13 @@ const MonitoringExplorer: React.FC = () => {
     setExpandedFolders(newExpanded)
   }
 
+  const percent = (value?: number) => value === undefined ? '-' : `${value.toFixed(0)}%`
   const systemMetrics = [
-    { name: 'CPU Usage', value: `${(systemResources.cpu_percent || 0).toFixed(0)}%`, status: (systemResources.cpu_percent || 0) > 80 ? 'error' : 'good' },
-    { name: 'Memory Usage', value: `${(systemResources.memory_percent || 0).toFixed(0)}%`, status: (systemResources.memory_percent || 0) > 85 ? 'warning' : 'good' },
-    { name: 'Active Agents', value: `${dashboardStats?.agents?.active || 0}`, status: 'good' },
-    { name: 'Workflows', value: `${dashboardStats?.workflows?.total || 0}`, status: 'good' },
-  ]
+    { name: 'CPU Usage', value: percent(systemResources.cpu_percent), status: systemResources.cpu_percent > 80 ? 'error' : 'good' },
+    { name: 'Memory Usage', value: percent(systemResources.memory_percent), status: systemResources.memory_percent > 85 ? 'warning' : 'good' },
+    { name: 'Active Agents', value: `${dashboardStats?.agents?.active ?? '-'}`, status: 'good' },
+    { name: 'Workflows', value: `${dashboardStats?.workflows?.total ?? '-'}`, status: 'good' },
+  ].map(metric => metric.value === '-' ? { ...metric, status: 'unknown' } : metric)
 
   const getStatusColor = (status: string) => {
     switch (status) {
@@ -115,6 +117,8 @@ const MonitoringExplorer: React.FC = () => {
           />
           <IconButton
             size="small"
+            aria-label="Refresh"
+            onClick={(e) => { e.stopPropagation(); refetchHealth(); refetchStats() }}
             sx={{
               color: '#cccccc',
               opacity: 0.7,

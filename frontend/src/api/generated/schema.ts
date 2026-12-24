@@ -3703,6 +3703,11 @@ export interface components {
             file: string;
             /** Name */
             name?: string | null;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public?: boolean;
         };
         /**
          * ChainCreateRequest
@@ -3874,7 +3879,7 @@ export interface components {
             correlation_id?: string | null;
             /**
              * Model Override
-             * @description Global model override for all agents in the chain
+             * @description Model for all agents of this run: llm_provider, model_name, fallback_model, temperature, max_tokens. Other keys, such as budgets, are refused
              */
             model_override?: Record<string, any> | null;
         };
@@ -5407,11 +5412,11 @@ export interface components {
             /** Name */
             name: string;
             /** Display Name */
-            display_name: string;
+            display_name?: string | null;
             /** Description */
             description?: string | null;
             /** Permission Level */
-            permission_level: number;
+            permission_level?: number | null;
             /** Is System Role */
             is_system_role: boolean;
             /**
