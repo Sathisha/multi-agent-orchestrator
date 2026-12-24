@@ -31,13 +31,9 @@ const VisionTestWorkspace: React.FC = () => {
 
     const { data: models } = useQuery({ queryKey: ['llm_models'], queryFn: getModels });
 
-    // Filter for probable vision models (those with "vision" in name or description, or just allow all for flexibility)
-    // For now, let's show all and let the user pick, but ideally we'd flag them.
-    // Given the prompt "llama3.2-vision" is pulled, we specifically look for it.
+    // Only Ollama's adapter sends images, and its vision models have "vision" in their name.
     const visionModels = useMemo(() => models?.filter(m =>
-        m.name.toLowerCase().includes('vision') ||
-        m.name.toLowerCase().includes('gpt-4o') ||
-        m.name.toLowerCase().includes('claude-3')
+        m.name.toLowerCase().includes('vision')
     ) || [], [models]);
 
     useEffect(() => {

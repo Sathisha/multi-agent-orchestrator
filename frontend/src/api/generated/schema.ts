@@ -1298,6 +1298,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/llm-models/retirements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Model Retirements
+         * @description Models in use that OpenAI has shut down or will, with the agents and workflow steps set to use them.
+         */
+        get: operations["list_model_retirements_api_v1_llm_models_retirements_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/llm-models/discover-ollama": {
         parameters: {
             query?: never;
@@ -5192,6 +5212,77 @@ export interface components {
          */
         MessageRole: "user" | "assistant" | "system";
         /**
+         * ModelRetirementResponse
+         * @description A model in use that its provider shuts down. Calls to it fail from shutdown_date on.
+         */
+        ModelRetirementResponse: {
+            /** Provider */
+            provider: string;
+            /**
+             * Model
+             * @description Model name, in lower case
+             */
+            model: string;
+            /**
+             * Shutdown Date
+             * Format: date
+             */
+            shutdown_date: string;
+            /**
+             * Is Shut Down
+             * @description Whether the shutdown date has passed
+             */
+            is_shut_down: boolean;
+            /**
+             * Replacement
+             * @description The model the provider recommends instead
+             */
+            replacement: string;
+            /**
+             * Replacement Configured
+             * @description Whether the replacement is on the LLM Models page
+             */
+            replacement_configured: boolean;
+            /**
+             * Configured
+             * @description Whether the retiring model is on the LLM Models page
+             * @default false
+             */
+            configured?: boolean;
+            /** Used By */
+            used_by?: components["schemas"]["ModelUsage"][];
+        };
+        /**
+         * ModelUsage
+         * @description An agent or a workflow step that is set to use a model.
+         */
+        ModelUsage: {
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "agent" | "workflow";
+            /**
+             * Id
+             * Format: uuid
+             * @description ID of the agent or workflow
+             */
+            id: string;
+            /** Name */
+            name: string;
+            /**
+             * Step
+             * @description The workflow step that sets the model itself
+             */
+            step?: string | null;
+            /**
+             * Role
+             * @description Whether it is the main or the fallback model
+             * @enum {string}
+             */
+            role: "model" | "fallback";
+        };
+        /**
          * MyPermissionsResponse
          * @description The current user's roles and effective permissions.
          */
@@ -8741,6 +8832,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_model_retirements_api_v1_llm_models_retirements_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ModelRetirementResponse"][];
                 };
             };
         };

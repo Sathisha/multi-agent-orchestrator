@@ -5,6 +5,7 @@ import { api, type Schemas } from './typed'
 export type LLMModel = Schemas['LLMModelResponse']
 export type LLMModelCreate = Schemas['LLMModelCreate']
 export type LLMModelUpdate = Schemas['LLMModelUpdate']
+export type ModelRetirement = Schemas['ModelRetirementResponse']
 
 // A model reported by Ollama's /api/tags (the backend passes it through untyped).
 export interface OllamaModel {
@@ -18,6 +19,10 @@ export interface OllamaModel {
 
 export const getModels = (): Promise<LLMModel[]> =>
     api.get('/api/v1/llm-models/')
+
+/** Models in use that OpenAI has shut down or will. */
+export const getModelRetirements = (): Promise<ModelRetirement[]> =>
+    api.get('/api/v1/llm-models/retirements')
 
 export const createModel = (data: LLMModelCreate): Promise<LLMModel> =>
     api.post('/api/v1/llm-models/', { body: data })

@@ -23,6 +23,9 @@ vi.mock('../api/llmModels', () => ({
         { id: 'm2', name: 'model-two', provider: 'anthropic' },
     ]),
     discoverOllamaModels: vi.fn().mockResolvedValue([]),
+    getModelRetirements: vi.fn().mockResolvedValue([
+        { provider: 'openai', model: 'model-one', shutdown_date: '2027-01-14', is_shut_down: false, replacement: 'new', replacement_configured: true, configured: true, used_by: [{ type: 'agent', id: 'a1', name: 'Support bot', step: null, role: 'model' }] },
+    ]),
 }))
 vi.mock('../api/tools', () => ({
     getTools: vi.fn().mockResolvedValue([
@@ -140,6 +143,13 @@ describe('saving an agent', () => {
         expect((await save()).config).toMatchObject({
             model: 'model-two', model_name: 'model-two', llm_provider: 'anthropic', fallback_model: null,
         })
+    })
+
+    it('warns about a model that is shutting down, on the page and in the model list', async () => {
+        await openConfiguration(fullConfig)
+        expect(await screen.findByText(/OpenAI shuts down/)).toHaveTextContent('model-one on 14 January 2027')
+        fireEvent.mouseDown(screen.getAllByRole('combobox')[0])
+        expect(await screen.findByRole('option', { name: 'model-one (openai, shuts down 14 January 2027)' })).toBeInTheDocument()
     })
 
     it('keeps a model and provider that are no longer in the list', async () => {

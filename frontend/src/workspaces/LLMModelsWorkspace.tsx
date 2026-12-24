@@ -28,6 +28,9 @@ import {
 import { Add as AddIcon, Edit as EditIcon, Delete as DeleteIcon, Refresh as RefreshIcon, PlayArrow as PlayArrowIcon } from '@mui/icons-material';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { getModels, createModel, updateModel, deleteModel, discoverOllamaModels, testLLMModel, getTestStatus, LLMModel, LLMModelCreate, LLMModelUpdate, OllamaModel } from '../api/llmModels';
+import ModelRetirementAlert from '../components/ModelRetirementAlert'
+import { useModelRetirements, MODEL_RETIREMENTS_KEY } from '../hooks/useModelRetirements'
+import { retirementOf, shutdownLabel } from '../utils/modelRetirement'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 
@@ -43,10 +46,13 @@ const LLMModelsWorkspace: React.FC = () => {
 
     const { data: models, isLoading } = useQuery({ queryKey: ['llm_models'], queryFn: getModels });
 
+    const retirements = useModelRetirements();
+
     const createMutation = useMutation({
         mutationFn: (newData: LLMModelCreate) => createModel(newData),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['llm_models'] });
+            queryClient.invalidateQueries({ queryKey: MODEL_RETIREMENTS_KEY });
             setCreateDialogOpen(false);
         },
     });
@@ -55,6 +61,7 @@ const LLMModelsWorkspace: React.FC = () => {
         mutationFn: (updateData: LLMModelUpdate) => updateModel(selectedModel!.id, updateData),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['llm_models'] });
+            queryClient.invalidateQueries({ queryKey: MODEL_RETIREMENTS_KEY });
             setEditDialogOpen(false);
         },
     });
@@ -63,6 +70,7 @@ const LLMModelsWorkspace: React.FC = () => {
         mutationFn: deleteModel,
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['llm_models'] });
+            queryClient.invalidateQueries({ queryKey: MODEL_RETIREMENTS_KEY });
         },
     });
 
@@ -142,6 +150,8 @@ const LLMModelsWorkspace: React.FC = () => {
                 </Box>
             </Box>
 
+            <ModelRetirementAlert />
+
             {discoveredOllamaModels.length > 0 && (
                 <Box sx={{ mb: 3 }}>
                     <Typography variant="h5">Discovered Ollama Models</Typography>
@@ -184,7 +194,14 @@ const LLMModelsWorkspace: React.FC = () => {
                         <TableBody>
                             {models?.map((model) => (
                                 <TableRow key={model.id}>
-                                    <TableCell>{model.name}</TableCell>
+                                    <TableCell>
+                                        {model.name}
+                                        {retirementOf(retirements, model.provider, model.name) && (
+                                            <Typography variant="caption" color="warning.main" display="block">
+                                                {shutdownLabel(retirementOf(retirements, model.provider, model.name)!)}
+                                            </Typography>
+                                        )}
+                                    </TableCell>
                                     <TableCell>{model.provider}</TableCell>
                                     <TableCell>{model.description}</TableCell>
                                     <TableCell>{model.is_default ? 'Yes' : 'No'}</TableCell>

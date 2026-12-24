@@ -2,7 +2,8 @@
 LLM Model Pydantic Schemas
 """
 
-from typing import Optional, Dict, Any
+from datetime import date
+from typing import Optional, Dict, Any, List, Literal
 from uuid import UUID
 from pydantic import BaseModel, Field, field_validator
 from shared.models.llm_model import LLMProvider
@@ -64,3 +65,24 @@ class LLMModelTestRequest(BaseModel):
     model_config = {
         "protected_namespaces": ()
     }
+
+
+class ModelUsage(BaseModel):
+    """An agent or a workflow step that is set to use a model."""
+    type: Literal["agent", "workflow"]
+    id: UUID = Field(..., description="ID of the agent or workflow")
+    name: str
+    step: Optional[str] = Field(None, description="The workflow step that sets the model itself")
+    role: Literal["model", "fallback"] = Field(..., description="Whether it is the main or the fallback model")
+
+
+class ModelRetirementResponse(BaseModel):
+    """A model in use that its provider shuts down. Calls to it fail from shutdown_date on."""
+    provider: str
+    model: str = Field(..., description="Model name, in lower case")
+    shutdown_date: date
+    is_shut_down: bool = Field(..., description="Whether the shutdown date has passed")
+    replacement: str = Field(..., description="The model the provider recommends instead")
+    replacement_configured: bool = Field(..., description="Whether the replacement is on the LLM Models page")
+    configured: bool = Field(False, description="Whether the retiring model is on the LLM Models page")
+    used_by: List[ModelUsage] = Field(default_factory=list)

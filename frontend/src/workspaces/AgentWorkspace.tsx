@@ -27,6 +27,7 @@ import { getAgents, createAgent, deleteAgent, updateAgent, UpdateAgentRequest, A
 import { useNavigate } from 'react-router-dom'
 import { assignSourceToAgent } from '../api/rag'
 import AgentCreationWizard from '../components/wizards/AgentCreationWizard'
+import ModelRetirementAlert from '../components/ModelRetirementAlert'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 import { errorMessage } from '../hooks/useMCPServers'
@@ -192,6 +193,7 @@ const AgentWorkspace: React.FC = () => {
 
   return (
     <Box sx={{ p: 3, height: '100%', overflow: 'auto', bgcolor: '#1e1e1e' }}>
+      <ModelRetirementAlert usedBy="agent" />
       {/* Header */}
       <Box sx={{ mb: 4 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
