@@ -167,7 +167,8 @@ class TestSACPProtocol:
                 config={"use_standard_protocol": True}, # Context config usually overrides or matches agent
                 session_id=None,
                 started_at=None,
-                timeout_seconds=30
+                timeout_seconds=30,
+                step_timeout_seconds=None,
             ))
             
             # Check call args

@@ -56,6 +56,11 @@ class User(SystemEntity):
         return self.email.split('@')[0]  # Fallback to email username
     
     @property
+    def last_login_at(self) -> Optional[datetime]:
+        """`last_login` under the name the API uses."""
+        return self.last_login
+
+    @property
     def is_system_admin(self) -> bool:
         """Check if user has system admin role."""
         # Check is_superuser flag first

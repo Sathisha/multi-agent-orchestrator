@@ -30,6 +30,7 @@ from shared.services.model_router import (
     unpriced_models,
     workflow_unpriced_message,
 )
+from shared.services.step_limits import StepLimitsError, parse_step_limits
 
 from opentelemetry.trace import Status, StatusCode
 
@@ -46,6 +47,14 @@ CONDITION_OPERATOR_ALIASES = {
     "starts_with": "startswith",
     "ends_with": "endswith",
 }
+
+
+# What a run's model_override may set. Budgets, tools and other settings of the agents and
+# steps are not up to whoever starts the run. api_base is sent by the UI and not used.
+MODEL_OVERRIDE_KEYS = frozenset({
+    "llm_provider", "model_name", "fallback_model", "temperature", "max_tokens", "api_base",
+})
+MODEL_OVERRIDE_VARIABLE = "_model_override"
 
 
 class ChainValidationError(Exception):
@@ -224,6 +233,10 @@ class ChainOrchestratorService(BaseService):
             # Validate agent references exist
             agent_nodes = [n for n in nodes if n.node_type == ChainNodeType.AGENT]
             for node in agent_nodes:
+                try:
+                    parse_step_limits(node.config)
+                except StepLimitsError as e:
+                    errors.append(f"Agent node {node.node_id}: {e}")
                 if not node.agent_id:
                     errors.append(f"Agent node {node.node_id} has no agent_id")
                 else:
@@ -450,6 +463,15 @@ class ChainOrchestratorService(BaseService):
 
         ``chat_session_id`` is where the reply goes if a restart interrupts a chat's run.
         """
+        if variables and MODEL_OVERRIDE_VARIABLE in variables:
+            raise ChainValidationError(f"The variable {MODEL_OVERRIDE_VARIABLE} is reserved; use model_override")
+        not_allowed = sorted(set(model_override or {}) - MODEL_OVERRIDE_KEYS)
+        if not_allowed:
+            raise ChainValidationError(
+                f"model_override can't set {', '.join(not_allowed)}. "
+                f"It takes {', '.join(sorted(MODEL_OVERRIDE_KEYS - {'api_base'}))}"
+            )
+
         # Validate chain first
         validation_result = await self.validate_chain(session, chain_id, model_override)
         if not validation_result.is_valid:
@@ -458,9 +480,9 @@ class ChainOrchestratorService(BaseService):
             )
         
         # Prepare variables, injecting model override if present
-        exec_variables = variables or {}
+        exec_variables = dict(variables or {})
         if model_override:
-            exec_variables['_model_override'] = model_override
+            exec_variables[MODEL_OVERRIDE_VARIABLE] = model_override
 
         # Create execution record
         execution = ChainExecution(
@@ -1588,7 +1610,7 @@ class ChainOrchestratorService(BaseService):
         logger.debug(f"[CHAIN] Agent node input_data: {input_data}")
         
         # Check for model override in variables
-        model_override = context.get('variables', {}).get('_model_override')
+        model_override = context.get('variables', {}).get(MODEL_OVERRIDE_VARIABLE)
         
         # Prepare execution config
         execution_config = node.config or {}
@@ -1597,6 +1619,7 @@ class ChainOrchestratorService(BaseService):
             execution_config = {**execution_config, **model_override}
             logger.info(f"[CHAIN] Applying model override to agent execution: {model_override}")
 
+        lease = run_recovery.held(context.get('execution_id'))
         saved = None
         if context.get('interrupted'):
             saved = await run_recovery.step_checkpoint(session, context['execution_id'], node.node_id)
@@ -1611,10 +1634,47 @@ class ChainOrchestratorService(BaseService):
                 chain_execution_id=context.get('execution_id'),
                 chain_node_id=node.node_id,
                 workflow_spend=context.get('spend'),
+                step_timeout_seconds=parse_step_limits(node.config).timeout_seconds,
             )
+        execution_result = await self._retry_failed_step(session, node, context, lease, execution_result)
         self._record_node_usage(context, node.node_id, execution_result)
         self._stop_if_over_budget(context.get('spend'), execution_result)
         return self._agent_node_output(node, agent, execution_result)
+
+    async def _retry_failed_step(self, session: AsyncSession, node: ChainNode, context: Dict[str, Any],
+                                 lease: Optional[run_recovery.Lease],
+                                 result: AgentExecutionResult) -> AgentExecutionResult:
+        """Repeat a failed agent step as often as its ``retryAttempts`` allow, and return the last result.
+
+        Not repeated: steps stopped by guardrails, waiting for approval, out of
+        budget or set up wrong. ``lease`` is the workflow run's, taken before the
+        first attempt, so a run that ended meanwhile isn't carried on.
+        """
+        limits = parse_step_limits(node.config)
+        if limits.retries == 0 or lease is None:
+            return result
+        while getattr(result.status, "value", result.status) == ExecutionStatus.FAILED.value:
+            # The attempt count is part of the state, so a restart doesn't start it again.
+            saved = await run_recovery.step_checkpoint(session, lease.run_id, node.node_id) or {}
+            state = saved.get("retry")
+            if not state:
+                break
+            attempt = state["context"].get("attempt", 1)
+            if attempt > limits.retries:
+                break
+            message = (
+                f"Node {node.label} failed (attempt {attempt} of {limits.retries + 1}): {result.error_message}. "
+                f"Trying again in {limits.retry_delay_seconds:g} s"
+            )
+            logger.warning(f"[CHAIN] {message}")
+            await self._log_execution_event(session, lease.run_id, node.node_id, "node_retry", message, "WARNING")
+            await session.commit()
+            await asyncio.sleep(limits.retry_delay_seconds)
+            state = {**state, "context": {
+                **state["context"], "attempt": attempt + 1, "step_timeout_seconds": limits.timeout_seconds,
+            }}
+            result = await AgentExecutorService(session).retry_step(state, lease, context.get('spend'))
+        return result
 
     @staticmethod
     async def _continue_agent_step(executor: AgentExecutorService, saved: Dict[str, Any],
@@ -1634,6 +1694,7 @@ class ChainOrchestratorService(BaseService):
             approval.resumed_at = datetime.now(timezone.utc)
             await session.commit()
         spend = (context or {}).get('spend')
+        lease = run_recovery.held((context or {}).get('execution_id'))
         saved = None
         if context and context.get('interrupted'):
             saved = await run_recovery.step_checkpoint(session, context['execution_id'], node.node_id)
@@ -1645,6 +1706,7 @@ class ChainOrchestratorService(BaseService):
                 approval.resume_state or {}, workflow_spend=spend
             )
         if context is not None:
+            execution_result = await self._retry_failed_step(session, node, context, lease, execution_result)
             self._record_node_usage(context, node.node_id, execution_result)
         self._stop_if_over_budget(spend, execution_result)
         return self._agent_node_output(node, agent, execution_result)

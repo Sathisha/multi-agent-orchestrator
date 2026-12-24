@@ -1802,6 +1802,72 @@
         }
       }
     },
+    "/api/v1/agents/deleted": {
+      "get": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "List Deleted Agents",
+        "description": "List deleted agents, last deleted first",
+        "operationId": "list_deleted_agents_api_v1_agents_deleted_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          },
+          {
+            "name": "offset",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Offset"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletedAgentResponse"
+                  },
+                  "title": "Response List Deleted Agents Api V1 Agents Deleted Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/agents/{agent_id}": {
       "get": {
         "tags": [
@@ -1912,7 +1978,7 @@
           "agents"
         ],
         "summary": "Delete Agent",
-        "description": "Delete agent\n\nIt can no longer be opened or run. Its past runs and its memories are kept.\nAnswers 409, naming the workflows, while any workflow uses the agent.",
+        "description": "Delete agent\n\nIt can no longer be opened or run until it is restored. Its past runs and its\nmemories are kept.\nAnswers 409, naming the workflows, while any workflow uses the agent.",
         "operationId": "delete_agent_api_v1_agents__agent_id__delete",
         "security": [
           {
@@ -2034,6 +2100,55 @@
             "content": {
               "application/json": {
                 "schema": {}
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/agents/{agent_id}/restore": {
+      "post": {
+        "tags": [
+          "agents"
+        ],
+        "summary": "Restore Agent",
+        "description": "Restore a deleted agent\n\nIt comes back with its configuration, status, roles, knowledge sources and\nmemories. If another agent has its name now, \"(restored)\" is added to it.",
+        "operationId": "restore_agent_api_v1_agents__agent_id__restore_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "agent_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Agent Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RestoredAgentResponse"
+                }
               }
             }
           },
@@ -4484,6 +4599,121 @@
         }
       }
     },
+    "/api/v1/chains/deleted": {
+      "get": {
+        "tags": [
+          "Chains"
+        ],
+        "summary": "List Deleted Chains",
+        "description": "List deleted chains, last deleted first.",
+        "operationId": "list_deleted_chains_api_v1_chains_deleted_get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "skip",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0,
+              "default": 0,
+              "title": "Skip"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "maximum": 1000,
+              "minimum": 1,
+              "default": 100,
+              "title": "Limit"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/DeletedChainResponse"
+                  },
+                  "title": "Response List Deleted Chains Api V1 Chains Deleted Get"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chains/deleted/{chain_id}": {
+      "get": {
+        "tags": [
+          "Chains"
+        ],
+        "summary": "Get Deleted Chain",
+        "description": "Get a deleted chain and its steps. Its runs are at `/chains/{chain_id}/executions`.",
+        "operationId": "get_deleted_chain_api_v1_chains_deleted__chain_id__get",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chain_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Chain Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeletedChainDetailResponse"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/chains/{chain_id}": {
       "get": {
         "tags": [
@@ -4594,7 +4824,7 @@
           "Chains"
         ],
         "summary": "Delete Chain",
-        "description": "Delete a chain.\n\nIt can no longer be opened or run. Its past runs and chats stay readable by id.\nAnswers 409 while a run is in progress.",
+        "description": "Delete a chain.\n\nIt can no longer be opened or run until it is restored. Its past runs and chats stay readable by id.\nAnswers 409 while a run is in progress.",
         "operationId": "delete_chain_api_v1_chains__chain_id__delete",
         "security": [
           {
@@ -4619,6 +4849,75 @@
           },
           "409": {
             "description": "The workflow has runs in progress"
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/chains/{chain_id}/restore": {
+      "post": {
+        "tags": [
+          "Chains"
+        ],
+        "summary": "Restore Chain",
+        "description": "Restore a deleted chain.\n\nIt comes back as it was, with its status, runs and chats. Answers 409, naming the\nagents, if it uses deleted agents; `restore_agents` restores those too and also\nneeds `agent.manage`. An agent whose name was taken gets \"(restored)\" added to it.",
+        "operationId": "restore_chain_api_v1_chains__chain_id__restore_post",
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "chain_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "title": "Chain Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/ChainRestoreRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "title": "Request"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ChainRestoreResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Agents it uses are deleted too"
           },
           "422": {
             "description": "Validation Error",
@@ -11100,6 +11399,11 @@
               }
             ],
             "title": "Name"
+          },
+          "is_public": {
+            "type": "boolean",
+            "title": "Is Public",
+            "default": false
           }
         },
         "type": "object",
@@ -11408,7 +11712,7 @@
               }
             ],
             "title": "Model Override",
-            "description": "Global model override for all agents in the chain"
+            "description": "Model for all agents of this run: llm_provider, model_name, fallback_model, temperature, max_tokens. Other keys, such as budgets, are refused"
           }
         },
         "type": "object",
@@ -12333,6 +12637,79 @@
         "title": "ChainResponse",
         "description": "Response schema for a chain."
       },
+      "ChainRestoreRequest": {
+        "properties": {
+          "restore_agents": {
+            "type": "boolean",
+            "title": "Restore Agents",
+            "description": "Also restore the deleted agents it uses; needs agent.manage",
+            "default": false
+          }
+        },
+        "type": "object",
+        "title": "ChainRestoreRequest",
+        "description": "Request schema for restoring a deleted workflow."
+      },
+      "ChainRestoreResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "restored_agents": {
+            "items": {
+              "$ref": "#/components/schemas/ChainRestoredAgent"
+            },
+            "type": "array",
+            "title": "Restored Agents"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "restored_agents"
+        ],
+        "title": "ChainRestoreResponse",
+        "description": "Response schema for a restored workflow."
+      },
+      "ChainRestoredAgent": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "renamed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renamed From",
+            "description": "The agent's name before, when another agent has that name now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "ChainRestoredAgent",
+        "description": "An agent that was restored with its workflow."
+      },
       "ChainStatus": {
         "type": "string",
         "enum": [
@@ -12819,6 +13196,206 @@
           "privilege_escalations"
         ],
         "title": "ComplianceReport"
+      },
+      "DeletedAgentRef": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "DeletedAgentRef",
+        "description": "A deleted agent that a deleted workflow uses."
+      },
+      "DeletedAgentResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "type": {
+            "type": "string",
+            "title": "Type"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deleted At"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "type",
+          "deleted_at"
+        ],
+        "title": "DeletedAgentResponse"
+      },
+      "DeletedChainDetailResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "execution_count": {
+            "type": "integer",
+            "title": "Execution Count"
+          },
+          "last_executed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Executed At"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deleted At"
+          },
+          "deleted_agents": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedAgentRef"
+            },
+            "type": "array",
+            "title": "Deleted Agents",
+            "description": "Agents it uses that are deleted too, and have to be restored with it"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ChainNodeResponse"
+            },
+            "type": "array",
+            "title": "Nodes"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "execution_count",
+          "last_executed_at",
+          "deleted_at",
+          "deleted_agents",
+          "nodes"
+        ],
+        "title": "DeletedChainDetailResponse",
+        "description": "A deleted workflow with its steps, to read its past runs."
+      },
+      "DeletedChainResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "description": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Description"
+          },
+          "execution_count": {
+            "type": "integer",
+            "title": "Execution Count"
+          },
+          "last_executed_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Executed At"
+          },
+          "deleted_at": {
+            "type": "string",
+            "format": "date-time",
+            "title": "Deleted At"
+          },
+          "deleted_agents": {
+            "items": {
+              "$ref": "#/components/schemas/DeletedAgentRef"
+            },
+            "type": "array",
+            "title": "Deleted Agents",
+            "description": "Agents it uses that are deleted too, and have to be restored with it"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "execution_count",
+          "last_executed_at",
+          "deleted_at",
+          "deleted_agents"
+        ],
+        "title": "DeletedChainResponse",
+        "description": "A deleted workflow."
       },
       "ExecuteAgentRequest": {
         "properties": {
@@ -14374,6 +14951,37 @@
         "title": "RefreshTokenRequest",
         "description": "Body of POST /auth/refresh."
       },
+      "RestoredAgentResponse": {
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "renamed_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Renamed From",
+            "description": "The agent's name before, when another agent has that name now"
+          }
+        },
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "RestoredAgentResponse"
+      },
       "RoleCreate": {
         "properties": {
           "name": {
@@ -14426,7 +15034,14 @@
             "title": "Name"
           },
           "display_name": {
-            "type": "string",
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Display Name"
           },
           "description": {
@@ -14441,7 +15056,14 @@
             "title": "Description"
           },
           "permission_level": {
-            "type": "integer",
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
             "title": "Permission Level"
           },
           "is_system_role": {
@@ -14461,8 +15083,6 @@
         "required": [
           "id",
           "name",
-          "display_name",
-          "permission_level",
           "is_system_role"
         ],
         "title": "RoleDetailResponse"

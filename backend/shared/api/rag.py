@@ -14,6 +14,7 @@ from shared.models.user import User
 from shared.models.rag import RAGSource, RAGSourceType, RAGStatus
 from shared.services.deletion import InUseError
 from shared.services.rag_service import RAGService
+from shared.services.rbac import RBACService
 from shared.core.outbound import OutboundURLRejected, validate_outbound_url
 from shared.services.memory_manager import get_memory_manager
 
@@ -81,6 +82,7 @@ async def add_website_source(
 async def upload_pdf_source(
     file: UploadFile = File(...),
     name: Optional[str] = Form(None),
+    is_public: bool = Form(False),
     current_user: User = Depends(get_current_user),
     rag_service: RAGService = Depends(get_rag_service)
 ):
@@ -96,6 +98,7 @@ async def upload_pdf_source(
         source_type=RAGSourceType.PDF,
         content_source=file.filename, # We might want to store the actual file path if we saved it to disk
         owner_id=current_user.id,
+        is_public=is_public,
         file_content=content
     )
     
@@ -107,8 +110,7 @@ async def list_rag_sources(
     rag_service: RAGService = Depends(get_rag_service)
 ):
     """List all RAG sources accessible to the current user (owned, public, or role-granted)."""
-    # Get user's roles
-    user_roles = [role.role_id for role in current_user.user_roles] if hasattr(current_user, 'user_roles') else []
+    user_roles = [role.id for role in await RBACService(rag_service.session).get_user_roles(current_user.id)]
     return await rag_service.get_accessible_sources(current_user.id, user_roles)
 
 @router.delete(

@@ -89,6 +89,25 @@ class AgentResponse(BaseModel):
         from_attributes = True
 
 
+class DeletedAgentResponse(BaseModel):
+    id: UUID
+    name: str
+    description: Optional[str]
+    type: str
+    deleted_at: datetime = Field(validation_alias="updated_at")
+
+    class Config:
+        from_attributes = True
+
+
+class RestoredAgentResponse(BaseModel):
+    id: UUID
+    name: str
+    renamed_from: Optional[str] = Field(
+        None, description="The agent's name before, when another agent has that name now"
+    )
+
+
 class AgentDeploymentRequest(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     environment: str = Field(default="development")
@@ -278,6 +297,16 @@ async def list_agents(
     return agents
 
 
+@router.get("/deleted", response_model=List[DeletedAgentResponse])
+async def list_deleted_agents(
+    limit: int = Query(100, ge=1, le=1000),
+    offset: int = Query(0, ge=0),
+    session: AsyncSession = Depends(get_async_db)
+):
+    """List deleted agents, last deleted first"""
+    return await AgentService(session).list_deleted(limit=limit, offset=offset)
+
+
 @router.get("/{agent_id}", response_model=AgentResponse)
 async def get_agent(
     agent_id: UUID,
@@ -366,7 +395,8 @@ async def delete_agent(
     """
     Delete agent
 
-    It can no longer be opened or run. Its past runs and its memories are kept.
+    It can no longer be opened or run until it is restored. Its past runs and its
+    memories are kept.
     Answers 409, naming the workflows, while any workflow uses the agent.
     """
     service = AgentService(session)
@@ -379,6 +409,25 @@ async def delete_agent(
         raise HTTPException(status_code=404, detail="Agent not found")
     
     return {"message": "Agent deleted successfully"}
+
+
+@router.post("/{agent_id}/restore", response_model=RestoredAgentResponse)
+async def restore_agent(
+    agent_id: UUID,
+    session: AsyncSession = Depends(get_async_db)
+):
+    """
+    Restore a deleted agent
+
+    It comes back with its configuration, status, roles, knowledge sources and
+    memories. If another agent has its name now, "(restored)" is added to it.
+    """
+    restored = await AgentService(session).restore(str(agent_id))
+    if restored is None:
+        raise HTTPException(status_code=404, detail="Deleted agent not found")
+    return RestoredAgentResponse(
+        id=restored.agent.id, name=restored.agent.name, renamed_from=restored.renamed_from
+    )
 
 
 @router.get("/{agent_id}/statistics", response_model=AgentStatisticsResponse)

@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from shared.database.connection import get_async_db
+from shared.models.agent import Agent
 from shared.models.chain import (
     Chain, ChainNode, ChainEdge, ChainExecution, ChainExecutionLog,
     ChainStatus, ChainExecutionStatus, ChainNodeType
@@ -19,13 +20,17 @@ from shared.schemas.chain import (
     ChainListResponse, ChainExecuteRequest, ChainExecutionResponse,
     ChainExecutionListResponse, ChainExecutionLogResponse,
     ChainValidationResult, ChainExecutionStatusResponse,
-    ChainNodeResponse, ChainEdgeResponse, ChainNodeSchema
+    ChainNodeResponse, ChainEdgeResponse, ChainNodeSchema,
+    ChainRestoredAgent, ChainRestoreRequest, ChainRestoreResponse,
+    DeletedAgentRef, DeletedChainDetailResponse, DeletedChainResponse
 )
 from shared.schemas.guardrails import RunGuardrailsResponse
 from shared.services.run_guardrails import chain_run_decisions
 from shared.api.auth import get_current_user_or_api_key, get_current_user
-from shared.api.dependencies import accepts_api_key, requires_permission
-from shared.services.deletion import InUseError, delete_workflow, missing_agents
+from shared.api.dependencies import accepts_api_key, has_permission, requires_permission
+from shared.services.deletion import (
+    DeletedAgentsError, InUseError, delete_workflow, deleted_agents_of, missing_agents, restore_workflow
+)
 from shared.services.chain_orchestrator import (
     ChainOrchestratorService,
     ChainValidationError,
@@ -264,6 +269,55 @@ async def list_chains(
         )
 
 
+def _deleted_chain_fields(chain: Chain, agents: List[Agent]) -> Dict[str, Any]:
+    return dict(
+        id=chain.id,
+        name=chain.name,
+        description=chain.description,
+        execution_count=chain.execution_count,
+        last_executed_at=chain.last_executed_at,
+        deleted_at=chain.updated_at,  # nothing changes a deleted workflow
+        deleted_agents=[DeletedAgentRef.model_validate(agent) for agent in agents],
+    )
+
+
+@router.get("/deleted", response_model=List[DeletedChainResponse])
+async def list_deleted_chains(
+    skip: int = Query(0, ge=0),
+    limit: int = Query(100, ge=1, le=1000),
+    session: AsyncSession = Depends(get_async_db)
+):
+    """List deleted chains, last deleted first."""
+    chains = (await session.execute(
+        select(Chain).where(Chain.is_deleted.is_(True))
+        .order_by(Chain.updated_at.desc(), Chain.id).offset(skip).limit(limit)
+    )).scalars().all()
+    agents = await deleted_agents_of(session, [chain.id for chain in chains])
+    return [DeletedChainResponse(**_deleted_chain_fields(chain, agents.get(chain.id, []))) for chain in chains]
+
+
+@router.get("/deleted/{chain_id}", response_model=DeletedChainDetailResponse)
+async def get_deleted_chain(
+    chain_id: UUID,
+    session: AsyncSession = Depends(get_async_db)
+):
+    """Get a deleted chain and its steps. Its runs are at `/chains/{chain_id}/executions`."""
+    chain = await session.scalar(select(Chain).where(Chain.id == chain_id, Chain.is_deleted.is_(True)))
+    if chain is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Deleted chain {chain_id} not found"
+        )
+    nodes = (await session.execute(
+        select(ChainNode).where(ChainNode.chain_id == chain_id).order_by(ChainNode.order_index)
+    )).scalars().all()
+    agents = await deleted_agents_of(session, [chain_id])
+    return DeletedChainDetailResponse(
+        **_deleted_chain_fields(chain, agents.get(chain_id, [])),
+        nodes=[ChainNodeResponse.model_validate(node) for node in nodes],
+    )
+
+
 @router.get("/{chain_id}", response_model=ChainResponse)
 async def get_chain(
     chain_id: UUID,
@@ -478,7 +532,7 @@ async def delete_chain(
     """
     Delete a chain.
     
-    It can no longer be opened or run. Its past runs and chats stay readable by id.
+    It can no longer be opened or run until it is restored. Its past runs and chats stay readable by id.
     Answers 409 while a run is in progress.
     """
     try:
@@ -501,6 +555,50 @@ async def delete_chain(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             detail=f"Failed to delete chain: {str(e)}"
         )
+
+
+@router.post(
+    "/{chain_id}/restore",
+    response_model=ChainRestoreResponse,
+    responses={409: {"description": "Agents it uses are deleted too"}},
+)
+async def restore_chain(
+    chain_id: UUID,
+    request: Optional[ChainRestoreRequest] = None,
+    session: AsyncSession = Depends(get_async_db),
+    current_user=Depends(get_current_user)
+):
+    """
+    Restore a deleted chain.
+    
+    It comes back as it was, with its status, runs and chats. Answers 409, naming the
+    agents, if it uses deleted agents; `restore_agents` restores those too and also
+    needs `agent.manage`. An agent whose name was taken gets "(restored)" added to it.
+    """
+    with_agents = request is not None and request.restore_agents
+    if with_agents and not await has_permission(current_user, "agent.manage", session):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Permission denied: restoring agents requires 'agent.manage'"
+        )
+    try:
+        restored = await restore_workflow(session, chain_id, with_agents=with_agents)
+    except DeletedAgentsError as e:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(e))
+    if restored is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Deleted chain {chain_id} not found"
+        )
+    chain, agents = restored
+    logger.info(f"Restored chain {chain_id} and {len(agents)} agents")
+    return ChainRestoreResponse(
+        id=chain.id,
+        name=chain.name,
+        restored_agents=[
+            ChainRestoredAgent(id=r.agent.id, name=r.agent.name, renamed_from=r.renamed_from) for r in agents
+        ],
+    )
 
 
 # ============================================================================
