@@ -9,7 +9,7 @@ from bs4 import BeautifulSoup
 import io
 from pypdf import PdfReader
 
-from sqlalchemy import select, and_
+from sqlalchemy import delete, select, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -211,6 +211,11 @@ class RAGService(BaseService):
             except Exception:
                 pass # Collection might not exist
                 
+            # Deleted agents keep their links for a restore; nobody can remove those by hand.
+            await self.session.execute(delete(AgentRAGSource).where(
+                AgentRAGSource.rag_source_id == source.id,
+                AgentRAGSource.agent_id.in_(select(Agent.id).where(Agent.is_deleted.is_(True))),
+            ))
             await self.session.delete(source)
             await self.session.commit()
             return True

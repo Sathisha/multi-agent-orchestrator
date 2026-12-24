@@ -72,7 +72,7 @@ curl http://localhost:8001/api/v1/agents/$AGENT_ID/executions -H "Authorization:
 
 A run can end with status `blocked` when a guardrail stops it; `output_data.guardrails` then holds the decision ([docs/GUARDRAILS.md](docs/GUARDRAILS.md)).
 
-Other agent routes: `GET/PUT/DELETE /agents/{id}`, `/agents/{id}/activate|deactivate`, `/agents/{id}/memories`, `/agents/{id}/roles`, `/agents/refine-prompt`. Long-running and background runs live under `/agent-executor/`. `DELETE /agents/{id}` answers 409 while a workflow uses the agent and names the workflows; past runs are kept.
+Other agent routes: `GET/PUT/DELETE /agents/{id}`, `/agents/{id}/activate|deactivate`, `/agents/{id}/memories`, `/agents/{id}/roles`, `/agents/refine-prompt`. Long-running and background runs live under `/agent-executor/`. `DELETE /agents/{id}` answers 409 while a workflow uses the agent and names the workflows; past runs are kept. `GET /agents/deleted` lists deleted agents and `POST /agents/{id}/restore` brings one back; if its name was taken, the answer has the new `name` and `renamed_from`.
 
 ### Workflows (chains)
 
@@ -93,7 +93,9 @@ curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/logs -H "Autho
 curl http://localhost:8001/api/v1/chains/executions/$EXECUTION_ID/guardrails -H "Authorization: Bearer $TOKEN"
 ```
 
-Status is one of `pending`, `running`, `paused`, `awaiting_approval`, `completed`, `failed`, `cancelled` or `blocked`. Cancel with `POST /chains/executions/{id}/cancel`, also while the run is `awaiting_approval`. `DELETE /chains/{id}` keeps past runs and answers 409 while a run is in progress. See [docs/workflow_usage.md](docs/workflow_usage.md).
+Status is one of `pending`, `running`, `paused`, `awaiting_approval`, `completed`, `failed`, `cancelled` or `blocked`. Cancel with `POST /chains/executions/{id}/cancel`, also while the run is `awaiting_approval`. `DELETE /chains/{id}` keeps past runs and answers 409 while a run is in progress.
+
+`GET /chains/deleted` lists deleted workflows, `GET /chains/deleted/{id}` returns one with its steps, and `GET /chains/{id}/executions` still lists its runs. `POST /chains/{id}/restore` brings it back as it was. If it uses agents that are deleted too, the answer is 409 and names them; send `{"restore_agents": true}` to restore them with it, which also needs `agent.manage`. See [docs/workflow_usage.md](docs/workflow_usage.md).
 
 ### Chat
 

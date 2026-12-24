@@ -297,6 +297,32 @@ async def test_agent_run_pauses_then_continues_after_approval(approval_env, fact
         assert sorted(events) == ["tool_approval_decided", "tool_approval_requested"]
 
 
+async def test_nul_characters_do_not_reach_the_database(approval_env, factory, monkeypatch):
+    """PostgreSQL's JSONB rejects them. The approved call must still be recognised."""
+    from shared.services.agent_executor import AgentExecutorService
+
+    async def execute_tool(self, user_id, tool_id, inputs, context=None, timeout_override=None):
+        FakeRegistry.calls.append(inputs)
+        return {"status": "success", "outputs": {"raw": "a\x00b", "list": ["\x00c"]}}
+
+    monkeypatch.setattr(FakeRegistry, "execute_tool", execute_tool)
+    monkeypatch.setitem(globals(), "_delete_call", lambda original=_delete_call: original(path="/tmp/\x00x"))
+    async with factory() as session:
+        agent = await _agent(session)
+        result = await AgentExecutorService(session).execute_agent(str(agent.id), {"message": "go"})
+        approval_id = uuid.UUID(result.output_data["approval"]["id"])
+        await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+    await resume_run(approval_id)
+
+    assert FakeRegistry.calls == [{"path": "/tmp/x"}]  # what the reviewer saw
+    async with factory() as session:
+        approval = await session.get(ToolApproval, approval_id)
+        assert approval.arguments == {"path": "/tmp/x"}
+        assert "\\u0000" not in json.dumps(approval.resume_state)
+        assert '"raw": "ab"' in json.dumps(approval.result) and "u0000" not in json.dumps(approval.result)
+        assert (await session.get(AgentExecution, uuid.UUID(result.execution_id))).status == "completed"
+
+
 async def test_rejected_call_does_not_run(approval_env, factory):
     from shared.services.agent_executor import AgentExecutorService
 
@@ -335,6 +361,38 @@ async def test_decisions_are_final_and_self_approval_can_be_off(approval_env, fa
         await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
         with pytest.raises(ApprovalConflict):
             await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=False)
+
+
+async def test_a_restarted_run_belongs_to_whoever_restarted_it(approval_env, factory, monkeypatch):
+    """Otherwise its starter could approve their own calls with self-approval off."""
+    from fastapi import HTTPException
+
+    from shared.api.agent_executor import restart_execution
+    from shared.services.agent_executor import AgentExecutorService, lifecycle_manager
+
+    monkeypatch.setattr("shared.services.agent_executor.AsyncSessionLocal", factory)
+    monkeypatch.setattr(approval_env.tool_approval, "allow_self_approval", False)
+    starter, restarter = SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=uuid.uuid4())
+    async with factory() as session:
+        agent = await _agent(session)
+        first = await AgentExecutorService(session).execute_agent(
+            str(agent.id), {"message": "delete"}, user_id=str(starter.id)
+        )
+        response = await restart_execution(uuid.UUID(first.execution_id), session, restarter)
+        await lifecycle_manager.execution_tasks[response.execution_id]
+
+    async with factory() as session:
+        run = await session.get(AgentExecution, uuid.UUID(response.execution_id))
+        assert (run.status, run.created_by) == ("awaiting_approval", restarter.id)
+        approval_id = uuid.UUID(run.output_data["approval"]["id"])
+        with pytest.raises(ApprovalForbidden):
+            await ToolApprovalService(session).decide(approval_id, restarter, approve=True)
+
+        (await session.get(Agent, agent.id)).is_deleted = True
+        await session.commit()
+        with pytest.raises(HTTPException) as refused:
+            await restart_execution(uuid.UUID(first.execution_id), session, restarter)
+        assert refused.value.status_code == 400
 
 
 async def test_overdue_calls_expire(approval_env, factory):

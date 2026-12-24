@@ -286,7 +286,7 @@ print(f"Final status: {final_status['status']}")
 
 ## Example: support triage
 
-A second worked example, next to the smartphone guide in the README: a triage agent reads a customer message and the workflow routes it to one of three specialists.
+One of the [workflow examples](examples/README.md); the others show parallel steps and human approval. A triage agent reads a customer message and the workflow routes it to one of three specialists.
 
 ```mermaid
 flowchart LR
@@ -342,7 +342,7 @@ Copy the customer's message word for word into "message"; the next agent reads i
 
 ```bash
 pip install requests
-export MAO_URL=http://localhost:8001 MAO_EMAIL=admin@example.com MAO_PASSWORD='<your password>'
+export MAO_PASSWORD='<your password>'     # other settings: docs/examples/README.md
 python docs/examples/support_triage.py "I was charged twice for order 1042"
 # Status: completed
 # Routed to: refund

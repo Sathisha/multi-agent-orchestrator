@@ -194,7 +194,7 @@ example `GET /api/v1/audit/logs?event_types=tool_executed&resource_id=<tool id>`
 | `details.code_sha256` | SHA-256 of the exact code that ran; `trusted_code` says if it is shipped code |
 | `details.caller` | `user_id` plus `source`, `agent_id`, `execution_id`, `chain_id`, `session_id` from the call context, when present |
 | `details.backend`, `call_id`, `duration_ms`, `sandbox_duration_ms`, `timeout_seconds` | Where and how long it ran |
-| `details.exit_reason` | `success`, `error` (the tool raised), `timeout`, `killed` (memory or process limit), `output_too_large`, `crashed`, `start_failed`, `refused`, `runner_unavailable`, `runner_error` |
+| `details.exit_reason` | `success`, `error` (the tool raised), `timeout`, `killed` (memory or process limit), `output_too_large`, `crashed`, `start_failed`, `refused`, `runner_unavailable`, `runner_error`, `interrupted` (the run was stopped or timed out during the call, which may still have taken effect) |
 | `details.network`, `allowed_hosts` | The tool's network access for this call |
 | `details.egress` | Every connection the egress proxy allowed or refused for this call: host, port, allowed, reason. At most 100 |
 | `details.blocked_egress` | The refused ones, as `host:port` |

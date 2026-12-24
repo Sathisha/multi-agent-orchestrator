@@ -32,6 +32,7 @@ from ..schemas.auth import (
 )
 from ..services.api_key import APIKeyService
 from ..models.api_key import APIKey
+from ..models.user import UserStatus
 from typing import Union
 from fastapi import Header
 
@@ -45,6 +46,24 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 SECRET_KEY = settings.security.secret_key
 ALGORITHM = "HS256"
+
+
+def _user_detail(user, roles) -> UserDetailResponse:
+    """A user with their roles (read separately, so nothing is lazy-loaded here)."""
+    return UserDetailResponse(
+        id=user.id,
+        email=user.email,
+        username=user.username,
+        full_name=user.full_name,
+        status=user.status,
+        is_active=user.is_active,
+        is_system_admin=user.is_system_admin,
+        created_at=user.created_at,
+        updated_at=user.updated_at,
+        last_login_at=user.last_login,
+        roles=[RoleResponse.from_orm(role) for role in roles]
+    )
+
 
 @router.post("/register", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def register_user(
@@ -509,6 +528,8 @@ async def create_user_admin(
         # Set status if provided
         if user_data.status:
             user.status = user_data.status
+            # Sign-in checks is_active, so a suspended user must not have it.
+            user.is_active = user_data.status == UserStatus.ACTIVE
             await db.commit()
             await db.refresh(user)
         
@@ -524,33 +545,7 @@ async def create_user_admin(
             if default_role:
                 await rbac_service.assign_role_to_user(user.id, default_role.id)
         
-        # Fetch user with roles
-        from sqlalchemy.orm import selectinload
-        from sqlalchemy import select
-        from ..models.user import User
-        
-        query = select(User).where(User.id == user.id).options(
-            selectinload(User.roles).selectinload('role').selectinload('permissions')
-        )
-        result = await db.execute(query)
-        user_with_roles = result.scalar_one()
-        
-        # Build response
-        user_roles = await rbac_service.get_user_roles(user.id)
-        return UserDetailResponse(
-            id=user_with_roles.id,
-            email=user_with_roles.email,
-            username=user_with_roles.username,
-            full_name=user_with_roles.full_name,
-            avatar_url=user_with_roles.avatar_url,
-            status=user_with_roles.status,
-            is_active=user_with_roles.is_active,
-            is_system_admin=user_with_roles.is_system_admin,
-            created_at=user_with_roles.created_at,
-            updated_at=user_with_roles.updated_at,
-            last_login_at=user_with_roles.last_login,
-            roles=[RoleResponse.from_orm(role) for role in user_roles]
-        )
+        return _user_detail(user, await rbac_service.get_user_roles(user.id))
         
     except ValueError as e:
         raise HTTPException(
@@ -595,6 +590,23 @@ async def update_user_admin(
             detail="User not found"
         )
     
+    # is_active is what sign-in checks: keep it in step with the status
+    is_active = user_data.is_active
+    if is_active is None and user_data.status is not None:
+        is_active = user_data.status == UserStatus.ACTIVE
+    if is_active is False and user_id == current_user.id:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Cannot deactivate your own account"
+        )
+
+    if user_data.email is not None and user_data.email != user.email:
+        if await auth_service.get_user_by_email(user_data.email):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"User with email {user_data.email} already exists"
+            )
+
     # Update user fields
     if user_data.full_name is not None:
         user.first_name = user_data.full_name.split(" ")[0]
@@ -606,8 +618,8 @@ async def update_user_admin(
     if user_data.status is not None:
         user.status = user_data.status
     
-    if user_data.is_active is not None:
-        user.is_active = user_data.is_active
+    if is_active is not None:
+        user.is_active = is_active
     
     await db.commit()
     await db.refresh(user)
@@ -636,20 +648,7 @@ async def update_user_admin(
     # Fetch updated user with roles
     user_roles = await rbac_service.get_user_roles(user_id)
     
-    return UserDetailResponse(
-        id=user.id,
-        email=user.email,
-        username=user.username,
-        full_name=user.full_name,
-        avatar_url=user.avatar_url,
-        status=user.status,
-        is_active=user.is_active,
-        is_system_admin=user.is_system_admin,
-        created_at=user.created_at,
-        updated_at=user.updated_at,
-        last_login_at=user.last_login,
-        roles=[RoleResponse.from_orm(role) for role in user_roles]
-    )
+    return _user_detail(user, user_roles)
 
 
 @router.delete("/users/{user_id}")
@@ -868,6 +867,7 @@ async def update_role(
     # Update role fields
     if role_data.name is not None:
         role.name = role_data.name
+        role.display_name = role_data.name
     
     if role_data.description is not None:
         role.description = role_data.description
@@ -885,7 +885,8 @@ async def update_role(
     await db.commit()
     await db.refresh(role)
     
-    return RoleResponse.from_orm(role)
+    # Read it back with its permissions: a lazy load would fail in async code
+    return RoleResponse.from_orm(await rbac_service.get_role_by_id(role_id))
 
 
 @router.delete("/roles/{role_id}")

@@ -122,6 +122,7 @@ EXIT_OUTPUT_TOO_LARGE = "output_too_large"
 EXIT_CRASHED = "crashed"
 EXIT_REFUSED = "refused"
 EXIT_RUNNER_UNAVAILABLE = "runner_unavailable"
+EXIT_INTERRUPTED = "interrupted"
 
 
 def custom_tools_enabled() -> bool:
@@ -260,6 +261,9 @@ async def run_tool_code(
             raise CustomToolRunError(
                 f"Tool timed out after {timeout} seconds", EXIT_TIMEOUT
             )
+        except asyncio.CancelledError:
+            _kill(proc)  # the run was stopped or its step ran out of time
+            raise
 
     if len(stdout) > MAX_OUTPUT_BYTES:
         raise CustomToolRunError("Tool output is too large", EXIT_OUTPUT_TOO_LARGE)

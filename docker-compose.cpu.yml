@@ -1,0 +1,16 @@
+# For machines without an NVIDIA GPU: drops the GPU reservations of docker-compose.yml.
+# Turn it on for every docker compose command with these two lines in .env:
+#   COMPOSE_PATH_SEPARATOR=:
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.cpu.yml
+# Needs Docker Compose 2.24 or later (the !reset tag).
+services:
+  backend:
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
+  ollama:
+    deploy:
+      resources:
+        reservations:
+          devices: !reset []
