@@ -13,14 +13,13 @@ Flow:
    (an approved call runs once, its result is kept).
 4. A rejected or expired call is not run; the model gets an error result
    saying so and finishes the run.
+5. A request whose run is cancelled, or ends in another branch, before anyone
+   decided is closed as ``cancelled`` (``close_requests``).
 
 An approval step in a workflow (chain node of type ``approval``) uses the same
 table, permission, expiry and resume: ``create_step_request`` records it and
 the chain orchestrator routes on the decision. An input step (type ``input``)
 does too: approving it means answering its fields, declining is a rejection.
-
-A request whose run is cancelled, or ends in another branch, before anyone
-decided is closed as ``cancelled`` (``close_requests``).
 
 Everything is in the database, so paused runs survive a restart, and
 ``resume_decided_runs`` (run by the lifecycle monitor) picks up decisions
