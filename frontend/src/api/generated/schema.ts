@@ -977,7 +977,9 @@ export interface paths {
         put?: never;
         /**
          * Stop Execution
-         * @description Stop a running agent execution.
+         * @description Stop an agent execution that is running or waits for a tool approval.
+         *
+         *     Stopping a workflow's step cancels the workflow run, so it also needs `workflow.execute`.
          */
         post: operations["stop_execution_api_v1_agent_executor_executions__execution_id__stop_post"];
         delete?: never;
