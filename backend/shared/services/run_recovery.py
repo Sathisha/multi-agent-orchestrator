@@ -76,14 +76,14 @@ def _uuid(value: Any) -> uuid.UUID:
     return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
 
-def _clean(value: Any) -> Any:
+def drop_nul(value: Any) -> Any:
     """Drop NUL characters, which tool output may contain and JSONB rejects."""
     if isinstance(value, str):
         return value.replace("\x00", "")
     if isinstance(value, dict):
-        return {_clean(k): _clean(v) for k, v in value.items()}
+        return {drop_nul(k): drop_nul(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [_clean(v) for v in value]
+        return [drop_nul(v) for v in value]
     return value
 
 
@@ -94,7 +94,7 @@ async def begin(session: AsyncSession, run_id: Any, kind: str, state: Optional[D
     """Lease a run that starts now. Takes effect with the caller's commit."""
     lease = Lease(_uuid(run_id), state=dict(state or {}))
     await session.execute(insert(RunCheckpoint).values(
-        run_id=lease.run_id, kind=kind, state=_clean(state or {}),
+        run_id=lease.run_id, kind=kind, state=drop_nul(state or {}),
         lease_token=lease.token, heartbeat_at=_now(), attempts=0, created_at=_now(),
     ))
     _held[lease.run_id] = lease
@@ -238,17 +238,17 @@ class AgentCheckpointer:
             self.lease.state["spend"] = self.workflow_spend.to_dict()
             await session.execute(
                 update(RunCheckpoint).where(RunCheckpoint.run_id == self.lease.run_id)
-                .values(state=_clean(self.lease.state))
+                .values(state=drop_nul(self.lease.state))
                 .execution_options(synchronize_session=False)
             )
         written = await session.execute(
-            update(RunCheckpoint).where(RunCheckpoint.run_id == self.run_id).values(state=_clean(state))
+            update(RunCheckpoint).where(RunCheckpoint.run_id == self.run_id).values(state=drop_nul(state))
             .execution_options(synchronize_session=False)
         )
         if written.rowcount == 0:
             await session.execute(insert(RunCheckpoint).values(
                 run_id=self.run_id, kind=KIND_AGENT, chain_execution_id=self.chain_execution_id,
-                chain_node_id=self.chain_node_id, state=_clean(state), attempts=0, created_at=_now(),
+                chain_node_id=self.chain_node_id, state=drop_nul(state), attempts=0, created_at=_now(),
             ))
 
 
