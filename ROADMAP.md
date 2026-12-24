@@ -27,8 +27,10 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Multi-tenant, billing, BPMN and other dead code removed; schema and seed data only through Alembic
 - Dependencies locked (`uv.lock`, synced `package-lock.json`), Python 3.13, TanStack Query v5, PyJWT
 - CI on every pull request: backend unit tests, ruff, ESLint, type check, frontend tests and build, tool-runner tests, `pip-audit`, `npm audit`, a check that the generated API client is up to date; generated SOUP register and SBOMs
+- Frontend tests for the workflow editor, agent pages, tools, knowledge base, users and roles, and monitoring screens
 - Typed frontend API client generated from the backend's OpenAPI spec
 - Evaluation set for every agent template, run in CI against each configured model ([docs/EVALS.md](docs/EVALS.md))
+- A [5-minute quickstart](docs/QUICKSTART.md) and [worked workflow examples](docs/examples/README.md) with scripts: routing, parallel review, human approval with a cost budget
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
@@ -39,6 +41,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Structured output through each provider's JSON-schema mode, validated, for agents and workflow steps
 - Fallback model, a token budget and a cost budget (USD) per agent or workflow step (per-step model choice through a node's `model_name`), and a cost budget for a whole workflow run
 - Durable runs: agent and workflow runs interrupted by a restart or crash carry on from their last checkpoint, without repeating tool calls ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#runs-and-restarts))
+- A timeout and retries per workflow step, without repeating tool calls ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#step-timeouts-and-retries))
 - Tokens and cost per run on the agent test chat, the agent's Performance card, workflow run history and each workflow node (cost only for models with a known price)
 
 ## 🔜 Next
@@ -46,13 +49,11 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 **Runtime**
 
 **Quality**
-- Frontend tests for the remaining screens (tools, knowledge base, users and roles, monitoring); the workflow editor and agent pages have them
 - Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
 
 ## 🧭 Later
 
 - Notifications outside the app (such as email) when something waits for approval or input
-- A 5-minute quickstart and more worked workflow examples
 
 ## 💡 Ideas
 

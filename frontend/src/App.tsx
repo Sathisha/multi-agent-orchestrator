@@ -5,6 +5,9 @@ import ToolsWorkspace from './workspaces/ToolsWorkspace'
 import ToolDetailWorkspace from './workspaces/ToolDetailWorkspace'
 import MonitoringWorkspace from './workspaces/MonitoringWorkspace'
 import AgentDetailWorkspace from './workspaces/AgentDetailWorkspace'
+import DeletedAgentsWorkspace from './workspaces/DeletedAgentsWorkspace'
+import DeletedChainsWorkspace from './workspaces/DeletedChainsWorkspace'
+import DeletedChainRunsWorkspace from './workspaces/DeletedChainRunsWorkspace'
 import ChainWorkspace from './workspaces/ChainWorkspace'
 import ChainDetailWorkspace from './workspaces/ChainDetailWorkspace'
 import LLMModelsWorkspace from './workspaces/LLMModelsWorkspace'
@@ -33,10 +36,13 @@ function App() {
           <Route path="/" element={<Navigate to="/agents" replace />} />
           <Route element={<RequirePermission permission={ACCESS.agents.view} />}>
             <Route path="/agents" element={<AgentWorkspace />} />
+            <Route path="/agents/deleted" element={<DeletedAgentsWorkspace />} />
             <Route path="/agents/:agentId" element={<AgentDetailWorkspace />} />
           </Route>
           <Route element={<RequirePermission permission={ACCESS.workflows.view} />}>
             <Route path="/chains" element={<ChainWorkspace />} />
+            <Route path="/chains/deleted" element={<DeletedChainsWorkspace />} />
+            <Route path="/chains/deleted/:chainId" element={<DeletedChainRunsWorkspace />} />
             <Route path="/chains/:chainId" element={<ChainDetailWorkspace />} />
           </Route>
           <Route element={<RequirePermission permission={ACCESS.tools.view} />}>

@@ -95,6 +95,40 @@ describe('NodeConfigPanel for an agent step', () => {
         })
     })
 
+    it('saves no time limit unless one is set', () => {
+        const onSave = vi.fn()
+        renderWithProviders(<NodeConfigPanel node={agentStep} agents={agents} onClose={vi.fn()} onSave={onSave} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+        expect(onSave.mock.calls[0][1].data.config).toEqual({ ...agentStep.data.config, retryAttempts: 0 })
+    })
+
+    it('saves the timeout and retries, and refuses values the server would', () => {
+        const onSave = vi.fn()
+        renderWithProviders(<NodeConfigPanel node={agentStep} agents={agents} onClose={vi.fn()} onSave={onSave} />)
+        const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } })
+        const apply = screen.getByRole('button', { name: 'Apply' })
+
+        type('Timeout (seconds)', '90')
+        type('Retry Attempts', '9')
+        expect(apply).toBeDisabled()
+        type('Retry Attempts', '2')
+        type('Retry Delay (seconds)', '')
+        expect(apply).toBeDisabled()
+        type('Retry Delay (seconds)', '0')
+        fireEvent.click(apply)
+
+        expect(onSave.mock.calls[0][1].data.config).toMatchObject({ timeout: 90, retryAttempts: 2, retryDelay: 0 })
+    })
+
+    it('has no timeout or retries for steps that run no agent', () => {
+        const onSave = vi.fn()
+        const node = { ...agentStep, data: { label: 'Join', nodeType: 'parallel_join', config: {} } }
+        renderWithProviders(<NodeConfigPanel node={node} agents={agents} onClose={vi.fn()} onSave={onSave} />)
+        expect(screen.queryByLabelText('Timeout (seconds)')).not.toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+        expect(onSave.mock.calls[0][1].data.config).toEqual({})
+    })
+
     it('needs an agent before it can be saved', () => {
         const node = { ...agentStep, data: { ...agentStep.data, agentId: undefined } }
         renderWithProviders(<NodeConfigPanel node={node} agents={agents} onClose={vi.fn()} onSave={vi.fn()} />)

@@ -389,8 +389,8 @@ class PermissionService:
             return []
         
         if resource_type == 'agent':
-            query = select(AgentRole.agent_id).where(
-                AgentRole.role_id.in_(role_ids)
+            query = select(AgentRole.agent_id).join(Agent, Agent.id == AgentRole.agent_id).where(
+                AgentRole.role_id.in_(role_ids), Agent.is_deleted.is_(False)
             ).distinct()
             result = await self.session.execute(query)
             return [row[0] for row in result.all()]

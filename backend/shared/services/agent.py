@@ -8,7 +8,7 @@ import uuid
 
 from ..models.agent import Agent, AgentDeployment, AgentExecution, AgentMemory, AgentType, AgentStatus
 from .base import BaseService
-from .deletion import delete_agent
+from .deletion import RestoredAgent, delete_agent, restore_agent
 from .validation import ValidationService
 from .id_generator import IDGeneratorService
 
@@ -84,6 +84,19 @@ class AgentService(BaseService):
     async def delete(self, entity_id: str) -> bool:
         """Delete an agent; raises InUseError while a workflow uses it"""
         return await delete_agent(self.session, uuid.UUID(str(entity_id)))
+
+    async def restore(self, entity_id: str) -> Optional[RestoredAgent]:
+        """Bring a deleted agent back; None if there is no such deleted agent"""
+        return await restore_agent(self.session, uuid.UUID(str(entity_id)))
+
+    async def list_deleted(self, limit: int = 100, offset: int = 0) -> List[Agent]:
+        """Deleted agents, last deleted first"""
+        # Nothing changes a deleted agent, so updated_at is when it was deleted.
+        result = await self.session.execute(
+            select(Agent).where(Agent.is_deleted.is_(True))
+            .order_by(Agent.updated_at.desc(), Agent.id).limit(limit).offset(offset)
+        )
+        return list(result.scalars().all())
 
     async def get_by_name(self, name: str) -> Optional[Agent]:
         """Get agent by name"""

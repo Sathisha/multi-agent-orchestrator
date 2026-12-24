@@ -122,12 +122,16 @@ async def stop_execution(
 @router.post("/executions/{execution_id}/restart", response_model=ExecuteAgentResponse)
 async def restart_execution(
     execution_id: UUID,
-    session: AsyncSession = Depends(get_async_db)
+    session: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(get_current_user)
 ):
     """Restart a failed or cancelled agent execution."""
     executor = lifecycle_manager.get_executor(session)
     
-    new_execution_id = await executor.restart_agent_execution(str(execution_id))
+    try:
+        new_execution_id = await executor.restart_agent_execution(str(execution_id), restarted_by=str(current_user.id))
+    except ValueError as e:  # the agent was deleted or is not active
+        raise HTTPException(status_code=400, detail=str(e))
     
     if not new_execution_id:
         raise HTTPException(status_code=404, detail="Original execution not found")
@@ -137,7 +141,7 @@ async def restart_execution(
     
     return ExecuteAgentResponse(
         execution_id=new_execution_id,
-        agent_id=execution_status["agent_id"],
+        agent_id=str(execution_status["agent_id"]),
         status=ExecutionStatus.RUNNING.value,
         message="Execution restarted successfully"
     )

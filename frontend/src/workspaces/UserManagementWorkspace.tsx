@@ -3,10 +3,9 @@ import {
     Box, Typography, Button, Card, CardContent, Grid, Dialog, DialogTitle, DialogContent,
     DialogActions, TextField, CircularProgress, IconButton, Menu, MenuItem, Chip,
     InputAdornment, ToggleButtonGroup, ToggleButton, Tooltip, Paper, Divider,
-    FormControl, InputLabel, Select, Checkbox, ListItemText, Avatar
+    FormControl, InputLabel, Select, Checkbox, ListItemText, Avatar, Alert, Tab, Tabs
 } from '@mui/material'
 import {
-    Add as AddIcon,
     People as PeopleIcon,
     MoreVert as MoreVertIcon,
     Delete as DeleteIcon,
@@ -23,17 +22,13 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
     getUsers, createUser, deleteUser, updateUser,
-    getRoles, UpdateUserRequest,
-    User, Role
+    getRoles, getUserRoles, UpdateUserRequest, User
 } from '../api/users'
+import RoleManagementTab from '../components/RoleManagementTab'
+import { ACCOUNT_STATUSES, AccountStatus, accountStatus, statusFields } from '../utils/accountStatus'
+import { errorMessage } from '../utils/errors'
 
-const DEFAULT_ROLES = [
-    { id: '5a9143c1-11d9-43c2-841f-846175654321', name: 'admin', description: 'Administrator' },
-    { id: '5a9143c1-11d9-43c2-841f-846175654322', name: 'standard', description: 'Standard User' },
-    { id: '5a9143c1-11d9-43c2-841f-846175654323', name: 'service', description: 'Service Account' }
-]
-
-const UserManagementWorkspace: React.FC = () => {
+const UsersTab: React.FC = () => {
     const queryClient = useQueryClient()
 
     // State management
@@ -42,27 +37,34 @@ const UserManagementWorkspace: React.FC = () => {
     const [selectedUser, setSelectedUser] = useState<User | null>(null)
     const [searchQuery, setSearchQuery] = useState('')
     const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
-    const [filterStatus, setFilterStatus] = useState<string[]>(['active', 'inactive'])
+    const [filterStatus, setFilterStatus] = useState<string[]>([...ACCOUNT_STATUSES])
     const [anchorEl, setAnchorEl] = useState<null | HTMLElement>(null)
 
     // Form state for create
     const [newUserEmail, setNewUserEmail] = useState('')
     const [newUserPassword, setNewUserPassword] = useState('')
     const [newUserFullName, setNewUserFullName] = useState('')
-    const [newUserStatus, setNewUserStatus] = useState('active')
+    const [newUserStatus, setNewUserStatus] = useState<AccountStatus>('active')
     const [newUserRoles, setNewUserRoles] = useState<string[]>([])
 
     // Form state for edit
     const [editUserFullName, setEditUserFullName] = useState('')
     const [editUserEmail, setEditUserEmail] = useState('')
-    const [editUserStatus, setEditUserStatus] = useState('')
-    const [editUserActive, setEditUserActive] = useState(true)
-    const [editUserRoles, setEditUserRoles] = useState<string[]>([])
+    const [editUserStatus, setEditUserStatus] = useState<AccountStatus>('active')
+    // null until the user's roles have loaded or been changed
+    const [editUserRoles, setEditUserRoles] = useState<string[] | null>(null)
 
     // Queries
-    const { data: roles } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
-    const availableRoles = (roles && roles.length > 0) ? roles : (DEFAULT_ROLES as unknown as Role[])
-    const { data: users, isLoading, refetch } = useQuery({ queryKey: ['users'], queryFn: getUsers })
+    const { data: availableRoles, error: rolesError } = useQuery({ queryKey: ['roles'], queryFn: getRoles })
+    const { data: users, isLoading, error: loadError, refetch } = useQuery({ queryKey: ['users'], queryFn: getUsers })
+    // Saving replaces the user's roles, so the form must start from the ones they have.
+    const { data: storedRoles, error: storedRolesError } = useQuery({
+        queryKey: ['users', selectedUser?.id, 'roles'],
+        queryFn: () => getUserRoles(selectedUser!.id),
+        enabled: editDialogOpen && !!selectedUser,
+        gcTime: 0,
+    })
+    const editedRoles = editUserRoles ?? storedRoles?.map(role => role.id)
 
     // Mutations
     const createMutation = useMutation({
@@ -105,8 +107,7 @@ const UserManagementWorkspace: React.FC = () => {
         return users.filter(user => {
             const matchesSearch = user.full_name.toLowerCase().includes(searchQuery.toLowerCase()) ||
                 user.email.toLowerCase().includes(searchQuery.toLowerCase())
-            const matchesStatus = filterStatus.length === 0 || filterStatus.includes(user.status)
-            // Role filtering would require fetching each user's roles, skip for now or implement with detail endpoint
+            const matchesStatus = filterStatus.length === 0 || filterStatus.includes(accountStatus(user))
             return matchesSearch && matchesStatus
         })
     }, [users, searchQuery, filterStatus])
@@ -117,7 +118,7 @@ const UserManagementWorkspace: React.FC = () => {
 
         return {
             total: users.length,
-            active: users.filter(u => u.is_active).length,
+            active: users.filter(u => accountStatus(u) === 'active').length,
             admins: users.filter(u => u.is_system_admin).length
         }
     }, [users])
@@ -140,9 +141,9 @@ const UserManagementWorkspace: React.FC = () => {
             data: {
                 full_name: editUserFullName,
                 email: editUserEmail,
-                status: editUserStatus,
-                is_active: editUserActive,
-                role_ids: editUserRoles
+                ...statusFields(editUserStatus),
+                // Left out when unchanged, so saving can never drop roles
+                ...(editUserRoles && { role_ids: editUserRoles })
             }
         })
     }
@@ -159,7 +160,7 @@ const UserManagementWorkspace: React.FC = () => {
         e?.stopPropagation()
         updateMutation.mutate({
             userId: user.id,
-            data: { is_active: !user.is_active }
+            data: statusFields(accountStatus(user) === 'active' ? 'inactive' : 'active')
         })
         handleCloseMenu()
     }
@@ -174,17 +175,24 @@ const UserManagementWorkspace: React.FC = () => {
         setAnchorEl(null)
     }
 
+    const handleOpenCreate = () => {
+        createMutation.reset()
+        setCreateDialogOpen(true)
+    }
+
     const handleOpenEditDialog = (user: User) => {
         setSelectedUser(user)
         setEditUserFullName(user.full_name)
         setEditUserEmail(user.email)
-        setEditUserStatus(user.status)
-        setEditUserActive(user.is_active)
-        // Would need to fetch user roles here, for now using empty array
-        setEditUserRoles([])
+        setEditUserStatus(accountStatus(user))
+        setEditUserRoles(null)
+        updateMutation.reset()
         setEditDialogOpen(true)
         handleCloseMenu()
     }
+
+    // Failures of the menu actions; the edit dialog shows its own.
+    const actionError = deleteMutation.error ?? (editDialogOpen ? null : updateMutation.error)
 
     const getStatusColor = (status: string) => {
         switch (status) {
@@ -200,7 +208,7 @@ const UserManagementWorkspace: React.FC = () => {
     }
 
     return (
-        <Box sx={{ p: 3, height: '100%', overflow: 'auto', bgcolor: '#1e1e1e' }}>
+        <Box sx={{ p: 3 }}>
             {/* Header */}
             <Box sx={{ mb: 4 }}>
                 <Box sx={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', mb: 2 }}>
@@ -221,7 +229,7 @@ const UserManagementWorkspace: React.FC = () => {
                         <Button
                             variant="contained"
                             startIcon={<PersonAddIcon />}
-                            onClick={() => setCreateDialogOpen(true)}
+                            onClick={handleOpenCreate}
                             sx={{
                                 backgroundColor: '#007acc',
                                 '&:hover': {
@@ -305,8 +313,10 @@ const UserManagementWorkspace: React.FC = () => {
                         }}
                     />
                     <FormControl sx={{ minWidth: 150 }}>
-                        <InputLabel>Status</InputLabel>
+                        <InputLabel id="user-filter-status">Status</InputLabel>
                         <Select
+                            labelId="user-filter-status"
+                            label="Status"
                             multiple
                             value={filterStatus}
                             onChange={(e) => setFilterStatus(e.target.value as string[])}
@@ -332,10 +342,10 @@ const UserManagementWorkspace: React.FC = () => {
                         onChange={(_, newMode) => newMode && setViewMode(newMode)}
                         size="small"
                     >
-                        <ToggleButton value="grid">
+                        <ToggleButton value="grid" aria-label="Grid view">
                             <ViewModuleIcon />
                         </ToggleButton>
-                        <ToggleButton value="list">
+                        <ToggleButton value="list" aria-label="List view">
                             <ViewListIcon />
                         </ToggleButton>
                     </ToggleButtonGroup>
@@ -344,6 +354,14 @@ const UserManagementWorkspace: React.FC = () => {
 
             {/* Main Content */}
             <Box>
+                {loadError && (
+                    <Alert severity="error" sx={{ mb: 2 }}>{errorMessage(loadError, 'Could not load the users')}</Alert>
+                )}
+                {actionError && (
+                    <Alert severity="error" sx={{ mb: 2 }} onClose={() => { updateMutation.reset(); deleteMutation.reset() }}>
+                        {errorMessage(actionError, 'Could not change the user')}
+                    </Alert>
+                )}
                 <Typography variant="h6" sx={{ color: '#cccccc', mb: 2, fontWeight: 500 }}>
                     Users ({filteredUsers.length})
                 </Typography>
@@ -352,10 +370,22 @@ const UserManagementWorkspace: React.FC = () => {
                     <Box sx={{ display: 'flex', justifyContent: 'center', mt: 4 }}>
                         <CircularProgress />
                     </Box>
+                ) : filteredUsers.length === 0 ? (
+                    !loadError && (
+                        <Paper sx={{ p: 4, textAlign: 'center', bgcolor: '#252526', border: '1px solid #2d2d30' }}>
+                            <PeopleIcon sx={{ fontSize: 64, color: '#969696', mb: 2 }} />
+                            <Typography variant="h6" sx={{ color: '#cccccc', mb: 1 }}>
+                                No users found
+                            </Typography>
+                            <Typography variant="body2" sx={{ color: '#969696' }}>
+                                Try adjusting your search or filters
+                            </Typography>
+                        </Paper>
+                    )
                 ) : viewMode === 'grid' ? (
                     <Grid container spacing={2}>
                         {filteredUsers?.map((user) => {
-                            const statusStyle = getStatusColor(user.status)
+                            const statusStyle = getStatusColor(accountStatus(user))
                             return (
                                 <Grid item xs={12} md={6} lg={4} key={user.id}>
                                     <Card
@@ -399,6 +429,7 @@ const UserManagementWorkspace: React.FC = () => {
                                                 </Box>
                                                 <IconButton
                                                     size="small"
+                                                    aria-label={`Actions for ${user.full_name}`}
                                                     onClick={(e) => handleOpenMenu(e, user)}
                                                     sx={{ color: '#969696' }}
                                                 >
@@ -410,7 +441,7 @@ const UserManagementWorkspace: React.FC = () => {
 
                                             <Box sx={{ display: 'flex', gap: 1, flexWrap: 'wrap', mb: 1 }}>
                                                 <Chip
-                                                    label={user.status}
+                                                    label={accountStatus(user)}
                                                     size="small"
                                                     sx={{
                                                         fontSize: '11px',
@@ -433,19 +464,6 @@ const UserManagementWorkspace: React.FC = () => {
                                                         }}
                                                     />
                                                 )}
-                                                {!user.is_active && (
-                                                    <Chip
-                                                        icon={<BlockIcon sx={{ fontSize: 14 }} />}
-                                                        label="Inactive"
-                                                        size="small"
-                                                        sx={{
-                                                            fontSize: '11px',
-                                                            height: 22,
-                                                            backgroundColor: 'rgba(244, 135, 113, 0.2)',
-                                                            color: '#f48771',
-                                                        }}
-                                                    />
-                                                )}
                                             </Box>
 
                                             {user.last_login_at && (
@@ -458,35 +476,12 @@ const UserManagementWorkspace: React.FC = () => {
                                 </Grid>
                             )
                         })}
-                        {filteredUsers?.length === 0 && (
-                            <Grid item xs={12}>
-                                <Paper sx={{ p: 4, textAlign: 'center', bgcolor: '#252526', border: '1px solid #2d2d30' }}>
-                                    <PeopleIcon sx={{ fontSize: 64, color: '#969696', mb: 2 }} />
-                                    <Typography variant="h6" sx={{ color: '#cccccc', mb: 1 }}>
-                                        No users found
-                                    </Typography>
-                                    <Typography variant="body2" sx={{ color: '#969696', mb: 2 }}>
-                                        {searchQuery ? 'Try adjusting your search or filters' : 'Create your first user to get started'}
-                                    </Typography>
-                                    {!searchQuery && (
-                                        <Button
-                                            variant="contained"
-                                            startIcon={<AddIcon />}
-                                            onClick={() => setCreateDialogOpen(true)}
-                                            sx={{ backgroundColor: '#007acc' }}
-                                        >
-                                            Create User
-                                        </Button>
-                                    )}
-                                </Paper>
-                            </Grid>
-                        )}
                     </Grid>
                 ) : (
                     // List View
                     <Box sx={{ display: 'flex', flexDirection: 'column', gap: 1 }}>
                         {filteredUsers?.map((user) => {
-                            const statusStyle = getStatusColor(user.status)
+                            const statusStyle = getStatusColor(accountStatus(user))
                             return (
                                 <Paper
                                     key={user.id}
@@ -524,7 +519,7 @@ const UserManagementWorkspace: React.FC = () => {
                                         </Box>
                                         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
                                             <Chip
-                                                label={user.status}
+                                                label={accountStatus(user)}
                                                 size="small"
                                                 sx={{
                                                     fontSize: '11px',
@@ -539,7 +534,7 @@ const UserManagementWorkspace: React.FC = () => {
                                                     sx={{ fontSize: '11px', backgroundColor: 'rgba(220, 220, 170, 0.2)', color: '#dcdcaa' }}
                                                 />
                                             )}
-                                            <IconButton size="small" onClick={(e) => handleOpenMenu(e, user)}>
+                                            <IconButton size="small" aria-label={`Actions for ${user.full_name}`} onClick={(e) => handleOpenMenu(e, user)}>
                                                 <MoreVertIcon />
                                             </IconButton>
                                         </Box>
@@ -562,8 +557,8 @@ const UserManagementWorkspace: React.FC = () => {
                     Edit
                 </MenuItem>
                 <MenuItem onClick={() => selectedUser && handleToggleActive(selectedUser)}>
-                    {selectedUser?.is_active ? <BlockIcon fontSize="small" sx={{ mr: 1 }} /> : <CheckCircleIcon fontSize="small" sx={{ mr: 1 }} />}
-                    {selectedUser?.is_active ? 'Deactivate' : 'Activate'}
+                    {selectedUser && accountStatus(selectedUser) === 'active' ? <BlockIcon fontSize="small" sx={{ mr: 1 }} /> : <CheckCircleIcon fontSize="small" sx={{ mr: 1 }} />}
+                    {selectedUser && accountStatus(selectedUser) === 'active' ? 'Deactivate' : 'Activate'}
                 </MenuItem>
                 <Divider />
                 <MenuItem onClick={() => selectedUser && handleDelete(selectedUser.id)} sx={{ color: '#f48771' }}>
@@ -576,6 +571,14 @@ const UserManagementWorkspace: React.FC = () => {
             <Dialog open={createDialogOpen} onClose={() => setCreateDialogOpen(false)} maxWidth="sm" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#252526', color: '#cccccc' }}>Create New User</DialogTitle>
                 <DialogContent sx={{ bgcolor: '#1e1e1e', pt: 2 }}>
+                    {rolesError && (
+                        <Alert severity="warning">
+                            The roles could not be loaded. A user created now gets the default role.
+                        </Alert>
+                    )}
+                    {createMutation.isError && (
+                        <Alert severity="error">{errorMessage(createMutation.error, 'Could not create the user')}</Alert>
+                    )}
                     <TextField
                         autoFocus
                         margin="dense"
@@ -605,11 +608,12 @@ const UserManagementWorkspace: React.FC = () => {
                         sx={{ mb: 2 }}
                     />
                     <FormControl fullWidth sx={{ mb: 2 }}>
-                        <InputLabel>Status</InputLabel>
+                        <InputLabel id="new-user-status">Status</InputLabel>
                         <Select
-                            value={newUserStatus}
+                            labelId="new-user-status"
                             label="Status"
-                            onChange={(e) => setNewUserStatus(e.target.value)}
+                            value={newUserStatus}
+                            onChange={(e) => setNewUserStatus(e.target.value as AccountStatus)}
                         >
                             <MenuItem value="active">Active</MenuItem>
                             <MenuItem value="inactive">Inactive</MenuItem>
@@ -617,8 +621,10 @@ const UserManagementWorkspace: React.FC = () => {
                         </Select>
                     </FormControl>
                     <FormControl fullWidth>
-                        <InputLabel>Roles</InputLabel>
+                        <InputLabel id="new-user-roles">Roles</InputLabel>
                         <Select
+                            labelId="new-user-roles"
+                            label="Roles"
                             multiple
                             value={newUserRoles}
                             onChange={(e) => setNewUserRoles(e.target.value as string[])}
@@ -657,6 +663,14 @@ const UserManagementWorkspace: React.FC = () => {
             <Dialog open={editDialogOpen} onClose={() => setEditDialogOpen(false)} maxWidth="sm" fullWidth>
                 <DialogTitle sx={{ bgcolor: '#252526', color: '#cccccc' }}>Edit User</DialogTitle>
                 <DialogContent sx={{ bgcolor: '#1e1e1e', pt: 2 }}>
+                    {updateMutation.isError && (
+                        <Alert severity="error">{errorMessage(updateMutation.error, 'Could not save the user')}</Alert>
+                    )}
+                    {(storedRolesError || rolesError) && (
+                        <Alert severity="warning">
+                            The roles could not be loaded. Saving leaves the roles of this user as they are.
+                        </Alert>
+                    )}
                     <TextField
                         margin="dense"
                         label="Email"
@@ -675,33 +689,26 @@ const UserManagementWorkspace: React.FC = () => {
                         sx={{ mb: 2 }}
                     />
                     <FormControl fullWidth sx={{ mb: 2 }}>
-                        <InputLabel>Status</InputLabel>
+                        <InputLabel id="edit-user-status">Status</InputLabel>
                         <Select
-                            value={editUserStatus}
+                            labelId="edit-user-status"
                             label="Status"
-                            onChange={(e) => setEditUserStatus(e.target.value)}
+                            value={editUserStatus}
+                            onChange={(e) => setEditUserStatus(e.target.value as AccountStatus)}
                         >
                             <MenuItem value="active">Active</MenuItem>
                             <MenuItem value="inactive">Inactive</MenuItem>
                             <MenuItem value="suspended">Suspended</MenuItem>
                         </Select>
                     </FormControl>
-                    <FormControl fullWidth sx={{ mb: 2 }}>
-                        <InputLabel>Active</InputLabel>
-                        <Select
-                            value={editUserActive ? 'true' : 'false'}
-                            label="Active"
-                            onChange={(e) => setEditUserActive(e.target.value === 'true')}
-                        >
-                            <MenuItem value="true">Yes</MenuItem>
-                            <MenuItem value="false">No</MenuItem>
-                        </Select>
-                    </FormControl>
                     <FormControl fullWidth>
-                        <InputLabel>Roles</InputLabel>
+                        <InputLabel id="edit-user-roles">Roles</InputLabel>
                         <Select
+                            labelId="edit-user-roles"
+                            label="Roles"
                             multiple
-                            value={editUserRoles}
+                            value={editedRoles ?? []}
+                            disabled={!editedRoles || !availableRoles}
                             onChange={(e) => setEditUserRoles(e.target.value as string[])}
                             renderValue={(selected) => (
                                 <Box sx={{ display: 'flex', flexWrap: 'wrap', gap: 0.5 }}>
@@ -714,7 +721,7 @@ const UserManagementWorkspace: React.FC = () => {
                         >
                             {availableRoles?.map((role) => (
                                 <MenuItem key={role.id} value={role.id}>
-                                    <Checkbox checked={editUserRoles.includes(role.id)} />
+                                    <Checkbox checked={!!editedRoles?.includes(role.id)} />
                                     <ListItemText primary={role.name} secondary={role.description} />
                                 </MenuItem>
                             ))}
@@ -733,6 +740,21 @@ const UserManagementWorkspace: React.FC = () => {
                     </Button>
                 </DialogActions>
             </Dialog>
+        </Box>
+    )
+}
+
+/** Users and the roles they can have (system admins only). */
+const UserManagementWorkspace: React.FC = () => {
+    const [tab, setTab] = useState<'users' | 'roles'>('users')
+
+    return (
+        <Box sx={{ height: '100%', overflow: 'auto', bgcolor: '#1e1e1e' }}>
+            <Tabs value={tab} onChange={(_, value) => setTab(value)} sx={{ px: 3, borderBottom: '1px solid #2d2d30' }}>
+                <Tab value="users" label="Users" />
+                <Tab value="roles" label="Roles" />
+            </Tabs>
+            {tab === 'users' ? <UsersTab /> : <RoleManagementTab />}
         </Box>
     )
 }

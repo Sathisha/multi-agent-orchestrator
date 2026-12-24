@@ -29,9 +29,9 @@ class RoleUpdateRequest(BaseModel):
 class RoleDetailResponse(BaseModel):
     id: UUID
     name: str
-    display_name: str
+    display_name: Optional[str] = None  # empty on roles created before it was set
     description: Optional[str] = None
-    permission_level: int
+    permission_level: Optional[int] = None
     is_system_role: bool
     permissions: List[RolePermissionResponse] = []
     
