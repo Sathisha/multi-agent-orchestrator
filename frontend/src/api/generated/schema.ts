@@ -3879,7 +3879,7 @@ export interface components {
             correlation_id?: string | null;
             /**
              * Model Override
-             * @description Global model override for all agents in the chain
+             * @description Model for all agents of this run: llm_provider, model_name, fallback_model, temperature, max_tokens. Other keys, such as budgets, are refused
              */
             model_override?: Record<string, any> | null;
         };

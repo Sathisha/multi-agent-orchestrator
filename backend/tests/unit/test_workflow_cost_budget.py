@@ -275,6 +275,27 @@ async def test_unpriced_models_are_refused_before_the_run_starts(factory):
         assert (await orchestrator.validate_chain(session, chain.id)).is_valid
 
 
+@pytest.mark.parametrize("kwargs, message", [
+    ({"model_override": {"model_name": "gpt-4o", "max_cost_usd": None}}, "can't set max_cost_usd"),
+    ({"model_override": {"max_total_tokens": 0}}, "can't set max_total_tokens"),
+    ({"variables": {"_model_override": {"max_cost_usd": None}}}, "reserved"),
+])
+async def test_starting_a_run_cannot_lift_an_agents_budget(factory, kwargs, message):
+    async with factory() as session:
+        chain = await _chain(session, None, SEQUENCE)
+        orchestrator = ChainOrchestratorService(session_maker=factory)
+        with pytest.raises(ChainValidationError, match=message):
+            await orchestrator.create_execution(session, chain.id, {"message": "go"}, **kwargs)
+        assert (await session.execute(select(ChainExecution))).first() is None
+
+        # What the workflow and chat pages send still works.
+        override = {"llm_provider": "openai", "model_name": "gpt-4o", "api_base": None}
+        execution = await orchestrator.create_execution(
+            session, chain.id, {"message": "go"}, variables={"x": 1}, model_override=override
+        )
+        assert execution.variables == {"x": 1, "_model_override": override}
+
+
 # ------------------------------------------------------------ API
 
 
