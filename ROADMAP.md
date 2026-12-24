@@ -29,6 +29,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - CI on every pull request: backend unit tests, ruff, ESLint, type check, frontend tests and build, tool-runner tests, `pip-audit`, `npm audit`, a check that the generated API client is up to date; generated SOUP register and SBOMs
 - Typed frontend API client generated from the backend's OpenAPI spec
 - Evaluation set for every agent template, run in CI against each configured model ([docs/EVALS.md](docs/EVALS.md))
+- A [5-minute quickstart](docs/QUICKSTART.md) and [worked workflow examples](docs/examples/README.md) with scripts: routing, parallel review, human approval with a cost budget
 - Valkey (BSD) replaces Redis 7.4 (RSALv2/SSPLv1); Kong, Keycloak, Superset and Fluentd are optional Compose profiles
 
 **Modernisation**
@@ -52,7 +53,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 ## 🧭 Later
 
 - Notifications outside the app (such as email) when something waits for approval or input
-- A 5-minute quickstart and more worked workflow examples
 
 ## 💡 Ideas
 
