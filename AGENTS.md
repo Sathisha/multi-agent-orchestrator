@@ -34,6 +34,9 @@ cd backend && uv sync --frozen && uv run --frozen pytest tests/unit -q && uv run
 # Frontend
 cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm test && npm run build
 
+# Browser tests (need a throwaway Postgres database, see frontend/README.md)
+cd frontend && E2E_DATABASE_URL=postgresql://... npm run test:e2e
+
 # API contract (after changing routes or schemas)
 make api-client
 
@@ -45,7 +48,7 @@ cp .env.example .env   # then set POSTGRES_PASSWORD and SECURITY_SECRET_KEY
 docker compose up -d --build
 ```
 
-CI runs the backend, frontend and tool-runner checks above (`.github/workflows/`). `tests/integration/` and `tests/e2e/` mostly need a running stack; tests that call a real model carry the `llm` marker (`pytest tests/integration -m "not llm"`). Markers come from the folder, see `tests/conftest.py`.
+CI runs the backend, frontend, browser and tool-runner checks above (`.github/workflows/`). `tests/integration/` and `tests/e2e/` mostly need a running stack; tests that call a real model carry the `llm` marker (`pytest tests/integration -m "not llm"`). Markers come from the folder, see `tests/conftest.py`.
 
 A new or changed agent template needs an evaluation set in `backend/evals/cases/` ([docs/EVALS.md](docs/EVALS.md)).
 

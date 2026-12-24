@@ -19,7 +19,7 @@ A VS Code-style React application for managing AI agents, workflows, and tools.
 - **Monaco Editor** for code editing
 - **TanStack Query v5** for server state
 - **React Flow** for the chain editor
-- **Vitest** for tests
+- **Vitest** for unit and component tests, **Playwright** for browser tests
 - **Vite** for build tooling
 
 ## Development
@@ -49,7 +49,21 @@ npm run build
 npm run preview
 ```
 
-`npm run lint` is broken until the ESLint 9 flat config is added.
+### Browser tests
+
+`e2e/` drives the built frontend and the real backend in Chromium: signing in, creating an agent and chatting with it, building and running a workflow, and deciding on an approval step. A small stand-in for Ollama (`e2e/stub-ollama.mjs`) answers every chat, so no model or API key is needed. Playwright starts everything except Postgres. CI runs them on every pull request (`.github/workflows/browser-tests.yml`).
+
+You need [uv](https://docs.astral.sh/uv/) and an empty database. **The run migrates and seeds that database**, so don't point it at one you use.
+
+```bash
+docker run -d --name e2e-db -p 127.0.0.1:5433:5432 -e POSTGRES_HOST_AUTH_METHOD=trust -e POSTGRES_DB=e2e postgres:15-alpine
+npx playwright install chromium   # once
+export E2E_DATABASE_URL=postgresql://postgres@localhost:5433/e2e   # PowerShell: $env:E2E_DATABASE_URL = "..."
+npm run test:e2e                  # add -- --headed to watch, or -- workflow for one file
+docker rm -f e2e-db
+```
+
+Name new files `e2e/<topic>.e2e.ts`. Use the `api` fixture to create what a test needs but doesn't test, and `unique()` for names: tests share one database. If the default ports are taken, set `E2E_BACKEND_PORT`, `E2E_FRONTEND_PORT` or `E2E_OLLAMA_PORT`.
 
 ### Docker
 

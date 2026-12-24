@@ -9,7 +9,8 @@ export default defineConfig({
     host: true,
     proxy: {
       '/api': {
-        target: 'http://backend:8000',
+        // `backend` is the Compose service; BACKEND_URL points elsewhere (the browser tests set it).
+        target: process.env.BACKEND_URL || 'http://backend:8000',
         changeOrigin: true,
         secure: false,
         // Don't rewrite path - Kong expects /api prefix
