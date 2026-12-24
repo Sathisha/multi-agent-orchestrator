@@ -651,14 +651,17 @@ class ChainOrchestratorService(BaseService):
     ):
         """Core execution logic wrapper with error handling and updates."""
         lease = run_recovery.held(execution.id)
+        run_id = execution.id
         spend: Optional[WorkflowSpend] = None
+        step_tasks: Set[asyncio.Task] = set()
         try:
             spend = await self._load_spend(session, execution)
             logger.info(f"Starting chain execution logic {execution.id} with timeout {timeout_seconds}s")
             try:
                 await asyncio.wait_for(
                     self._execute_chain_internal(
-                        session, execution, nodes, edges, input_data, resume=resume, interrupted=interrupted, spend=spend
+                        session, execution, nodes, edges, input_data, resume=resume, interrupted=interrupted, spend=spend,
+                        step_tasks=step_tasks,
                     ),
                     timeout=timeout_seconds
                 )
@@ -674,8 +677,10 @@ class ChainOrchestratorService(BaseService):
                 )
                 return
             except asyncio.TimeoutError:
-                logger.error(f"Chain execution {execution.id} timed out after {timeout_seconds}s")
+                logger.error(f"Chain execution {run_id} timed out after {timeout_seconds}s")
                 raise ChainExecutionError(f"Chain execution timeout after {timeout_seconds} seconds")
+            finally:
+                await self._stop_steps(step_tasks)
             
             # Mark as completed
             await run_recovery.finish(session, lease)
@@ -698,8 +703,8 @@ class ChainOrchestratorService(BaseService):
             await session.rollback()
             raise
         except Exception as e:
-            logger.error(f"Chain execution {execution.id} failed: {e}", exc_info=True)
-            await run_recovery.finish(session, lease)
+            logger.error(f"Chain execution {run_id} failed: {e}", exc_info=True)
+            await self._end_failed_run(session, execution, lease)
             
             # Mark as blocked (guardrails), cancelled (a reviewer rejected a step) or failed
             blocked = isinstance(e, ChainNodeBlockedError)
@@ -742,6 +747,35 @@ class ChainOrchestratorService(BaseService):
             raise ChainExecutionError(f"Chain execution failed: {str(e)}") from e
     
     @staticmethod
+    async def _end_failed_run(session: AsyncSession, execution: ChainExecution,
+                              lease: Optional[run_recovery.Lease]) -> None:
+        """Give up the lease of a run that failed, also when the time limit cut off a database
+        call of the run itself and spoiled its transaction. Left alone, the run would stay
+        "running" and be taken for one that a restart interrupted."""
+        try:
+            await run_recovery.finish(session, lease)
+        except run_recovery.RunLeaseLost:
+            raise
+        except Exception as e:
+            logger.warning(f"Rolling back a failed workflow run: {e}")
+            await session.rollback()
+            await session.refresh(execution)
+            await run_recovery.finish(session, lease)
+
+    @staticmethod
+    async def _stop_steps(tasks: Set[asyncio.Task]) -> None:
+        """Stop steps still running when the run is over (it timed out, another branch
+        ended it, or it was cancelled). They would go on calling models for nothing."""
+        running = {task for task in tasks if not task.done()}
+        for task in running:
+            task.cancel()
+        if running:
+            await asyncio.wait(running, timeout=5)
+        for task in tasks:
+            if task.done() and not task.cancelled():
+                task.exception()  # seen, so asyncio doesn't log it as forgotten
+
+    @staticmethod
     async def _load_spend(session: AsyncSession, execution: ChainExecution) -> WorkflowSpend:
         """What the run has spent so far, with the workflow's current cost budget."""
         budget = (await session.execute(
@@ -775,6 +809,7 @@ class ChainOrchestratorService(BaseService):
         resume: bool = False,
         interrupted: bool = False,
         spend: Optional[WorkflowSpend] = None,
+        step_tasks: Optional[Set[asyncio.Task]] = None,
     ):
         """Internal method to execute chain logic with support for parallel paths and conditions.
 
@@ -1043,6 +1078,8 @@ class ChainOrchestratorService(BaseService):
                 
                 task = asyncio.create_task(process_node_task(node_id))
                 task.set_name(node_id)
+                if step_tasks is not None:
+                    step_tasks.add(task)
                 running_tasks.add(task)
             
             if not running_tasks:
