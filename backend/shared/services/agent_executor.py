@@ -426,7 +426,10 @@ class AgentExecutorService(BaseService):
         self._cleanup_execution(execution_id)
         return True
 
-    async def restart_agent_execution(self, execution_id: str) -> Optional[str]:
+    async def restart_agent_execution(self, execution_id: str, restarted_by: Optional[str] = None) -> Optional[str]:
+        """Run the same input again as ``restarted_by``. The new run belongs to them, not to
+        whoever started the first one: it decides whose documents are searched and who may
+        not approve its tool calls when self-approval is off."""
         execution = await self.get_by_id(execution_id)
         if not execution:
             return None
@@ -435,10 +438,10 @@ class AgentExecutorService(BaseService):
             await self.stop_agent_execution(execution_id)
             
         return await self.start_agent_execution(
-            agent_id=execution.agent_id,
+            agent_id=str(execution.agent_id),
             input_data=execution.input_data,
             session_id=execution.session_id,
-            created_by=execution.created_by
+            created_by=restarted_by
         )
 
     async def get_execution_status(self, execution_id: str) -> Optional[Dict[str, Any]]:
