@@ -32,6 +32,7 @@ from ..database import get_database_session
 from ..logging.config import get_logger
 from ..models.agent import Agent, AgentStatus
 from ..models.chain import Chain, ChainExecutionStatus, ChainStatus
+from .run_recovery import RunLeaseLost
 from .tool_approval import describe_waiting
 
 logger = get_logger(__name__)
@@ -249,6 +250,8 @@ async def call_tool(ctx, params: mcp_types.CallToolRequestParams) -> mcp_types.C
             if kind == "agent":
                 return await _run_agent(session, record, arguments, caller)
             return await _run_chain(session, record, arguments, caller)
+        except RunLeaseLost:
+            return _text_result("The run was stopped before it finished", is_error=True)
         except Exception as exc:
             logger.error("MCP server call failed", tool=params.name, error=str(exc))
             return _text_result(f"{kind.capitalize()} run failed: {type(exc).__name__}", is_error=True)

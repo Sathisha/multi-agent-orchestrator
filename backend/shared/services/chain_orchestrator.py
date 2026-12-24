@@ -3,7 +3,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List, Optional, Any, Set, Tuple
+from typing import Dict, Iterable, List, Optional, Any, Set, Tuple
 from uuid import UUID, uuid4
 from collections import defaultdict, deque
 
@@ -109,6 +109,9 @@ REJECTED_STATE = "REJECTED"
 # What an approval step does with a rejection (node config "on_reject").
 ON_REJECT_STOP = "stop"
 ON_REJECT_CONTINUE = "continue"
+
+# How often a run checks whether it was cancelled while its steps are busy.
+CANCEL_CHECK_SECONDS = 5
 
 
 class CyclicDependencyError(ChainValidationError):
@@ -651,14 +654,17 @@ class ChainOrchestratorService(BaseService):
     ):
         """Core execution logic wrapper with error handling and updates."""
         lease = run_recovery.held(execution.id)
+        run_id = execution.id
         spend: Optional[WorkflowSpend] = None
+        step_tasks: Set[asyncio.Task] = set()
         try:
             spend = await self._load_spend(session, execution)
             logger.info(f"Starting chain execution logic {execution.id} with timeout {timeout_seconds}s")
             try:
                 await asyncio.wait_for(
                     self._execute_chain_internal(
-                        session, execution, nodes, edges, input_data, resume=resume, interrupted=interrupted, spend=spend
+                        session, execution, nodes, edges, input_data, resume=resume, interrupted=interrupted, spend=spend,
+                        step_tasks=step_tasks,
                     ),
                     timeout=timeout_seconds
                 )
@@ -674,8 +680,10 @@ class ChainOrchestratorService(BaseService):
                 )
                 return
             except asyncio.TimeoutError:
-                logger.error(f"Chain execution {execution.id} timed out after {timeout_seconds}s")
+                logger.error(f"Chain execution {run_id} timed out after {timeout_seconds}s")
                 raise ChainExecutionError(f"Chain execution timeout after {timeout_seconds} seconds")
+            finally:
+                await self._stop_steps(step_tasks)
             
             # Mark as completed
             await run_recovery.finish(session, lease)
@@ -698,8 +706,8 @@ class ChainOrchestratorService(BaseService):
             await session.rollback()
             raise
         except Exception as e:
-            logger.error(f"Chain execution {execution.id} failed: {e}", exc_info=True)
-            await run_recovery.finish(session, lease)
+            logger.error(f"Chain execution {run_id} failed: {e}", exc_info=True)
+            await self._end_failed_run(session, execution, lease)
             
             # Mark as blocked (guardrails), cancelled (a reviewer rejected a step) or failed
             blocked = isinstance(e, ChainNodeBlockedError)
@@ -711,6 +719,11 @@ class ChainOrchestratorService(BaseService):
             )
             execution.error_message = str(e)
             execution.error_details = {'exception_type': type(e).__name__}
+            # Other branches may still wait for a person.
+            from shared.services.tool_approval import ToolApprovalService
+            await ToolApprovalService(session).close_requests(
+                "The workflow run ended", chain_execution_id=execution.id
+            )
             # Includes calls of steps that were still running, e.g. after a timeout.
             self._save_spend(execution, spend)
             execution.completed_at = datetime.now(timezone.utc)
@@ -736,6 +749,35 @@ class ChainOrchestratorService(BaseService):
                 raise ChainCostBudgetError(str(e)) from e
             raise ChainExecutionError(f"Chain execution failed: {str(e)}") from e
     
+    @staticmethod
+    async def _end_failed_run(session: AsyncSession, execution: ChainExecution,
+                              lease: Optional[run_recovery.Lease]) -> None:
+        """Give up the lease of a run that failed, also when the time limit cut off a database
+        call of the run itself and spoiled its transaction. Left alone, the run would stay
+        "running" and be taken for one that a restart interrupted."""
+        try:
+            await run_recovery.finish(session, lease)
+        except run_recovery.RunLeaseLost:
+            raise
+        except Exception as e:
+            logger.warning(f"Rolling back a failed workflow run: {e}")
+            await session.rollback()
+            await session.refresh(execution)
+            await run_recovery.finish(session, lease)
+
+    @staticmethod
+    async def _stop_steps(tasks: Set[asyncio.Task]) -> None:
+        """Stop steps still running when the run is over (it timed out, another branch
+        ended it, or it was cancelled). They would go on calling models for nothing."""
+        running = {task for task in tasks if not task.done()}
+        for task in running:
+            task.cancel()
+        if running:
+            await asyncio.wait(running, timeout=5)
+        for task in tasks:
+            if task.done() and not task.cancelled():
+                task.exception()  # seen, so asyncio doesn't log it as forgotten
+
     @staticmethod
     async def _load_spend(session: AsyncSession, execution: ChainExecution) -> WorkflowSpend:
         """What the run has spent so far, with the workflow's current cost budget."""
@@ -770,6 +812,7 @@ class ChainOrchestratorService(BaseService):
         resume: bool = False,
         interrupted: bool = False,
         spend: Optional[WorkflowSpend] = None,
+        step_tasks: Optional[Set[asyncio.Task]] = None,
     ):
         """Internal method to execute chain logic with support for parallel paths and conditions.
 
@@ -841,6 +884,7 @@ class ChainOrchestratorService(BaseService):
             active_edges = set(execution.active_edges or [])
             edge_results = dict(execution.edge_results or {})
             inactive_edges = set(node_results.get('__inactive_edges__') or [])
+            self._check_still_fits(node_results, node_states, edge_map.values(), active_edges | inactive_edges)
             for nid in execution.completed_nodes or []:
                 if isinstance(node_results.get(nid), dict) and 'output' in node_results[nid]:
                     context['node_outputs'][nid] = node_results[nid]['output']
@@ -861,6 +905,7 @@ class ChainOrchestratorService(BaseService):
 
         if interrupted:
             node_results = execution.node_results or {}
+            self._check_still_fits(node_results, node_states)
             finished = []
             for nid in execution.completed_nodes or []:
                 if nid in node_map and nid not in finished and 'output' in (node_results.get(nid) or {}):
@@ -1036,6 +1081,8 @@ class ChainOrchestratorService(BaseService):
                 
                 task = asyncio.create_task(process_node_task(node_id))
                 task.set_name(node_id)
+                if step_tasks is not None:
+                    step_tasks.add(task)
                 running_tasks.add(task)
             
             if not running_tasks:
@@ -1044,8 +1091,10 @@ class ChainOrchestratorService(BaseService):
             # Wait for ONE task to complete
             done, pending = await asyncio.wait(
                 running_tasks, 
+                timeout=CANCEL_CHECK_SECONDS,
                 return_when=asyncio.FIRST_COMPLETED
             )
+            # Without a finished task only the fence below matters: it ends a cancelled run.
             running_tasks = pending
             
             for task in done:
@@ -1161,6 +1210,10 @@ class ChainOrchestratorService(BaseService):
                     raise ChainExecutionError(f"Trapped error: {e}")
 
             # Keep finished nodes even while other branches still run.
+            # Marked again: a step that finished during an earlier commit was taken for saved.
+            if done:
+                flag_modified(execution, "node_results")
+                flag_modified(execution, "completed_nodes")
             await run_recovery.fence(session, lease)
             await session.commit()
 
@@ -1460,18 +1513,25 @@ class ChainOrchestratorService(BaseService):
         chain continues in _resume_approval_node once someone decides."""
         from shared.services.tool_approval import ToolApprovalService, approval_summary
 
+        # Not for a run that was cancelled or ended meanwhile: nobody would close the request.
+        await run_recovery.fence(session, run_recovery.held(context.get('execution_id')))
         config = node.config or {}
         asks_input = node.node_type == ChainNodeType.INPUT
-        approval = await ToolApprovalService(session).create_step_request(
-            label=node.label,
-            data=input_data if isinstance(input_data, dict) else {"input": input_data},
-            instructions=config.get("instructions"),
-            timeout_hours=config.get("timeout_hours"),
-            chain_execution_id=context.get('execution_id'),
-            chain_node_id=node.node_id,
-            user_id=context.get('user_id'),
-            fields=parse_fields(config) if asks_input else None,
-        )
+        approval = None
+        if context.get('interrupted'):
+            # The backend may have stopped after asking, before the workflow noted it.
+            approval = await ToolApprovalService(session).step_request(context['execution_id'], node.node_id)
+        if approval is None:
+            approval = await ToolApprovalService(session).create_step_request(
+                label=node.label,
+                data=input_data if isinstance(input_data, dict) else {"input": input_data},
+                instructions=config.get("instructions"),
+                timeout_hours=config.get("timeout_hours"),
+                chain_execution_id=context.get('execution_id'),
+                chain_node_id=node.node_id,
+                user_id=context.get('user_id'),
+                fields=parse_fields(config) if asks_input else None,
+            )
         raise ChainNodeAwaitingApproval(
             f"Step {node.label} waits for {'input' if asks_input else 'approval'}", node_id=node.node_id, approval=approval_summary(approval),
         )
@@ -1517,8 +1577,7 @@ class ChainOrchestratorService(BaseService):
             "decided_at": approval.decided_at.isoformat() if approval.decided_at else None,
         }
         # Answers from an earlier step stay known when another step follows it.
-        before = node_input.get("approval") if isinstance(node_input, dict) else None
-        given = {a["name"]: a for a in (before.get("answers") or [])} if isinstance(before, dict) else {}
+        given = {a["name"]: a for a in self._earlier_answers(node_input)}
         if approved and approval.input_fields is not None:
             answers = approval.input_values or {}
             output.update(answers)
@@ -1529,17 +1588,31 @@ class ChainOrchestratorService(BaseService):
         return output
 
     @staticmethod
-    def _with_answers(input_data: Any) -> Any:
+    def _earlier_answers(data: Any) -> List[Dict[str, Any]]:
+        """The answers of earlier input steps in a step's data. Whoever starts a run can
+        send an ``approval`` of their own, so entries that aren't answers are left out."""
+        approval = data.get("approval") if isinstance(data, dict) else None
+        answers = approval.get("answers") if isinstance(approval, dict) else None
+        if not isinstance(answers, list):
+            return []
+        return [
+            a for a in answers
+            if isinstance(a, dict) and isinstance(a.get("name"), str) and isinstance(a.get("label"), str) and "value" in a
+        ]
+
+    @classmethod
+    def _with_answers(cls, input_data: Any) -> Any:
         """Add an input step's answers to the message of the agent that follows it.
 
         An agent given a ``message`` (or ``input``) reads only that, so the
         other answers would be lost. Data with neither reaches it whole.
         """
-        if not isinstance(input_data, dict) or not isinstance(input_data.get("approval"), dict):
+        answers = cls._earlier_answers(input_data)
+        if not answers:
             return input_data
         key = next((k for k in ("message", "input") if k in input_data), None)
         lines = [
-            f"{a['label']}: {a['value']}" for a in input_data["approval"].get("answers") or []
+            f"{a['label']}: {a['value']}" for a in answers
             if a["name"] != key and a["value"] not in (None, "")
         ]
         if key is None or not lines:
@@ -1742,6 +1815,27 @@ class ChainOrchestratorService(BaseService):
             "agent_execution_id": getattr(execution_result, "execution_id", None),
         }
 
+    @staticmethod
+    def _check_still_fits(node_results: Dict[str, Any], node_states: Dict[str, str],
+                          edges: Iterable[ChainEdge] = (), decided_edges: Set[str] = frozenset()) -> None:
+        """Fail a run whose workflow was edited, while it waited, in a way it can't continue from.
+
+        Without the waiting step nothing would run any more, and the run would
+        end as completed. A connection added after a finished step was never
+        decided, so the step it leads to would wait for it forever.
+        """
+        problem = None
+        for node_id, result in node_results.items():
+            if node_id not in node_states and isinstance(result, dict) and result.get("awaiting_approval"):
+                problem = f"the step {node_id} it waited at is gone"
+        for edge in edges:
+            if node_states.get(edge.source_node_id) in ("COMPLETED", "SKIPPED") and edge.edge_id not in decided_edges:
+                problem = f"the connection from {edge.source_node_id} to {edge.target_node_id} is new"
+        if problem:
+            raise ChainExecutionError(
+                f"The workflow was changed while this run was waiting, so it can't continue: {problem}. Run it again"
+            )
+
     async def _decided_awaiting_nodes(self, session: AsyncSession, execution: ChainExecution,
                                       node_states: Dict[str, str]) -> Dict[str, str]:
         """Paused nodes whose approval has been decided: node_id -> approval id."""
@@ -1840,6 +1934,14 @@ class ChainOrchestratorService(BaseService):
             from shared.services.chat_response import post_chat_followup
             await post_chat_followup(session, execution, chat_session_id)
             return execution
+        except run_recovery.RunLeaseLost:
+            # The chat request ended long ago, so nobody else tells the chat that the run was
+            # cancelled. If another process took the run over, that one answers.
+            from shared.services.chat_response import post_chat_followup
+            await session.refresh(execution)
+            if execution.status == ChainExecutionStatus.CANCELLED:
+                await post_chat_followup(session, execution, chat_session_id)
+            raise
         finally:
             run_recovery.drop(lease)
 
@@ -1990,23 +2092,40 @@ class ChainOrchestratorService(BaseService):
     async def cancel_execution(
         self,
         session: AsyncSession,
-        execution_id: UUID
+        execution_id: UUID,
+        reason: Optional[str] = None,
     ):
-        """Cancel a running execution."""
+        """Cancel an execution that is running or waits for a person. ``reason`` is
+        shown with the run and in its chat."""
+        from sqlalchemy import update as sa_update
+        from shared.services.chat_response import post_chat_followup
+        from shared.services.tool_approval import ToolApprovalService
+
+        # Conditional, so that a decision made at the same moment either finds the
+        # run cancelled or has it running again, which is then stopped like any other.
+        paused = await session.execute(
+            sa_update(ChainExecution)
+            .where(ChainExecution.id == execution_id)
+            .where(ChainExecution.status == ChainExecutionStatus.AWAITING_APPROVAL.value)
+            .values(status=ChainExecutionStatus.CANCELLED.value)
+            .execution_options(synchronize_session=False)
+        )
+        was_paused = paused.rowcount == 1
         result = await session.execute(
-            select(ChainExecution).where(ChainExecution.id == execution_id)
+            select(ChainExecution).where(ChainExecution.id == execution_id).execution_options(populate_existing=True)
         )
         execution = result.scalar_one_or_none()
         
         if not execution:
             raise ValueError(f"Execution {execution_id} not found")
         
-        if execution.status != ChainExecutionStatus.RUNNING:
+        if not was_paused and execution.status != ChainExecutionStatus.RUNNING:
             raise ValueError(f"Execution {execution_id} is not running")
         
         # Without its lease the run stops at its next step and isn't resumed.
         await run_recovery.forget(session, execution_id)
         execution.status = ChainExecutionStatus.CANCELLED
+        execution.error_message = reason
         execution.completed_at = datetime.now(timezone.utc)
         if execution.started_at:
             start_dt = execution.started_at
@@ -2014,15 +2133,20 @@ class ChainOrchestratorService(BaseService):
                 start_dt = start_dt.replace(tzinfo=timezone.utc)
             execution.duration_seconds = int((execution.completed_at - start_dt).total_seconds())
         
-        await session.commit()
-        
+        await ToolApprovalService(session).close_requests(
+            "The workflow run was cancelled", chain_execution_id=execution_id
+        )
         await self._log_execution_event(
             session,
             execution_id,
             None,
             "execution_cancelled",
-            "Execution cancelled by user",
+            f"Execution cancelled by user{f': {reason}' if reason else ''}",
             "WARNING"
         )
+        await session.commit()
+        if was_paused:
+            # A chat that said it is waiting; a running chat request answers for itself.
+            await post_chat_followup(session, execution)
         
         logger.info(f"Execution {execution_id} cancelled")

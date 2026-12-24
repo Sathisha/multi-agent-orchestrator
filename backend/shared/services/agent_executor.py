@@ -6,7 +6,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from enum import Enum
-from typing import Dict, Any, Optional, List, Callable
+from typing import Dict, Any, Optional, List, Callable, Tuple
 from contextlib import asynccontextmanager
 import logging
 
@@ -198,6 +198,7 @@ class AgentLifecycleManager:
         self.execution_tasks: Dict[str, asyncio.Task] = {}
         self.cleanup_task: Optional[asyncio.Task] = None
         self.recovery_task: Optional[asyncio.Task] = None
+        self.approvals_task: Optional[asyncio.Task] = None
         self.monitoring_enabled = True
     
     def get_executor(self, session: AsyncSession) -> 'AgentExecutorService':
@@ -210,6 +211,8 @@ class AgentLifecycleManager:
             logger.info("Started agent lifecycle monitoring")
         if self.recovery_task is None:
             self.recovery_task = asyncio.create_task(self._recovery_loop())
+        if self.approvals_task is None:
+            self.approvals_task = asyncio.create_task(self._approvals_loop())
     
     async def stop_monitoring(self):
         if self.cleanup_task:
@@ -227,6 +230,13 @@ class AgentLifecycleManager:
             except asyncio.CancelledError:
                 pass
             self.recovery_task = None
+        if self.approvals_task:
+            self.approvals_task.cancel()
+            try:
+                await self.approvals_task
+            except asyncio.CancelledError:
+                pass
+            self.approvals_task = None
         try:
             await run_recovery.release_all()
         except Exception as e:
@@ -245,6 +255,20 @@ class AgentLifecycleManager:
                 logger.error(f"Error in run recovery loop: {e}")
             await asyncio.sleep(run_recovery.HEARTBEAT_SECONDS)
 
+    async def _approvals_loop(self):
+        """Expire overdue approval and input requests, and resume decided runs that were
+        never picked up (e.g. the backend restarted)."""
+        from . import tool_approval
+
+        while self.monitoring_enabled:
+            try:
+                await tool_approval.resume_decided_runs()
+            except asyncio.CancelledError:
+                raise
+            except Exception as e:
+                logger.error(f"Error in approvals loop: {e}")
+            await asyncio.sleep(tool_approval.CHECK_SECONDS)
+
     async def _monitoring_loop(self):
         while self.monitoring_enabled:
             try:
@@ -252,10 +276,6 @@ class AgentLifecycleManager:
                     executor = self.get_executor(session)
                     await executor.cleanup_stale_executions(max_age_hours=1)
                     await run_recovery.fail_orphaned_chains(session)
-                # Expire overdue tool approvals and resume decided runs that
-                # were never picked up (e.g. the backend restarted).
-                from .tool_approval import resume_decided_runs
-                await resume_decided_runs()
                 await asyncio.sleep(1800)
             except asyncio.CancelledError:
                 break
@@ -409,8 +429,16 @@ class AgentExecutorService(BaseService):
             self._cleanup_execution(execution_id)
 
     async def stop_agent_execution(self, execution_id: str) -> bool:
+        """Stop a run that is in progress or waits for a tool approval. False if it does neither.
+
+        A workflow's step can't end alone, because the next steps need its answer: stopping
+        it cancels the workflow run.
+        """
+        step = await self.workflow_step(execution_id)
+        if step is not None:
+            return await self._stop_workflow_step(execution_id, *step)
         if execution_id not in self.lifecycle.active_executions:
-            return False
+            return await self._stop_paused_execution(execution_id)
             
         if execution_id in self.lifecycle.execution_tasks:
             task = self.lifecycle.execution_tasks[execution_id]
@@ -426,6 +454,71 @@ class AgentExecutorService(BaseService):
         self._cleanup_execution(execution_id)
         return True
 
+    async def workflow_step(self, execution_id: str) -> Optional[Tuple[str, Optional[str]]]:
+        """The workflow run and node id of an unfinished run that is a workflow's step, else None."""
+        from ..models.tool_approval import ToolApproval
+
+        context = self.lifecycle.active_executions.get(execution_id)
+        if context is not None:
+            return (context.chain_execution_id, context.chain_node_id) if context.chain_execution_id else None
+        # In another backend process. A step that has ended keeps its checkpoint until the workflow ends.
+        checkpoint = await self.session.get(RunCheckpoint, uuid.UUID(execution_id), populate_existing=True)
+        if checkpoint is not None and checkpoint.chain_execution_id and (checkpoint.state or {}).get("mode") != "done":
+            return str(checkpoint.chain_execution_id), checkpoint.chain_node_id
+        waiting = (await self.session.execute(
+            select(ToolApproval.chain_execution_id, ToolApproval.chain_node_id)
+            .join(AgentExecution, AgentExecution.id == uuid.UUID(execution_id))
+            .where(ToolApproval.agent_execution_id == execution_id, ToolApproval.chain_execution_id.is_not(None))
+            .where(AgentExecution.status == ExecutionStatus.AWAITING_APPROVAL.value)
+            .limit(1)
+        )).first()
+        return (str(waiting[0]), waiting[1]) if waiting else None
+
+    async def _stop_workflow_step(self, execution_id: str, chain_execution_id: str, node_id: Optional[str]) -> bool:
+        from ..models.chain import ChainExecution, ChainNode
+        from .chain_orchestrator import ChainOrchestratorService
+
+        label = await self.session.scalar(
+            select(ChainNode.label)
+            .join(ChainExecution, ChainExecution.chain_id == ChainNode.chain_id)
+            .where(ChainExecution.id == uuid.UUID(chain_execution_id), ChainNode.node_id == node_id)
+        )
+        try:
+            await ChainOrchestratorService().cancel_execution(
+                self.session, uuid.UUID(chain_execution_id),
+                reason=f"The step {label or node_id} was stopped, so the workflow stopped.",
+            )
+        except ValueError:
+            return False  # the workflow run ended meanwhile
+        # Only steps that waited for an approval have a row.
+        await self.session.execute(
+            update(AgentExecution)
+            .where(AgentExecution.id == uuid.UUID(execution_id))
+            .where(AgentExecution.status == ExecutionStatus.RUNNING.value)
+            .values(status=ExecutionStatus.CANCELLED.value, completed_at=datetime.utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        await self.session.commit()
+        return True
+
+    async def _stop_paused_execution(self, execution_id: str) -> bool:
+        """Cancel a run that waits for a tool approval. False if it doesn't."""
+        from .tool_approval import ToolApprovalService
+
+        stopped = await self.session.execute(
+            update(AgentExecution)
+            .where(AgentExecution.id == execution_id)
+            .where(AgentExecution.status == ExecutionStatus.AWAITING_APPROVAL.value)
+            .values(status=ExecutionStatus.CANCELLED.value, completed_at=datetime.utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if stopped.rowcount == 1:
+            await ToolApprovalService(self.session).close_requests(
+                "The agent run was stopped", agent_execution_id=execution_id
+            )
+        await self.session.commit()
+        return stopped.rowcount == 1
+
     async def restart_agent_execution(self, execution_id: str, restarted_by: Optional[str] = None) -> Optional[str]:
         """Run the same input again as ``restarted_by``. The new run belongs to them, not to
         whoever started the first one: it decides whose documents are searched and who may
@@ -434,6 +527,8 @@ class AgentExecutorService(BaseService):
         if not execution:
             return None
             
+        if await self.workflow_step(execution_id) is not None:
+            raise ValueError("This run is a step of a workflow run that hasn't ended. Stop the workflow run first")
         if execution_id in self.lifecycle.active_executions:
             await self.stop_agent_execution(execution_id)
             
@@ -794,7 +889,7 @@ class AgentExecutorService(BaseService):
         except run_recovery.RunLeaseLost:
             raise  # not our run any more: leave its status alone
         except GuardrailBlocked as e:
-            return await self._blocked_result(context, start_time, e)
+            return await self._blocked_result(context, start_time, e, llm=llm)
 
         except Exception as e:
             return await self._failed_result(context, start_time, e, llm=llm)
@@ -1062,13 +1157,16 @@ class AgentExecutorService(BaseService):
         logger.info(f"[EXEC-LOGIC] Execution {context.execution_id} completed successfully in {execution_time_ms}ms")
         return result
 
-    async def _blocked_result(self, context, start_time, e: GuardrailBlocked) -> AgentExecutionResult:
+    async def _blocked_result(self, context, start_time, e: GuardrailBlocked, llm=None) -> AgentExecutionResult:
         logger.warning(f"[EXEC-LOGIC] Execution {context.execution_id} blocked: {e}")
         result = AgentExecutionResult(
             execution_id=context.execution_id,
             status=ExecutionStatus.BLOCKED,
             output_data={"blocked": True, "guardrails": e.decision.to_dict()},
             error_message=str(e),
+            # Calls made before the block were paid for.
+            tokens_used=llm.used_tokens if llm is not None and llm.used_tokens else None,
+            cost=llm.used_cost if llm is not None and llm.used_tokens else None,
             execution_time_ms=int((time.time() - start_time) * 1000),
             completed_at=datetime.utcnow()
         )
@@ -1135,6 +1233,8 @@ class AgentExecutorService(BaseService):
             execution_id=context.execution_id,
             status=ExecutionStatus.AWAITING_APPROVAL,
             output_data={"awaiting_approval": True, "approval": approval_summary(approval)},
+            tokens_used=(resume_state.get("spent") or {}).get("tokens") or None,
+            cost=(resume_state.get("spent") or {}).get("cost"),
             execution_time_ms=int((time.time() - start_time) * 1000),
         )
         await self._update_execution_result(result)
@@ -1246,7 +1346,7 @@ class AgentExecutorService(BaseService):
         except run_recovery.RunLeaseLost:
             raise  # not our run any more: leave its status alone
         except GuardrailBlocked as e:
-            return await self._blocked_result(context, start_time, e)
+            return await self._blocked_result(context, start_time, e, llm=llm)
         except Exception as e:
             return await self._failed_result(context, start_time, e, llm=llm)
         finally:

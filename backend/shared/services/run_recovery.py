@@ -52,6 +52,10 @@ KIND_CHAIN = "chain"
 class RunLeaseLost(Exception):
     """This run was cancelled, ended, or is now run by another process. Stop without writing."""
 
+    def __init__(self, message: str = "", run_id: Optional[uuid.UUID] = None):
+        super().__init__(message)
+        self.run_id = run_id
+
 
 @dataclass(eq=False)
 class Lease:
@@ -128,7 +132,7 @@ async def fence(session: AsyncSession, lease: Optional[Lease]) -> None:
     )
     if renewed.rowcount != 1:
         await session.rollback()
-        raise RunLeaseLost(f"Run {lease.run_id} was stopped or is continued elsewhere")
+        raise RunLeaseLost(f"Run {lease.run_id} was stopped or is continued elsewhere", lease.run_id)
 
 
 async def forget(session: AsyncSession, run_id: Any) -> None:
@@ -337,6 +341,11 @@ async def _carry_on(lease: Lease, kind: str, session_factory) -> None:
                 execution.error_message = reason
                 execution.completed_at = _now()
                 await finish(session, lease)
+                if kind == KIND_CHAIN:
+                    from .tool_approval import ToolApprovalService
+                    await ToolApprovalService(session).close_requests(
+                        "The workflow run ended", chain_execution_id=lease.run_id
+                    )
                 await session.commit()
                 if kind == KIND_CHAIN:
                     from .chat_response import post_chat_followup

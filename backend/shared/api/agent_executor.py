@@ -5,7 +5,7 @@ from datetime import datetime
 from typing import List, Optional, Dict, Any
 from uuid import UUID
 from fastapi import APIRouter, Depends, HTTPException, status, BackgroundTasks
-from .dependencies import requires_permission
+from .dependencies import has_permission, requires_permission
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, Field
 
@@ -106,11 +106,23 @@ async def execute_agent(
 @router.post("/executions/{execution_id}/stop")
 async def stop_execution(
     execution_id: UUID,
-    session: AsyncSession = Depends(get_async_db)
+    session: AsyncSession = Depends(get_async_db),
+    current_user: User = Depends(get_current_user)
 ):
-    """Stop a running agent execution."""
+    """Stop an agent execution that is running or waits for a tool approval.
+
+    Stopping a workflow's step cancels the workflow run, so it also needs `workflow.execute`.
+    """
     executor = lifecycle_manager.get_executor(session)
-    
+
+    if await executor.workflow_step(str(execution_id)) is not None and not await has_permission(
+        current_user, "workflow.execute", session
+    ):
+        raise HTTPException(
+            status_code=403,
+            detail="This run is a step of a workflow run. Stopping it stops the workflow, which needs workflow.execute",
+        )
+
     success = await executor.stop_agent_execution(str(execution_id))
     
     if not success:

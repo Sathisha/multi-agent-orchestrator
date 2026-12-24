@@ -36,6 +36,7 @@ class ToolApprovalStatus(str, Enum):
     APPROVED = "approved"
     REJECTED = "rejected"
     EXPIRED = "expired"
+    CANCELLED = "cancelled"  # the run ended before anyone decided
 
 
 class ApprovalKind(str, Enum):

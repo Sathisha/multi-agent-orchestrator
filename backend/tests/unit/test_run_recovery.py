@@ -17,7 +17,7 @@ from shared.models.chat import ChatMessage, ChatSession
 from shared.models.run_checkpoint import RunCheckpoint
 from shared.models.tool_approval import arguments_hash
 from shared.services import run_recovery
-from shared.services.agent_executor import AgentExecutorService
+from shared.services.agent_executor import AgentExecutorService, lifecycle_manager
 from shared.services.agent_runtime import INTERRUPTED_CALL, AgentRuntime
 from shared.services.chain_orchestrator import ChainExecutionError, ChainOrchestratorService
 from shared.services.llm_providers.base import LLMMessage, LLMResponse, LLMUsage
@@ -499,6 +499,148 @@ async def test_a_cancelled_workflow_stops_and_is_not_resumed(factory):
     assert len(world.model_calls) == 1  # the second step never started
     assert (await _get(factory, ChainExecution, run.id)).status == "cancelled"
     assert await _recover(factory) == 0
+
+
+@pytest.fixture
+def check_often(monkeypatch):
+    from shared.services import chain_orchestrator
+
+    monkeypatch.setattr(chain_orchestrator, "CANCEL_CHECK_SECONDS", 0.05)
+
+
+@pytest.mark.parametrize("other_process", [False, True])
+async def test_stopping_a_step_stops_the_workflow_at_once(factory, check_often, other_process):
+    async with factory() as session:
+        first, second = await _agent(session, name="First"), await _agent(session, name="Second")
+        chain = await _chain(session, {"a": first, "b": second}, [("a", "b")])
+    if other_process:  # only its checkpoint tells whose step it is, which a tool loop saves
+        async with factory() as session:
+            await session.execute(update(Agent).where(Agent.id == first.id).values(available_tools=["send"]))
+            await session.commit()
+        world.hang_on = ("tool", "ann")
+    else:
+        world.hang_on = ("model", "go")
+    running = await _start_chain(factory, chain.id)
+    await asyncio.wait_for(world.reached.wait(), 5)
+    active = lifecycle_manager.active_executions
+    (step_run, context), = [(k, c) for k, c in active.items() if c.chain_execution_id]
+    async with factory() as session:
+        if other_process:
+            del active[step_run]
+        with pytest.raises(ValueError, match="step of a workflow"):
+            session.add(AgentExecution(id=uuid.UUID(step_run), agent_id=first.id, status="running", input_data={}))
+            await session.commit()
+            await AgentExecutorService(session).restart_agent_execution(step_run)
+        assert await AgentExecutorService(session).stop_agent_execution(step_run)
+
+    with pytest.raises(run_recovery.RunLeaseLost):  # the hanging call was cut off
+        await asyncio.wait_for(running, 5)
+    run = await _only(factory, ChainExecution)
+    assert (run.status, run.error_message) == ("cancelled", "The step a was stopped, so the workflow stopped.")
+    assert (await _get(factory, AgentExecution, step_run)).status == "cancelled"
+    assert step_run not in active
+    assert await _recover(factory) == 0
+
+
+async def test_stopping_a_step_that_ended_leaves_the_workflow_alone(factory):
+    async with factory() as session:
+        first, second = await _agent(session, name="First"), await _agent(session, name="Second")
+        chain = await _chain(session, {"a": first, "b": second}, [("a", "b")])
+    world.hang_on = ("model", "echo(")  # the second step
+    running = await _start_chain(factory, chain.id)
+    await asyncio.wait_for(world.reached.wait(), 5)
+    async with factory() as session:
+        ended = (await session.execute(
+            select(RunCheckpoint.run_id).where(RunCheckpoint.chain_node_id == "a"))).scalar_one()
+        assert not await AgentExecutorService(session).stop_agent_execution(str(ended))
+    assert (await _only(factory, ChainExecution)).status == "running"
+    running.cancel()
+    await asyncio.gather(running, return_exceptions=True)
+
+
+async def test_stopping_a_step_needs_the_workflow_permission(factory, monkeypatch):
+    from fastapi import HTTPException
+
+    from shared.api import agent_executor as api
+
+    step_run, run_id = uuid.uuid4(), uuid.uuid4()
+    async with factory() as session:
+        session.add(RunCheckpoint(run_id=step_run, kind="agent", chain_execution_id=run_id, chain_node_id="a",
+                                  state={"mode": "native"}, attempts=0))
+        await session.commit()
+        monkeypatch.setattr(api, "has_permission", AsyncMock(return_value=False))
+        with pytest.raises(HTTPException) as refused:
+            await api.stop_execution(step_run, session, SimpleNamespace(id=uuid.uuid4()))
+    assert refused.value.status_code == 403
+    assert api.has_permission.call_args.args[1] == "workflow.execute"
+
+
+async def test_a_chat_says_that_its_run_was_stopped(factory, check_often):
+    from shared.api.v1.endpoints.chat import send_message
+    from shared.schemas.chat import ChatMessageCreate
+
+    user = SimpleNamespace(id=uuid.uuid4())
+    async with factory() as session:
+        chain = await _chain(session, {"a": await _agent(session)}, [])
+        chat = ChatSession(user_id=user.id, chain_id=chain.id)
+        session.add(chat)
+        await session.commit()
+    world.hang_on = ("model", "hello")
+    orchestrator = ChainOrchestratorService(session_maker=factory)
+
+    async def send():
+        async with factory() as session:
+            return await send_message(chat.id, ChatMessageCreate(role="user", content="hello"), user, session, orchestrator)
+
+    sending = asyncio.create_task(send())
+    await asyncio.wait_for(world.reached.wait(), 5)
+    run = await _only(factory, ChainExecution)
+    async with factory() as session:
+        await orchestrator.cancel_execution(session, run.id)
+    reply = await asyncio.wait_for(sending, 5)
+    assert reply.content == "This request was stopped."
+    assert reply.execution_id == run.id and not reply.message_metadata.get("error")
+
+
+@pytest.mark.parametrize("status, answered, expected", [
+    ("running", False, "appears here once it is done"),
+    ("completed", True, "the answer"),
+])
+async def test_a_chat_whose_run_moved_to_another_process(factory, status, answered, expected):
+    from shared.services.chat_response import interrupted_reply
+
+    async with factory() as session:
+        chain = await _chain(session, {}, [])
+        chat = ChatSession(user_id=uuid.uuid4(), chain_id=chain.id)
+        run = ChainExecution(chain_id=chain.id, status=status, input_data={})
+        session.add_all([chat, run])
+        await session.flush()
+        if answered:
+            session.add(ChatMessage(session_id=chat.id, role="assistant", content="the answer", execution_id=run.id))
+        await session.commit()
+        assert expected in (await interrupted_reply(session, run.id, chat.id)).content
+        assert len((await session.execute(select(ChatMessage.id))).all()) == 1
+
+
+async def test_a_resumed_run_that_is_cancelled_tells_its_chat(factory, check_often):
+    async with factory() as session:
+        chain = await _chain(session, {"a": await _agent(session)}, [])
+        chat = ChatSession(user_id=uuid.uuid4(), chain_id=chain.id)
+        session.add(chat)
+        await session.commit()
+    world.hang_on = ("model", "go")
+    running = await _start_chain(factory, chain.id, chat_session_id=chat.id)
+    await _crash(factory)
+    await asyncio.gather(running, return_exceptions=True)
+    world.reached.clear()
+    world.hang_on = ("model", "go")
+    tasks = await run_recovery.recover_interrupted_runs(factory)
+    await asyncio.wait_for(world.reached.wait(), 5)
+    run = await _only(factory, ChainExecution)
+    async with factory() as session:
+        await ChainOrchestratorService(session_maker=factory).cancel_execution(session, run.id)
+    await asyncio.wait_for(asyncio.gather(*tasks), 5)
+    assert (await _only(factory, ChatMessage)).content == "This request was stopped."
 
 
 async def test_workflow_runs_from_before_checkpoints_are_failed(factory):
