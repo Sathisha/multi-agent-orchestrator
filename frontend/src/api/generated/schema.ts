@@ -3703,6 +3703,11 @@ export interface components {
             file: string;
             /** Name */
             name?: string | null;
+            /**
+             * Is Public
+             * @default false
+             */
+            is_public?: boolean;
         };
         /**
          * ChainCreateRequest
@@ -5407,11 +5412,11 @@ export interface components {
             /** Name */
             name: string;
             /** Display Name */
-            display_name: string;
+            display_name?: string | null;
             /** Description */
             description?: string | null;
             /** Permission Level */
-            permission_level: number;
+            permission_level?: number | null;
             /** Is System Role */
             is_system_role: boolean;
             /**

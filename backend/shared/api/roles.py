@@ -20,7 +20,7 @@ async def list_roles(
 ):
     """List all available roles (authenticated users)."""
     # Load roles with permissions
-    stmt = select(Role).options(selectinload(Role.permissions))
+    stmt = select(Role).where(Role.is_deleted == False).options(selectinload(Role.permissions))
     result = await db.execute(stmt)
     roles = result.scalars().all()
     
@@ -33,7 +33,7 @@ async def get_role(
     current_user: User = Depends(get_current_user)
 ):
     """Get role details."""
-    stmt = select(Role).options(selectinload(Role.permissions)).where(Role.id == role_id)
+    stmt = select(Role).options(selectinload(Role.permissions)).where(Role.id == role_id, Role.is_deleted == False)
     result = await db.execute(stmt)
     role = result.scalars().first()
     
