@@ -34,6 +34,7 @@ import {
 } from '@mui/icons-material'
 import { listChains, createChain, deleteChain, updateChain } from '../api/chains'
 import { ChainListItem, ChainStatus } from '../types/chain'
+import ModelRetirementAlert from '../components/ModelRetirementAlert'
 import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 import { errorMessage } from '../hooks/useMCPServers'
@@ -156,6 +157,8 @@ const ChainWorkspace: React.FC = () => {
                     {deleteError}
                 </Alert>
             )}
+
+            <ModelRetirementAlert usedBy="workflow" />
 
             {/* Search */}
             <TextField

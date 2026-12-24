@@ -57,6 +57,14 @@ Docker Compose runs Ollama and pulls `llama3.2` on first start.
 
 Check each model's licence before you use it.
 
+### ⏳ Models OpenAI Is Shutting Down
+OpenAI retires its models on fixed dates, and every call to a model fails from that date on. Models, agents and workflow steps that still use one are flagged:
+
+- The **LLM Models**, **Agents** and **Workflows** pages show a warning with the shutdown date, the model OpenAI recommends instead, and links to the agents and workflows that use the old one. The agent's own page shows it too.
+- The backend logs the same at startup.
+
+To switch, add the recommended model on the LLM Models page, then select it under **Configuration** > **Model Engine** (and **Fallback Model**) of each agent. Nothing is switched for you, because answers and costs differ between models. Models served from your own **API Base** are not flagged.
+
 ### 🧪 Model Playground
 Test any configured model before using it:
 1. Go to the **Models** workspace.

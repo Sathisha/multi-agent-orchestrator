@@ -38,6 +38,9 @@ import AwaitingApprovalNotice from '../components/approvals/AwaitingApprovalNoti
 import { isAwaitingApprovalStatus } from '../utils/approvals'
 import { formatCost, formatRunUsage } from '../utils/runUsage'
 import { isBlockedStatus } from '../utils/guardrails'
+import ModelRetirementAlert from '../components/ModelRetirementAlert'
+import { useModelRetirements, MODEL_RETIREMENTS_KEY } from '../hooks/useModelRetirements'
+import { retirementOf, shutdownLabel } from '../utils/modelRetirement'
 import PermissionGuard from '../components/PermissionGuard'
 import AgentMemoryPanel from '../components/agents/AgentMemoryPanel'
 import { ACCESS } from '../auth/permissions'
@@ -171,6 +174,8 @@ const AgentDetailWorkspace: React.FC = () => {
         setSelectedTools(data.available_tools || [])
     }, [agent])
 
+    const retirements = useModelRetirements()
+
     const availableModels = useMemo(() => {
         const models: { value: string; label: string; provider: string; group: string }[] = [];
         const seenValues = new Set<string>();
@@ -185,7 +190,9 @@ const AgentDetailWorkspace: React.FC = () => {
 
         if (configuredModels && Array.isArray(configuredModels)) {
             configuredModels.forEach(m => {
-                addModel(m.name, `${m.name} (${m.provider})`, m.provider, 'Configured');
+                const retirement = retirementOf(retirements, m.provider, m.name);
+                const label = retirement ? `${m.name} (${m.provider}, ${shutdownLabel(retirement)})` : `${m.name} (${m.provider})`;
+                addModel(m.name, label, m.provider, 'Configured');
             });
         }
 
@@ -212,13 +219,14 @@ const AgentDetailWorkspace: React.FC = () => {
         }
 
         return models;
-    }, [configuredModels, ollamaModels, model, agent, isLoadingConfigured, isLoadingOllama]);
+    }, [configuredModels, ollamaModels, model, agent, isLoadingConfigured, isLoadingOllama, retirements]);
 
     const updateMutation = useMutation({
         mutationFn: (data: Partial<UpdateAgentRequest>) => updateAgent(agentId!, data),
         onSuccess: () => {
             queryClient.invalidateQueries({ queryKey: ['agent', agentId] })
             queryClient.invalidateQueries({ queryKey: ['agents'] })
+            queryClient.invalidateQueries({ queryKey: MODEL_RETIREMENTS_KEY })
             setHasUnsavedChanges(false)
             setSnackbar({ open: true, message: 'Agent updated successfully', severity: 'success' })
         },
@@ -613,6 +621,8 @@ const AgentDetailWorkspace: React.FC = () => {
                     </IconButton>
                 </Box>
             </Box>
+
+            <ModelRetirementAlert usedBy="agent" id={agentId} />
 
             {/* Custom Styled Tabs */}
             <Box sx={{ borderBottom: '1px solid rgba(255, 255, 255, 0.05)', bgcolor: 'rgba(37, 37, 38, 0.5)' }}>

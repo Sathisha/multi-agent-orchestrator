@@ -6,9 +6,11 @@ import base64
 from fastapi import APIRouter, Depends, HTTPException, status, File, UploadFile, Form
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.api.dependencies import has_permission, require_authentication
 from shared.database.connection import get_async_db
-from shared.schemas.llm_model import LLMModelCreate, LLMModelResponse, LLMModelUpdate, LLMModelTestRequest
+from shared.schemas.llm_model import LLMModelCreate, LLMModelResponse, LLMModelUpdate, LLMModelTestRequest, ModelRetirementResponse
 from shared.services.llm_model import LLMModelService
+from shared.services.model_retirement import ModelRetirementService
 from shared.services.ollama_service import OllamaService, get_ollama_service
 from shared.services.llm_providers.base import LLMError, raise_if_no_answer
 from shared.services.llm_providers.azure_openai_provider import AZURE_OPENAI_API_VERSION
@@ -39,6 +41,15 @@ async def list_llm_models(
     service = LLMModelService(db)
     models = await service.list_llm_models()
     return models
+
+@router.get("/retirements", response_model=List[ModelRetirementResponse])
+async def list_model_retirements(
+    db: AsyncSession = Depends(get_async_db),
+    current_user=Depends(require_authentication),
+):
+    """Models in use that OpenAI has shut down or will, with the agents and workflow steps set to use them."""
+    include_workflows = await has_permission(current_user, "workflow.view", db)
+    return await ModelRetirementService(db).list_retirements(include_workflows=include_workflows)
 
 @router.get("/discover-ollama", response_model=List[Dict[str, Any]])
 async def discover_ollama_models(
@@ -198,7 +209,7 @@ async def run_test_bg_task(job_id: str, test_request: LLMModelTestRequest, db_se
             logger.error(f"[EXEC-BG] Unexpected error during model test: {e}", exc_info=True)
             error_msg = str(e)
             if "400" in error_msg and "google" in str(llm_model.provider).lower():
-                error_msg = f"Potential invalid model name. Ensure the Model name is a valid Gemini ID (e.g., gemini-1.5-flash). Original error: {error_msg}"
+                error_msg = f"Potential invalid model name. Ensure the Model name is a valid Gemini ID (e.g., gemini-2.5-flash). Original error: {error_msg}"
             TEST_JOBS[job_id]["status"] = "failed"
             TEST_JOBS[job_id]["error"] = error_msg
 

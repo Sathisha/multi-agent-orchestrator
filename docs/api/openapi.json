@@ -4126,6 +4126,37 @@
         ]
       }
     },
+    "/api/v1/llm-models/retirements": {
+      "get": {
+        "tags": [
+          "llm-models"
+        ],
+        "summary": "List Model Retirements",
+        "description": "Models in use that OpenAI has shut down or will, with the agents and workflow steps set to use them.",
+        "operationId": "list_model_retirements_api_v1_llm_models_retirements_get",
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ModelRetirementResponse"
+                  },
+                  "type": "array",
+                  "title": "Response List Model Retirements Api V1 Llm Models Retirements Get"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "HTTPBearer": []
+          }
+        ]
+      }
+    },
     "/api/v1/llm-models/discover-ollama": {
       "get": {
         "tags": [
@@ -14614,6 +14645,115 @@
           "system"
         ],
         "title": "MessageRole"
+      },
+      "ModelRetirementResponse": {
+        "properties": {
+          "provider": {
+            "type": "string",
+            "title": "Provider"
+          },
+          "model": {
+            "type": "string",
+            "title": "Model",
+            "description": "Model name, in lower case"
+          },
+          "shutdown_date": {
+            "type": "string",
+            "format": "date",
+            "title": "Shutdown Date"
+          },
+          "is_shut_down": {
+            "type": "boolean",
+            "title": "Is Shut Down",
+            "description": "Whether the shutdown date has passed"
+          },
+          "replacement": {
+            "type": "string",
+            "title": "Replacement",
+            "description": "The model the provider recommends instead"
+          },
+          "replacement_configured": {
+            "type": "boolean",
+            "title": "Replacement Configured",
+            "description": "Whether the replacement is on the LLM Models page"
+          },
+          "configured": {
+            "type": "boolean",
+            "title": "Configured",
+            "description": "Whether the retiring model is on the LLM Models page",
+            "default": false
+          },
+          "used_by": {
+            "items": {
+              "$ref": "#/components/schemas/ModelUsage"
+            },
+            "type": "array",
+            "title": "Used By"
+          }
+        },
+        "type": "object",
+        "required": [
+          "provider",
+          "model",
+          "shutdown_date",
+          "is_shut_down",
+          "replacement",
+          "replacement_configured"
+        ],
+        "title": "ModelRetirementResponse",
+        "description": "A model in use that its provider shuts down. Calls to it fail from shutdown_date on."
+      },
+      "ModelUsage": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "enum": [
+              "agent",
+              "workflow"
+            ],
+            "title": "Type"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid",
+            "title": "Id",
+            "description": "ID of the agent or workflow"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "step": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step",
+            "description": "The workflow step that sets the model itself"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "model",
+              "fallback"
+            ],
+            "title": "Role",
+            "description": "Whether it is the main or the fallback model"
+          }
+        },
+        "type": "object",
+        "required": [
+          "type",
+          "id",
+          "name",
+          "role"
+        ],
+        "title": "ModelUsage",
+        "description": "An agent or a workflow step that is set to use a model."
       },
       "MyPermissionsResponse": {
         "properties": {

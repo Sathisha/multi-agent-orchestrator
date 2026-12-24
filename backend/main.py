@@ -44,6 +44,14 @@ async def lifespan(app: FastAPI):
     from shared.database.connection import init_database_on_startup
     await init_database_on_startup()
     logger.info("Database initialized")
+
+    from shared.database.connection import AsyncSessionLocal
+    from shared.services.model_retirement import log_model_retirements
+    try:
+        async with AsyncSessionLocal() as session:
+            await log_model_retirements(session)
+    except Exception as e:
+        logger.warning(f"Could not check for models that are being shut down: {e}")
     
     # Start monitoring service
     await monitoring_service.start()
