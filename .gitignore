@@ -446,5 +446,8 @@ git_status_output.txt
 # Generated SBOMs (make sbom)
 /sbom/
 
+# Browser tests (frontend/e2e)
+/frontend/playwright-report/
+
 # Template eval reports (backend/evals)
 eval-report*.json

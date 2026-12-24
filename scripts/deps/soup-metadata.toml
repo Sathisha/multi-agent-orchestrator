@@ -82,6 +82,7 @@ web-vitals = { purpose = "Performance metrics", risk = "low", reviewed = "2026-1
 "@testing-library/dom" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
 "@testing-library/jest-dom" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
 "@testing-library/react" = { purpose = "Test utilities", risk = "low", reviewed = "2026-12-06" }
+"@playwright/test" = { purpose = "Browser tests", risk = "low", reviewed = "2026-12-24" }
 "@eslint/js" = { purpose = "Core lint rules", risk = "low", reviewed = "2026-12-07" }
 "@vitejs/plugin-react" = { purpose = "Vite React plugin", risk = "low", reviewed = "2026-12-06" }
 "@vitest/ui" = { purpose = "Test UI", risk = "low", reviewed = "2026-12-06" }

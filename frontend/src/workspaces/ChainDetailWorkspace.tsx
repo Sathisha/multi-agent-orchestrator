@@ -45,6 +45,9 @@ import PermissionGuard from '../components/PermissionGuard'
 import { ACCESS } from '../auth/permissions'
 import { usePermissions } from '../hooks/usePermissions'
 
+/** Taller than a step, so a new one doesn't cover the connection point of the one above. */
+const NEW_STEP_SPACING = 200
+
 const ChainDetailWorkspace: React.FC = () => {
     const { chainId } = useParams<{ chainId: string }>()
     const navigate = useNavigate()
@@ -314,7 +317,7 @@ const ChainDetailWorkspace: React.FC = () => {
         const newNode: Node = {
             id: `node-${Date.now()}`,
             type: 'agentNode',
-            position: { x: 250, y: nodes.length * 100 + 50 },
+            position: { x: 250, y: nodes.length * NEW_STEP_SPACING + 50 },
             data: {
                 label: agentName,
                 agentId: agentId,
@@ -331,7 +334,7 @@ const ChainDetailWorkspace: React.FC = () => {
         setNodes((nds) => [...nds, {
             id: `${nodeType}-${Date.now()}`,
             type: 'agentNode',
-            position: { x: 250, y: nds.length * 100 + 50 },
+            position: { x: 250, y: nds.length * NEW_STEP_SPACING + 50 },
             data: nodeType === 'approval'
                 ? { label: 'Approval', nodeType, config: { on_reject: 'stop' } }
                 : {
