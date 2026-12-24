@@ -1,5 +1,6 @@
 """Every tool run leaves one audit_logs row (event tool_executed)."""
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
 
@@ -178,3 +179,35 @@ def test_record_without_code_or_user():
     assert rec.user_id is None
     assert rec.details["code_sha256"] is None
     assert rec.details["exit_reason"] == "success"
+
+
+async def _cut_off(tool_run):
+    """Stop a tool call while it runs, as a stopped run or a step's timeout does."""
+    with pytest.raises(TimeoutError):
+        async with asyncio.timeout(0.1):
+            await tool_run
+
+
+@pytest.mark.parametrize("fail_commit", [False, True])
+async def test_a_call_that_was_cut_off_is_recorded(run, monkeypatch, fail_commit):
+    sessions = []
+
+    async def hang(self, tool, inputs, context, timeout_override, run_report):
+        await asyncio.sleep(20)
+
+    monkeypatch.setattr(ToolRegistryService, "_execute_custom_tool", hang)
+    original = FakeSession.__init__
+
+    def remember(self, *args, **kwargs):
+        original(self, *args, **kwargs)
+        sessions.append(self)
+
+    monkeypatch.setattr(FakeSession, "__init__", remember)
+
+    # Failing to write the record doesn't keep the call from being cut off.
+    await _cut_off(run(_tool(ECHO), {"execution_id": "e1"}, fail_commit=fail_commit))
+
+    [record] = sessions[0].added
+    assert record.details["exit_reason"] == "interrupted"
+    assert record.details["caller"]["execution_id"] == "e1"
+    assert record.outcome == "failure" and "may or may not have taken effect" in record.error_message

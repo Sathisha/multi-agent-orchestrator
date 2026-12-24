@@ -122,6 +122,7 @@ EXIT_OUTPUT_TOO_LARGE = "output_too_large"
 EXIT_CRASHED = "crashed"
 EXIT_REFUSED = "refused"
 EXIT_RUNNER_UNAVAILABLE = "runner_unavailable"
+EXIT_INTERRUPTED = "interrupted"
 
 
 def custom_tools_enabled() -> bool:
