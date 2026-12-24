@@ -5746,7 +5746,7 @@ export interface components {
          * ToolApprovalStatus
          * @enum {string}
          */
-        ToolApprovalStatus: "pending" | "approved" | "rejected" | "expired";
+        ToolApprovalStatus: "pending" | "approved" | "rejected" | "expired" | "cancelled";
         /** ToolDiscoveryResponse */
         ToolDiscoveryResponse: {
             /** Available Tools */

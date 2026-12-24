@@ -15820,7 +15820,8 @@
           "pending",
           "approved",
           "rejected",
-          "expired"
+          "expired",
+          "cancelled"
         ],
         "title": "ToolApprovalStatus"
       },
