@@ -16,6 +16,7 @@ from sqlalchemy.orm import selectinload
 from shared.models.rag import RAGSource, AgentRAGSource, RAGSourceType, RAGStatus
 from shared.models.agent import Agent
 from shared.services.base import BaseService
+from shared.services.deletion import MAX_NAMES, InUseError
 from shared.services.memory_manager import MemoryManager, MemoryConfig
 from shared.core.outbound import safe_client_session, validate_outbound_url
 
@@ -197,10 +198,34 @@ class RAGService(BaseService):
         return result.scalars().all()
         
     async def delete_source(self, source_id: uuid.UUID, owner_id: uuid.UUID):
-        stmt = select(RAGSource).where(and_(RAGSource.id == source_id, RAGSource.owner_id == owner_id))
+        """Delete a source and its search data. False if the owner has no such source.
+
+        Raises InUseError while agents are linked to it. The links aren't dropped
+        silently: an agent without any searches all of its user's sources.
+        """
+        # Locked, so that no agent is linked to it until this is done.
+        stmt = select(RAGSource).where(
+            and_(RAGSource.id == source_id, RAGSource.owner_id == owner_id)
+        ).with_for_update()
         result = await self.session.execute(stmt)
         source = result.scalar_one_or_none()
         if source:
+            names = list(await self.session.scalars(
+                select(Agent.name)
+                .where(
+                    Agent.is_deleted.is_(False),
+                    Agent.id.in_(select(AgentRAGSource.agent_id).where(AgentRAGSource.rag_source_id == source_id)),
+                )
+                .order_by(Agent.name)
+            ))
+            if names:
+                listed = ", ".join(f'"{name}"' for name in names[:MAX_NAMES])
+                if len(names) > MAX_NAMES:
+                    listed += f" and {len(names) - MAX_NAMES} more"
+                raise InUseError(
+                    f'Source "{source.name}" is used by {"1 agent" if len(names) == 1 else f"{len(names)} agents"}: '
+                    f"{listed}. Remove it from them first."
+                )
              # Cleanup vector DB
             if not self.memory_manager._chroma_client:
                 await self.memory_manager.initialize()
