@@ -1,6 +1,7 @@
-"""Deleting workflows that have run and agents that are in use."""
+"""Deleting workflows that have run and agents that are in use, and restoring them."""
 
 import uuid
+from ipaddress import IPv4Address
 from types import SimpleNamespace
 
 import httpx
@@ -19,10 +20,14 @@ from shared.models.chain import (
 )
 from shared.models.chat import ChatMessage, ChatSession
 from shared.models.rag import AgentRAGSource, RAGSource
+from shared.models.resource_roles import AgentRole
+from shared.models.rbac import Role
 from shared.models.user import User
 from shared.services.agent_executor import AgentExecutorService
 from shared.services.auth import get_current_user as get_current_user_service
 from shared.services.chain_orchestrator import ChainOrchestratorService, ChainValidationError
+from shared.services.rag_service import RAGService
+from shared.services.rbac import RBACService
 
 API = "/api/v1"
 
@@ -54,8 +59,10 @@ async def env(tmp_path):
     async with AsyncSession(engine, expire_on_commit=False) as session:
         session.add(User(id=user.id, email=user.email, username=user.username, password_hash="x"))
         await session.commit()
+        # An address of its own, so that tests don't share the app's rate limit.
+        address = str(IPv4Address(0x0A000000 + user.id.int % 0xFFFFFF))
         async with httpx.AsyncClient(
-            transport=httpx.ASGITransport(app=app), base_url="http://testserver"
+            transport=httpx.ASGITransport(app=app, client=(address, 1)), base_url="http://testserver"
         ) as client:
             yield SimpleNamespace(session=session, client=client, user=user)
 
@@ -182,8 +189,6 @@ async def test_deleting_an_agent_that_has_run_keeps_its_runs_and_memories(env):
     agent = await _agent(env.session)
     run = await _add(env.session, AgentExecution(id=uuid.uuid4(), agent_id=agent.id, status="completed"))
     await _add(env.session, AgentMemory(agent_id=agent.id, content="Likes tea"))
-    source = await _add(env.session, RAGSource(id=uuid.uuid4(), name="Docs", content_source="x", owner_id=env.user.id))
-    await _add(env.session, AgentRAGSource(agent_id=agent.id, rag_source_id=source.id))
 
     assert (await env.client.delete(f"{API}/agents/{agent.id}")).status_code == 200
 
@@ -193,8 +198,6 @@ async def test_deleting_an_agent_that_has_run_keeps_its_runs_and_memories(env):
     runs = (await env.client.get(f"{API}/agents/{agent.id}/executions")).json()
     assert [r["id"] for r in runs] == [str(run.id)]
     assert await env.session.scalar(select(func.count(AgentMemory.id))) == 1
-    # A link from an agent nobody can open would keep the source from being deleted.
-    assert await env.session.scalar(select(func.count(AgentRAGSource.id))) == 0
 
 
 async def test_a_deleted_agent_cannot_be_run_or_added_to_a_workflow(env):
@@ -223,3 +226,170 @@ async def test_the_name_of_a_deleted_agent_can_be_used_again(env):
     await env.client.delete(f"{API}/agents/{agent.id}")
 
     assert (await env.client.post(f"{API}/agents", json=body)).status_code == 201
+
+
+async def _delete(env, kind, record):
+    assert (await env.client.delete(f"{API}/{kind}/{record.id}")).status_code in (200, 204)
+
+
+async def _source(env, agent):
+    source = await _add(env.session, RAGSource(id=uuid.uuid4(), name="Docs", content_source="x",
+                                               owner_id=env.user.id))
+    await _add(env.session, AgentRAGSource(agent_id=agent.id, rag_source_id=source.id))
+    return source
+
+
+async def test_a_restored_workflow_is_as_it_was(env):
+    chain, run = await _workflow(env.session, await _agent(env.session), run_status="completed")
+    before = (await env.client.get(f"{API}/chains/{chain.id}")).json()
+    assert (await env.client.post(f"{API}/chains/{chain.id}/restore")).status_code == 404
+    await _delete(env, "chains", chain)
+
+    listed = (await env.client.get(f"{API}/chains/deleted")).json()
+    assert [(c["id"], c["name"], c["deleted_agents"]) for c in listed] == [(str(chain.id), "Report", [])]
+    assert listed[0]["deleted_at"]
+    restored = await env.client.post(f"{API}/chains/{chain.id}/restore")
+
+    assert restored.status_code == 200
+    assert restored.json() == {"id": str(chain.id), "name": "Report", "restored_agents": []}
+    after = (await env.client.get(f"{API}/chains/{chain.id}")).json()
+    assert {**after, "updated_at": None} == {**before, "updated_at": None}
+    assert (await env.client.get(f"{API}/chains/deleted")).json() == []
+    assert (await env.client.get(f"{API}/chains/deleted/{chain.id}")).status_code == 404
+    runs = (await env.client.get(f"{API}/chains/{chain.id}/executions")).json()
+    assert [r["id"] for r in runs] == [str(run.id)]
+
+
+async def test_a_deleted_workflow_shows_the_steps_of_its_runs(env):
+    chain, _ = await _workflow(env.session, await _agent(env.session), run_status="completed")
+    assert (await env.client.get(f"{API}/chains/deleted/{chain.id}")).status_code == 404
+    await _delete(env, "chains", chain)
+
+    body = (await env.client.get(f"{API}/chains/deleted/{chain.id}")).json()
+
+    assert body["name"] == "Report"
+    assert [(n["node_id"], n["label"]) for n in body["nodes"]] == [("write", "Write")]
+
+
+async def test_a_workflow_is_not_restored_without_its_deleted_agents(env):
+    writer, editor = await _agent(env.session, "Writer"), await _agent(env.session, "Editor")
+    chain, _ = await _workflow(env.session, writer)
+    # Two steps with one agent: it is named and restored once.
+    for node_id, agent in (("again", writer), ("edit", editor)):
+        await _add(env.session, ChainNode(chain_id=chain.id, node_id=node_id, node_type="agent",
+                                          agent_id=agent.id, label=node_id))
+    for kind, record in (("chains", chain), ("agents", writer), ("agents", editor)):
+        await _delete(env, kind, record)
+
+    [listed] = (await env.client.get(f"{API}/chains/deleted")).json()
+    assert [a["name"] for a in listed["deleted_agents"]] == ["Editor", "Writer"]
+    refused = await env.client.post(f"{API}/chains/{chain.id}/restore")
+
+    assert refused.status_code == 409
+    assert '2 deleted agents: "Editor", "Writer"' in refused.json()["detail"]
+    assert (await env.client.get(f"{API}/chains/{chain.id}")).status_code == 404
+
+    restored = await env.client.post(f"{API}/chains/{chain.id}/restore", json={"restore_agents": True})
+    assert restored.status_code == 200
+    assert {a["name"] for a in restored.json()["restored_agents"]} == {"Editor", "Writer"}
+    assert len((await env.client.get(f"{API}/agents")).json()) == 2
+    # The restored workflow uses the agent again.
+    assert (await env.client.delete(f"{API}/agents/{writer.id}")).status_code == 409
+
+
+async def test_a_workflow_can_be_restored_after_its_agent(env):
+    agent = await _agent(env.session)
+    chain, _ = await _workflow(env.session, agent)
+    await _delete(env, "chains", chain)
+    await _delete(env, "agents", agent)
+
+    assert (await env.client.post(f"{API}/agents/{agent.id}/restore")).status_code == 200
+    assert (await env.client.post(f"{API}/chains/{chain.id}/restore")).status_code == 200
+
+
+async def test_a_restored_agent_keeps_its_roles_and_knowledge_sources(env):
+    agent = await _agent(env.session)
+    source = await _source(env, agent)
+    role = await _add(env.session, Role(id=uuid.uuid4(), name="writers"))
+    await _add(env.session, AgentRole(id=uuid.uuid4(), agent_id=agent.id, role_id=role.id, access_type="view"))
+    assert (await env.client.post(f"{API}/agents/{agent.id}/restore")).status_code == 404
+    await _delete(env, "agents", agent)
+    assert [a["name"] for a in (await env.client.get(f"{API}/agents/deleted")).json()] == ["Writer"]
+
+    restored = await env.client.post(f"{API}/agents/{agent.id}/restore")
+
+    assert restored.json() == {"id": str(agent.id), "name": "Writer", "renamed_from": None}
+    assert (await env.client.get(f"{API}/agents/{agent.id}")).json()["status"] == "active"
+    assert (await env.client.get(f"{API}/agents/deleted")).json() == []
+    # Without a link the agent would search all of the user's sources.
+    assert list(await env.session.scalars(select(AgentRAGSource.rag_source_id))) == [source.id]
+    roles = (await env.client.get(f"{API}/agents/{agent.id}/roles")).json()
+    assert [(r["role_name"], r["access_type"]) for r in roles] == [("writers", "view")]
+
+
+async def test_a_deleted_agent_does_not_keep_a_knowledge_source_from_being_deleted(env):
+    agent = await _agent(env.session)
+    source = await _source(env, agent)
+    await _delete(env, "agents", agent)
+
+    service = RAGService(env.session, SimpleNamespace(_chroma_client=SimpleNamespace()))
+    assert await service.delete_source(source.id, env.user.id)
+
+    assert await env.session.scalar(select(func.count(RAGSource.id))) == 0
+    assert (await env.client.post(f"{API}/agents/{agent.id}/restore")).status_code == 200
+
+
+async def test_restored_agents_whose_name_was_taken_get_another(env):
+    old = [await _agent(env.session, "Writer")]
+    await _delete(env, "agents", old[0])
+    old.append(await _agent(env.session, "Writer"))
+    chain, _ = await _workflow(env.session, old[0])
+    await _add(env.session, ChainNode(chain_id=chain.id, node_id="b", node_type="agent",
+                                      agent_id=old[1].id, label="B"))
+    await _delete(env, "chains", chain)
+    await _delete(env, "agents", old[1])
+    await _agent(env.session, "Writer")
+
+    restored = await env.client.post(f"{API}/chains/{chain.id}/restore", json={"restore_agents": True})
+
+    agents = restored.json()["restored_agents"]
+    assert {a["name"] for a in agents} == {"Writer (restored)", "Writer (restored 2)"}
+    assert {a["renamed_from"] for a in agents} == {"Writer"}
+
+
+async def test_a_new_name_fits_the_column(env):
+    agent = await _agent(env.session, "x" * 255)
+    await _delete(env, "agents", agent)
+    await _agent(env.session, "x" * 255)
+
+    name = (await env.client.post(f"{API}/agents/{agent.id}/restore")).json()["name"]
+
+    assert len(name) == 255
+    assert name.endswith("x (restored)")
+
+
+@pytest.mark.parametrize("held, listed, alone, with_agents", [
+    ({"workflow.view", "agent.view"}, 200, 403, 403),
+    ({"workflow.view", "workflow.manage"}, 200, 409, 403),
+    ({"workflow.view", "workflow.manage", "agent.manage"}, 200, 409, 200),
+    (set(), 403, 403, 403),
+])
+async def test_restoring_needs_the_permissions_that_deleting_needs(env, monkeypatch, held, listed, alone, with_agents):
+    agent = await _agent(env.session)
+    chain, _ = await _workflow(env.session, agent)
+    await _delete(env, "chains", chain)
+    await _delete(env, "agents", agent)
+    env.user.is_superuser = False
+
+    async def user_has_permission(self, user_id, name):
+        return name in held
+    monkeypatch.setattr(RBACService, "user_has_permission", user_has_permission)
+
+    url = f"{API}/chains/{chain.id}/restore"
+    assert (await env.client.get(f"{API}/chains/deleted")).status_code == listed
+    assert (await env.client.get(f"{API}/chains/deleted/{chain.id}")).status_code == listed
+    assert (await env.client.get(f"{API}/agents/deleted")).status_code == (200 if "agent.view" in held else 403)
+    if "agent.manage" not in held:
+        assert (await env.client.post(f"{API}/agents/{agent.id}/restore")).status_code == 403
+    assert (await env.client.post(url)).status_code == alone
+    assert (await env.client.post(url, json={"restore_agents": True})).status_code == with_agents

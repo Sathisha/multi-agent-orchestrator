@@ -31,12 +31,15 @@ interface NodeConfigPanelProps {
     onSave: (nodeId: string, updates: Partial<Node>) => void
 }
 
+const inRange = (value: string, min: number, max: number) =>
+    value.trim() !== '' && Number(value) >= min && Number(value) <= max
+
 const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose, onSave }) => {
     const [label, setLabel] = useState('')
     const [selectedAgentId, setSelectedAgentId] = useState<string>('')
-    const [timeout, setTimeout] = useState<number>(30)
-    const [retryAttempts, setRetryAttempts] = useState<number>(0)
-    const [retryDelay, setRetryDelay] = useState<number>(1)
+    const [timeout, setTimeout] = useState('')
+    const [retryAttempts, setRetryAttempts] = useState('0')
+    const [retryDelay, setRetryDelay] = useState('1')
     const [description, setDescription] = useState('')
     const [instructions, setInstructions] = useState('')
     const [onReject, setOnReject] = useState<'stop' | 'continue'>('stop')
@@ -50,9 +53,9 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
 
             // Load from config
             const config = node.data.config || {}
-            setTimeout(config.timeout || 30)
-            setRetryAttempts(config.retryAttempts || 0)
-            setRetryDelay(config.retryDelay || 1)
+            setTimeout(config.timeout ? String(config.timeout) : '')
+            setRetryAttempts(String(config.retryAttempts ?? 0))
+            setRetryDelay(String(config.retryDelay ?? 1))
             setDescription(config.description || '')
             setInstructions(config.instructions || '')
             setOnReject(config.on_reject === 'continue' ? 'continue' : 'stop')
@@ -68,6 +71,14 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
     const isInputNode = node.data.nodeType === 'input'
     // Both wait for a person and share these settings
     const isPersonNode = node.data.nodeType === 'approval' || isInputNode
+    const isAgentNode = node.data.nodeType === 'agent'
+
+    // Same limits as backend/shared/services/step_limits.py
+    const retries = Number(retryAttempts)
+    const timeoutInvalid = timeout.trim() !== '' && !inRange(timeout, 1, 300)
+    const retriesInvalid = !inRange(retryAttempts, 0, 5) || !Number.isInteger(retries)
+    const delayInvalid = retries > 0 && !inRange(retryDelay, 0, 60)
+    const cannotSave = isAgentNode && (!selectedAgentId || timeoutInvalid || retriesInvalid || delayInvalid)
 
     const applyChanges = () => {
         const selectedAgent = agents.find(a => a.id === selectedAgentId)
@@ -95,9 +106,13 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                     config: {
                         ...node.data.config,
                         ...descriptionConfig,
-                        timeout,
-                        retryAttempts,
-                        retryDelay
+                        // Only agent steps have a time limit and retries
+                        ...(isAgentNode ? {
+                            // Empty means no limit of its own
+                            timeout: timeout.trim() === '' ? undefined : Number(timeout),
+                            retryAttempts: retries,
+                            retryDelay: retries > 0 ? Number(retryDelay) : undefined,
+                        } : {}),
                     }
                 })
             }
@@ -112,7 +127,6 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
     // Doesn't close the panel, so editing can continue
     const handleApply = applyChanges
 
-    const isAgentNode = node.data.nodeType === 'agent'
     const nodeTypeLabel = node.data.nodeType || 'Unknown'
 
     return (
@@ -261,7 +275,7 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                 </Box>
 
                 {/* Advanced Settings */}
-                {!isPersonNode && <Accordion defaultExpanded={false} elevation={0}>
+                {isAgentNode && <Accordion defaultExpanded={false} elevation={0}>
                     <AccordionSummary expandIcon={<ExpandMoreIcon />}>
                         <Typography variant="subtitle2" fontWeight="bold">
                             Advanced Settings
@@ -275,10 +289,11 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                                 fullWidth
                                 size="small"
                                 value={timeout}
-                                onChange={(e) => setTimeout(Number(e.target.value))}
+                                onChange={(e) => setTimeout(e.target.value)}
+                                error={timeoutInvalid}
                                 inputProps={{ min: 1, max: 300 }}
                                 sx={{ mb: 2 }}
-                                helperText="Maximum execution time for this node"
+                                helperText="For each attempt, 1 to 300. Empty means no limit besides the run's own (300)"
                             />
 
                             <TextField
@@ -287,22 +302,24 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                                 fullWidth
                                 size="small"
                                 value={retryAttempts}
-                                onChange={(e) => setRetryAttempts(Number(e.target.value))}
+                                onChange={(e) => setRetryAttempts(e.target.value)}
+                                error={retriesInvalid}
                                 inputProps={{ min: 0, max: 5 }}
                                 sx={{ mb: 2 }}
-                                helperText="Number of retry attempts on failure"
+                                helperText="How often to try again after a failure or timeout, 0 to 5. Tool calls that already ran are not repeated"
                             />
 
-                            {retryAttempts > 0 && (
+                            {retries > 0 && (
                                 <TextField
                                     label="Retry Delay (seconds)"
                                     type="number"
                                     fullWidth
                                     size="small"
                                     value={retryDelay}
-                                    onChange={(e) => setRetryDelay(Number(e.target.value))}
-                                    inputProps={{ min: 1, max: 60 }}
-                                    helperText="Delay between retry attempts"
+                                    onChange={(e) => setRetryDelay(e.target.value)}
+                                    error={delayInvalid}
+                                    inputProps={{ min: 0, max: 60 }}
+                                    helperText="Wait before each retry, 0 to 60"
                                 />
                             )}
                         </Box>
@@ -328,14 +345,14 @@ const NodeConfigPanel: React.FC<NodeConfigPanelProps> = ({ node, agents, onClose
                 <Button
                     variant="outlined"
                     onClick={handleApply}
-                    disabled={isAgentNode && !selectedAgentId}
+                    disabled={cannotSave}
                 >
                     Apply
                 </Button>
                 <Button
                     variant="contained"
                     onClick={handleSave}
-                    disabled={isAgentNode && !selectedAgentId}
+                    disabled={cannotSave}
                 >
                     Save & Close
                 </Button>

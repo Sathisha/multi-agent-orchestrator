@@ -2,7 +2,7 @@
  * API client for Chain Orchestration endpoints.
  */
 
-import { api } from './typed'
+import { api, type Schemas } from './typed'
 import {
     Chain,
     ChainListItem,
@@ -40,6 +40,26 @@ export const updateChain = (chainId: string, request: ChainUpdateRequest): Promi
 export const deleteChain = async (chainId: string): Promise<void> => {
     await api.delete('/api/v1/chains/{chain_id}', { path: { chain_id: chainId } })
 }
+
+// ============================================================================
+// Deleted chains
+// ============================================================================
+
+export type DeletedChain = Schemas['DeletedChainResponse']
+export type DeletedChainDetail = Schemas['DeletedChainDetailResponse']
+export type RestoredChain = Schemas['ChainRestoreResponse']
+
+export const listDeletedChains = (): Promise<DeletedChain[]> =>
+    api.get('/api/v1/chains/deleted', { query: { limit: 1000 } })
+
+export const getDeletedChain = (chainId: string): Promise<DeletedChainDetail> =>
+    api.get('/api/v1/chains/deleted/{chain_id}', { path: { chain_id: chainId } })
+
+/** Answers 409 if the chain uses deleted agents, unless they are restored too. */
+export const restoreChain = (chainId: string, restoreAgents = false): Promise<RestoredChain> =>
+    api.post('/api/v1/chains/{chain_id}/restore', {
+        path: { chain_id: chainId }, body: { restore_agents: restoreAgents },
+    })
 
 // ============================================================================
 // Chain Validation

@@ -156,7 +156,7 @@ class ToolGate:
         except Exception as e:
             logger.error(f"Approved tool {tool.name} failed: {e}", exc_info=True)
             result = {"status": "error", "error": str(e)}
-        approval.result = result
+        approval.result = run_recovery.drop_nul(result)
         await self.session.commit()
         return result
 
@@ -231,6 +231,10 @@ class ToolApprovalService:
         ))
 
     async def _add_request(self, approval: ToolApproval) -> ToolApproval:
+        # The run carries on from the stored state, so the hash has to match what is stored.
+        approval.arguments = run_recovery.drop_nul(approval.arguments)
+        approval.arguments_hash = arguments_hash(approval.arguments)
+        approval.resume_state = run_recovery.drop_nul(approval.resume_state)
         self.session.add(approval)
         self.session.add(self._audit(
             approval, AuditEventType.TOOL_APPROVAL_REQUESTED, approval.requested_by,

@@ -4,7 +4,7 @@ approval_alerts holds the emails and webhooks to send when a run waits for
 approval or input, so they survive a failed send or a restart.
 
 Revision ID: b3d7f1a9c5e2
-Revises: e7a2b5c9d4f6
+Revises: a9c4e6b8d2f1
 Create Date: 2026-12-23 06:00:00
 
 """
@@ -15,7 +15,7 @@ from sqlalchemy.dialects import postgresql
 
 # revision identifiers, used by Alembic.
 revision = 'b3d7f1a9c5e2'
-down_revision = 'e7a2b5c9d4f6'
+down_revision = 'a9c4e6b8d2f1'
 branch_labels = None
 depends_on = None
 
