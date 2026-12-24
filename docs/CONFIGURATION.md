@@ -114,6 +114,8 @@ A tool can be marked **Needs approval** (tool page, or `requires_approval: true`
 - **Approved:** the tool runs once with the arguments shown, and the agent continues with the result.
 - **Rejected or expired:** the tool does not run; the agent is told so (with the reason) and finishes its answer.
 
+A waiting run can also be stopped: **Stop** on the workflow page or in the test window, `POST /api/v1/chains/executions/{id}/cancel`, or `POST /api/v1/agent-executor/executions/{id}/stop` for an agent run. Its open requests then leave the **Waiting** list with status `cancelled`. The same happens to the requests of parallel branches when a workflow run ends without them, for example because another step was rejected.
+
 Users with `tool.approve` see how many approvals are waiting as a badge on the **Approvals** icon in the navigation bar, on every page. It refreshes every 30 seconds while the browser tab is visible.
 
 This works for agent runs, workflow (chain) runs, chat and the MCP server. In a workflow the agent node waits, other branches carry on, and the workflow waits once nothing else can run; in chat the answer is posted to the conversation after the decision. Paused runs are stored in the database (`tool_approvals`), so they survive a restart; the backend checks every 30 minutes for decisions whose run never picked up again and for calls past their deadline.

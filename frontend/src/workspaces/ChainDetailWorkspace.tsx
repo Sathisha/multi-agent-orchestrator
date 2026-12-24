@@ -27,7 +27,7 @@ import {
     Code as CodeIcon,
     History as HistoryIcon,
 } from '@mui/icons-material'
-import { getChain, updateChain, validateChain, getChainExecutions, getExecutionStatus } from '../api/chains'
+import { getChain, updateChain, validateChain, getChainExecutions, getExecutionStatus, cancelExecution } from '../api/chains'
 import { Agent, getAgents } from '../api/agents'
 import { Chain, ChainNodeRequest, ChainEdgeRequest, ChainExecutionListItem, ChainExecutionStatusResponse } from '../types/chain'
 import ChainCanvas from '../components/chain/ChainCanvas'
@@ -196,6 +196,15 @@ const ChainDetailWorkspace: React.FC = () => {
     }, [executionStatus, nodes.length])
 
     // Update chain mutation
+    const stopRunMutation = useMutation({
+        mutationFn: (executionId: string) => cancelExecution(executionId),
+        // Also after an error: the run may have continued or ended meanwhile.
+        onSettled: () => {
+            queryClient.invalidateQueries({ queryKey: ['executionStatus', selectedExecutionId] })
+            queryClient.invalidateQueries({ queryKey: ['chainExecutions', chainId] })
+        },
+    })
+
     const updateMutation = useMutation({
         mutationFn: () => updateChain(chainId!, {
             name: editedName,
@@ -481,6 +490,18 @@ const ChainDetailWorkspace: React.FC = () => {
                                 title="This run waits for approval"
                                 source={{ approvals: executionStatus.pending_approvals }}
                             />
+                            <PermissionGuard permission={ACCESS.workflows.execute}>
+                                <Button
+                                    variant="contained"
+                                    color="error"
+                                    size="small"
+                                    sx={{ mt: 1 }}
+                                    disabled={stopRunMutation.isPending}
+                                    onClick={() => stopRunMutation.mutate(executionStatus.execution_id)}
+                                >
+                                    Stop run
+                                </Button>
+                            </PermissionGuard>
                         </Box>
                     )}
                     {executionStatus?.status === 'cancelled' && executionStatus.error_message && (

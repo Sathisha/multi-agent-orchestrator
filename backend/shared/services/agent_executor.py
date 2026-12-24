@@ -410,7 +410,7 @@ class AgentExecutorService(BaseService):
 
     async def stop_agent_execution(self, execution_id: str) -> bool:
         if execution_id not in self.lifecycle.active_executions:
-            return False
+            return await self._stop_paused_execution(execution_id)
             
         if execution_id in self.lifecycle.execution_tasks:
             task = self.lifecycle.execution_tasks[execution_id]
@@ -425,6 +425,32 @@ class AgentExecutorService(BaseService):
         await self._update_execution_status(execution_id, ExecutionStatus.CANCELLED)
         self._cleanup_execution(execution_id)
         return True
+
+    async def _stop_paused_execution(self, execution_id: str) -> bool:
+        """Cancel a run that waits for a tool approval. False if it doesn't, or if it is a
+        workflow's step, which ends with its workflow run."""
+        from ..models.tool_approval import ToolApproval
+        from .tool_approval import ToolApprovalService
+
+        if await self.session.scalar(
+            select(ToolApproval.id)
+            .where(ToolApproval.agent_execution_id == execution_id, ToolApproval.chain_execution_id.is_not(None))
+            .limit(1)
+        ):
+            return False
+        stopped = await self.session.execute(
+            update(AgentExecution)
+            .where(AgentExecution.id == execution_id)
+            .where(AgentExecution.status == ExecutionStatus.AWAITING_APPROVAL.value)
+            .values(status=ExecutionStatus.CANCELLED.value, completed_at=datetime.utcnow())
+            .execution_options(synchronize_session=False)
+        )
+        if stopped.rowcount == 1:
+            await ToolApprovalService(self.session).close_requests(
+                "The agent run was stopped", agent_execution_id=execution_id
+            )
+        await self.session.commit()
+        return stopped.rowcount == 1
 
     async def restart_agent_execution(self, execution_id: str, restarted_by: Optional[str] = None) -> Optional[str]:
         """Run the same input again as ``restarted_by``. The new run belongs to them, not to
