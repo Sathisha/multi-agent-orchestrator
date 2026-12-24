@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from shared.config.settings import get_settings
@@ -925,3 +925,92 @@ async def test_cancelling_a_workflow_ends_its_waiting_agent_step(approval_env, f
         await orchestrator.cancel_execution(session, execution.id)
     async with factory() as session:
         assert (await session.get(AgentExecution, uuid.UUID(step_run))).status == "cancelled"
+
+
+# ------------------------------------------------------------------ edits, restarts and races while a run waits
+
+
+async def test_a_run_fails_when_the_step_it_waits_at_was_removed(approval_env, factory):
+    """It used to end as completed, even when the reviewer rejected the step."""
+    execution_id, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        await session.execute(update(ChainNode).where(ChainNode.node_id == "check").values(node_id="review"))
+        await session.execute(update(ChainEdge).where(ChainEdge.edge_id == "e1").values(target_node_id="review"))
+        await session.execute(update(ChainEdge).where(ChainEdge.edge_id == "e2").values(source_node_id="review"))
+        await session.commit()
+    await _decide_and_resume(factory, approval_id, False)
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "failed"
+        assert "changed while this run was waiting" in execution.error_message and "check" in execution.error_message
+
+
+@pytest.mark.parametrize("source, status", [("start", "failed"), ("check", "completed")])
+async def test_a_step_added_while_a_run_waits(approval_env, factory, source, status):
+    """After the waiting step it simply runs. After a finished one it never would."""
+    execution_id, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        chain_id = (await session.get(ChainExecution, execution_id)).chain_id
+        session.add(ChainNode(chain_id=chain_id, node_id="new", node_type=ChainNodeType.PARALLEL_SPLIT, label="new"))
+        session.add(ChainEdge(chain_id=chain_id, edge_id="n1", source_node_id=source, target_node_id="new"))
+        session.add(ChainEdge(chain_id=chain_id, edge_id="n2", source_node_id="new", target_node_id="end"))
+        await session.commit()
+    await _decide_and_resume(factory, approval_id, True)
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == status
+        assert ("new" in execution.completed_nodes) == (status == "completed")
+
+
+async def test_a_restart_right_after_a_step_asked_does_not_ask_twice(approval_env, factory):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    async with factory() as session:
+        chain = await _step_chain(session)
+        orchestrator = ChainOrchestratorService(session_maker=factory)
+        execution = await orchestrator.create_execution(session, chain.id, {"message": "x"})
+        first = await ToolApprovalService(session).create_step_request(
+            label="check", data={"message": "x"}, instructions=None, chain_execution_id=execution.id,
+            chain_node_id="check", user_id=None,
+        )
+        await session.commit()  # the backend stops before the workflow notes that it waits
+    await orchestrator.resume_interrupted(execution.id)
+    async with factory() as session:
+        assert (await session.execute(select(ToolApproval.id))).scalars().all() == [first.id]
+    await _decide_and_resume(factory, first.id, True)
+    async with factory() as session:
+        assert (await session.get(ChainExecution, execution.id)).status == "completed"
+
+
+async def test_a_decision_is_picked_up_when_the_backend_stops_as_the_run_pauses(approval_env, factory):
+    execution_id, approval_id = await _run_to_step(factory)
+
+    async def set_status(status):
+        async with factory() as session:
+            await session.execute(update(ChainExecution).values(status=status))
+            await session.commit()
+
+    await set_status("running")  # another branch still runs when the decision comes in
+    await _decide_and_resume(factory, approval_id, True)
+    await set_status("awaiting_approval")  # the run pauses, then the backend stops before looking for decisions
+
+    assert await resume_decided_runs(factory, min_age_seconds=-1) == 1
+    async with factory() as session:
+        assert (await session.get(ChainExecution, execution_id)).status == "completed"
+        assert (await session.get(ToolApproval, approval_id)).resumed_at is not None
+    assert await resume_decided_runs(factory, min_age_seconds=-1) == 0
+
+
+async def test_expiry_does_not_overwrite_a_decision(approval_env, factory):
+    _, approval_id = await _run_to_step(factory)
+    async with factory() as listing:
+        stale = await listing.get(ToolApproval, approval_id)  # read just before the decision
+        await listing.commit()
+        async with factory() as session:
+            await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+            await session.execute(update(ToolApproval).values(expires_at=datetime.now(timezone.utc) - timedelta(seconds=1)))
+            await session.commit()
+        stale.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await ToolApprovalService(listing)._expire_if_overdue(stale)
+    async with factory() as session:
+        assert (await session.get(ToolApproval, approval_id)).status == "approved"
