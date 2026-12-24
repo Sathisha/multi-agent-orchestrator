@@ -33,7 +33,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, Dict, List, Optional, Tuple
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..config.settings import get_settings
@@ -50,6 +50,12 @@ from . import run_recovery
 from .agent_runtime import INTERRUPTED_CALL, ToolApprovalRequired
 
 logger = logging.getLogger(__name__)
+
+# How often overdue requests are expired and their runs carried on.
+CHECK_SECONDS = 30
+# Runs resume_decided_runs carries on at the same time, per process.
+MAX_CONCURRENT_RESUMES = 5
+_resuming: Dict[uuid.UUID, asyncio.Task] = {}
 
 DECIDED = (
     ToolApprovalStatus.APPROVED.value,
@@ -559,9 +565,11 @@ async def _close_abandoned(service: ToolApprovalService) -> None:
     await service.session.commit()
 
 
-async def resume_decided_runs(session_factory=None, min_age_seconds: int = 60) -> int:
-    """Expire overdue calls and resume decided ones nobody picked up
-    (for example after a restart). Returns how many were resumed."""
+async def resume_decided_runs(session_factory=None, min_age_seconds: int = 60) -> List[asyncio.Task]:
+    """Expire overdue requests, and carry on in the background the runs of those and of
+    decisions nobody picked up (for example after a restart). Returns the started tasks."""
+    from ..models.chain import ChainExecution
+
     session_factory = session_factory or _session_factory()
     async with session_factory() as session:
         service = ToolApprovalService(session)
@@ -570,11 +578,23 @@ async def resume_decided_runs(session_factory=None, min_age_seconds: int = 60) -
         cutoff = _now() - timedelta(seconds=min_age_seconds)
         rows = await session.execute(
             select(ToolApproval.id)
+            .outerjoin(ChainExecution, ChainExecution.id == ToolApproval.chain_execution_id)
             .where(ToolApproval.status.in_(DECIDED))
             .where(ToolApproval.resumed_at.is_(None))
-            .where(func.coalesce(ToolApproval.decided_at, ToolApproval.created_at) < cutoff)
+            # Whoever decides also resumes the run, so give them time. Nobody does after an expiry.
+            .where(or_(
+                ToolApproval.status == ToolApprovalStatus.EXPIRED.value,
+                func.coalesce(ToolApproval.decided_at, ToolApproval.created_at) < cutoff,
+            ))
+            # A workflow still running other branches looks for decisions itself when it pauses.
+            .where(or_(ChainExecution.id.is_(None), ChainExecution.status.not_in(["pending", "running"])))
+            .order_by(ToolApproval.decided_at)
         )
-        ids = list(rows.scalars().all())
-    for approval_id in ids:
-        await resume_run(approval_id, session_factory)
-    return len(ids)
+        ids = [i for i in rows.scalars().all() if i not in _resuming]
+    started = []
+    for approval_id in ids[:max(0, MAX_CONCURRENT_RESUMES - len(_resuming))]:
+        task = asyncio.create_task(resume_run(approval_id, session_factory))
+        _resuming[approval_id] = task
+        task.add_done_callback(lambda _, done=approval_id: _resuming.pop(done, None))
+        started.append(task)
+    return started

@@ -13,6 +13,7 @@ from typing import Any, Dict, Optional, Tuple
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from shared.models.chain import ChainExecution
 from shared.models.chat import ChatMessage, ChatSession, MessageRole
 from shared.services.tool_approval import describe_waiting
 
@@ -123,6 +124,35 @@ def chat_reply(execution: Any) -> Tuple[str, Dict[str, Any]]:
         content = f"Error executing request: {execution.error_message or status}"
         metadata = {"error": True}
     return content, metadata
+
+
+async def interrupted_reply(session: AsyncSession, run_id: Any, session_id: uuid.UUID) -> ChatMessage:
+    """The chat's reply when its request stopped following the run: someone cancelled
+    the run, or another backend process carries it on and posts the answer."""
+    answer = (await session.execute(
+        select(ChatMessage)
+        .where(ChatMessage.execution_id == run_id, ChatMessage.session_id == session_id)
+        .order_by(ChatMessage.created_at.desc())
+    )).scalars().first()
+    if answer is not None:
+        return answer
+    execution = await session.get(ChainExecution, run_id, populate_existing=True)
+    status = str(getattr(execution.status, "value", execution.status))
+    if status in ("pending", "running"):
+        content, metadata = "This request is taking longer than expected. The answer appears here once it is done.", {}
+    else:
+        content, metadata = chat_reply(execution)
+    message = ChatMessage(
+        session_id=session_id,
+        role=MessageRole.ASSISTANT,
+        content=content,
+        execution_id=run_id,
+        message_metadata=metadata,
+    )
+    session.add(message)
+    await session.commit()
+    await session.refresh(message)
+    return message
 
 
 async def post_chat_followup(session: AsyncSession, execution: Any,

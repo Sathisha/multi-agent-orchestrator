@@ -1,6 +1,7 @@
 """Human approval for side-effecting tools: pause, decide, resume."""
 
 import json
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
@@ -506,6 +507,12 @@ async def _decide_and_resume(factory, approval_id, approve, reason=None, values=
     await resume_run(approval_id)
 
 
+async def _sweep(factory, **kwargs):
+    tasks = await resume_decided_runs(factory, **kwargs)
+    await asyncio.gather(*tasks)
+    return len(tasks)
+
+
 async def test_workflow_step_waits_then_passes_its_input_on(approval_env, factory):
     execution_id, approval_id = await _run_to_step(factory, config={"instructions": "Check the tone", "timeout_hours": 2})
     async with factory() as session:
@@ -866,7 +873,7 @@ async def test_requests_left_open_by_ended_runs_are_closed_later(approval_env, f
     async with factory() as session:
         (await session.get(ChainExecution, ended_id)).status = "failed"
         await session.commit()
-    await resume_decided_runs(factory)
+    await _sweep(factory)
     async with factory() as session:
         assert (await session.get(ToolApproval, ended_approval)).status == "cancelled"
         assert (await session.get(ToolApproval, waiting_approval)).status == "pending"
@@ -906,7 +913,8 @@ async def test_a_run_stopped_right_after_the_approval_does_not_run_the_tool(appr
         assert (await session.get(AgentExecution, uuid.UUID(execution_id))).status == "cancelled"
 
 
-async def test_cancelling_a_workflow_ends_its_waiting_agent_step(approval_env, factory):
+@pytest.mark.parametrize("stop_the_step", [False, True])
+async def test_cancelling_a_workflow_ends_its_waiting_agent_step(approval_env, factory, stop_the_step):
     from shared.services.agent_executor import AgentExecutorService
     from shared.services.chain_orchestrator import ChainOrchestratorService
 
@@ -921,10 +929,16 @@ async def test_cancelling_a_workflow_ends_its_waiting_agent_step(approval_env, f
         orchestrator = ChainOrchestratorService(session_maker=factory)
         execution = await orchestrator.execute_chain(session, chain.id, {"message": "x"})
         step_run = execution.node_results["a"]["agent_execution_id"]
-        assert not await AgentExecutorService(session).stop_agent_execution(step_run)  # only with its workflow
-        await orchestrator.cancel_execution(session, execution.id)
+        if stop_the_step:
+            assert await AgentExecutorService(session).stop_agent_execution(step_run)
+            assert not await AgentExecutorService(session).stop_agent_execution(step_run)
+        else:
+            await orchestrator.cancel_execution(session, execution.id)
     async with factory() as session:
         assert (await session.get(AgentExecution, uuid.UUID(step_run))).status == "cancelled"
+        run = await session.get(ChainExecution, execution.id)
+        assert run.status == "cancelled"
+        assert run.error_message == ("The step a was stopped, so the workflow stopped." if stop_the_step else None)
 
 
 # ------------------------------------------------------------------ edits, restarts and races while a run waits
@@ -994,11 +1008,11 @@ async def test_a_decision_is_picked_up_when_the_backend_stops_as_the_run_pauses(
     await _decide_and_resume(factory, approval_id, True)
     await set_status("awaiting_approval")  # the run pauses, then the backend stops before looking for decisions
 
-    assert await resume_decided_runs(factory, min_age_seconds=-1) == 1
+    assert await _sweep(factory, min_age_seconds=-1) == 1
     async with factory() as session:
         assert (await session.get(ChainExecution, execution_id)).status == "completed"
         assert (await session.get(ToolApproval, approval_id)).resumed_at is not None
-    assert await resume_decided_runs(factory, min_age_seconds=-1) == 0
+    assert await _sweep(factory, min_age_seconds=-1) == 0
 
 
 async def test_expiry_does_not_overwrite_a_decision(approval_env, factory):
@@ -1014,3 +1028,65 @@ async def test_expiry_does_not_overwrite_a_decision(approval_env, factory):
         await ToolApprovalService(listing)._expire_if_overdue(stale)
     async with factory() as session:
         assert (await session.get(ToolApproval, approval_id)).status == "approved"
+
+
+# ------------------------------------------------------------------ expiry and malformed answers
+
+
+async def test_an_expired_request_moves_its_run_on_in_the_next_check(approval_env, factory):
+    execution_id, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        (await session.get(ToolApproval, approval_id)).expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await session.commit()
+    assert await _sweep(factory) == 1
+    async with factory() as session:
+        run = await session.get(ChainExecution, execution_id)
+        assert run.status == "cancelled" and "in time" in run.error_message
+    assert await _sweep(factory) == 0
+
+
+async def test_a_fresh_decision_is_left_to_whoever_made_it(approval_env, factory):
+    _, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+    assert await _sweep(factory) == 0
+
+
+async def test_the_lifecycle_manager_checks_for_expired_requests(monkeypatch):
+    from shared.services import tool_approval
+    from shared.services.agent_executor import AgentLifecycleManager
+
+    checks = []
+    checked_again = asyncio.Event()
+
+    async def check():
+        checks.append(1)
+        if len(checks) == 1:
+            raise RuntimeError("database away")
+        checked_again.set()
+
+    monkeypatch.setattr(tool_approval, "resume_decided_runs", check)
+    monkeypatch.setattr(tool_approval, "CHECK_SECONDS", 0)
+    loop = asyncio.create_task(AgentLifecycleManager()._approvals_loop())
+    await asyncio.wait_for(checked_again.wait(), 5)
+    loop.cancel()
+
+
+@pytest.mark.parametrize("answers", [
+    5, "text", {"name": "x"}, [1, None], [{"name": "x"}], [{"value": 1, "label": "L"}], [{"name": [], "label": "L", "value": 1}],
+])
+async def test_malformed_answers_in_a_runs_input_do_not_fail_a_step(approval_env, factory, answers):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    data = {"message": "x", "approval": {"answers": answers}}
+    assert ChainOrchestratorService._with_answers(data) == data
+
+    async with factory() as session:
+        chain = await _step_chain(session)
+        execution = await ChainOrchestratorService(session_maker=factory).execute_chain(session, chain.id, data)
+        approval_id = uuid.UUID(execution.node_results["check"]["approval"]["id"])
+    await _decide_and_resume(factory, approval_id, True)
+    async with factory() as session:
+        run = await session.get(ChainExecution, execution.id)
+        assert run.status == "completed"
+        assert "answers" not in run.output_data["approval"]

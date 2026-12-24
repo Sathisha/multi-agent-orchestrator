@@ -110,6 +110,9 @@ REJECTED_STATE = "REJECTED"
 ON_REJECT_STOP = "stop"
 ON_REJECT_CONTINUE = "continue"
 
+# How often a run checks whether it was cancelled while its steps are busy.
+CANCEL_CHECK_SECONDS = 5
+
 
 class CyclicDependencyError(ChainValidationError):
     """Raised when a cyclic dependency is detected in the chain."""
@@ -1088,8 +1091,10 @@ class ChainOrchestratorService(BaseService):
             # Wait for ONE task to complete
             done, pending = await asyncio.wait(
                 running_tasks, 
+                timeout=CANCEL_CHECK_SECONDS,
                 return_when=asyncio.FIRST_COMPLETED
             )
+            # Without a finished task only the fence below matters: it ends a cancelled run.
             running_tasks = pending
             
             for task in done:
@@ -1205,6 +1210,10 @@ class ChainOrchestratorService(BaseService):
                     raise ChainExecutionError(f"Trapped error: {e}")
 
             # Keep finished nodes even while other branches still run.
+            # Marked again: a step that finished during an earlier commit was taken for saved.
+            if done:
+                flag_modified(execution, "node_results")
+                flag_modified(execution, "completed_nodes")
             await run_recovery.fence(session, lease)
             await session.commit()
 
@@ -1568,8 +1577,7 @@ class ChainOrchestratorService(BaseService):
             "decided_at": approval.decided_at.isoformat() if approval.decided_at else None,
         }
         # Answers from an earlier step stay known when another step follows it.
-        before = node_input.get("approval") if isinstance(node_input, dict) else None
-        given = {a["name"]: a for a in (before.get("answers") or [])} if isinstance(before, dict) else {}
+        given = {a["name"]: a for a in self._earlier_answers(node_input)}
         if approved and approval.input_fields is not None:
             answers = approval.input_values or {}
             output.update(answers)
@@ -1580,17 +1588,31 @@ class ChainOrchestratorService(BaseService):
         return output
 
     @staticmethod
-    def _with_answers(input_data: Any) -> Any:
+    def _earlier_answers(data: Any) -> List[Dict[str, Any]]:
+        """The answers of earlier input steps in a step's data. Whoever starts a run can
+        send an ``approval`` of their own, so entries that aren't answers are left out."""
+        approval = data.get("approval") if isinstance(data, dict) else None
+        answers = approval.get("answers") if isinstance(approval, dict) else None
+        if not isinstance(answers, list):
+            return []
+        return [
+            a for a in answers
+            if isinstance(a, dict) and isinstance(a.get("name"), str) and isinstance(a.get("label"), str) and "value" in a
+        ]
+
+    @classmethod
+    def _with_answers(cls, input_data: Any) -> Any:
         """Add an input step's answers to the message of the agent that follows it.
 
         An agent given a ``message`` (or ``input``) reads only that, so the
         other answers would be lost. Data with neither reaches it whole.
         """
-        if not isinstance(input_data, dict) or not isinstance(input_data.get("approval"), dict):
+        answers = cls._earlier_answers(input_data)
+        if not answers:
             return input_data
         key = next((k for k in ("message", "input") if k in input_data), None)
         lines = [
-            f"{a['label']}: {a['value']}" for a in input_data["approval"].get("answers") or []
+            f"{a['label']}: {a['value']}" for a in answers
             if a["name"] != key and a["value"] not in (None, "")
         ]
         if key is None or not lines:
@@ -1912,6 +1934,14 @@ class ChainOrchestratorService(BaseService):
             from shared.services.chat_response import post_chat_followup
             await post_chat_followup(session, execution, chat_session_id)
             return execution
+        except run_recovery.RunLeaseLost:
+            # The chat request ended long ago, so nobody else tells the chat that the run was
+            # cancelled. If another process took the run over, that one answers.
+            from shared.services.chat_response import post_chat_followup
+            await session.refresh(execution)
+            if execution.status == ChainExecutionStatus.CANCELLED:
+                await post_chat_followup(session, execution, chat_session_id)
+            raise
         finally:
             run_recovery.drop(lease)
 
@@ -2062,9 +2092,11 @@ class ChainOrchestratorService(BaseService):
     async def cancel_execution(
         self,
         session: AsyncSession,
-        execution_id: UUID
+        execution_id: UUID,
+        reason: Optional[str] = None,
     ):
-        """Cancel an execution that is running or waits for a person."""
+        """Cancel an execution that is running or waits for a person. ``reason`` is
+        shown with the run and in its chat."""
         from sqlalchemy import update as sa_update
         from shared.services.chat_response import post_chat_followup
         from shared.services.tool_approval import ToolApprovalService
@@ -2093,6 +2125,7 @@ class ChainOrchestratorService(BaseService):
         # Without its lease the run stops at its next step and isn't resumed.
         await run_recovery.forget(session, execution_id)
         execution.status = ChainExecutionStatus.CANCELLED
+        execution.error_message = reason
         execution.completed_at = datetime.now(timezone.utc)
         if execution.started_at:
             start_dt = execution.started_at
@@ -2108,7 +2141,7 @@ class ChainOrchestratorService(BaseService):
             execution_id,
             None,
             "execution_cancelled",
-            "Execution cancelled by user",
+            f"Execution cancelled by user{f': {reason}' if reason else ''}",
             "WARNING"
         )
         await session.commit()

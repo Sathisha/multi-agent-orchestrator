@@ -19,7 +19,8 @@ from shared.schemas.chat import (
 from shared.api.auth import get_current_user
 from shared.models.user import User
 from shared.services.chain_orchestrator import ChainOrchestratorService, ChainExecutionError, ChainNodeBlockedError
-from shared.services.chat_response import chat_reply
+from shared.services.chat_response import chat_reply, interrupted_reply
+from shared.services.run_recovery import RunLeaseLost
 from shared.api.v1.endpoints.chains import get_chain_orchestrator_service
 
 logger = logging.getLogger(__name__)
@@ -202,6 +203,10 @@ async def send_message(
         await session.commit()
         await session.refresh(err_msg)
         return err_msg
+
+    except RunLeaseLost as e:
+        logger.info(f"Chat execution not finished here: {e}")
+        return await interrupted_reply(session, e.run_id, session_id)
 
     except Exception as e:
         logger.error(f"Error in chat execution: {e}", exc_info=True)

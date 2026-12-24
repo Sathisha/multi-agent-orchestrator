@@ -52,6 +52,10 @@ KIND_CHAIN = "chain"
 class RunLeaseLost(Exception):
     """This run was cancelled, ended, or is now run by another process. Stop without writing."""
 
+    def __init__(self, message: str = "", run_id: Optional[uuid.UUID] = None):
+        super().__init__(message)
+        self.run_id = run_id
+
 
 @dataclass(eq=False)
 class Lease:
@@ -128,7 +132,7 @@ async def fence(session: AsyncSession, lease: Optional[Lease]) -> None:
     )
     if renewed.rowcount != 1:
         await session.rollback()
-        raise RunLeaseLost(f"Run {lease.run_id} was stopped or is continued elsewhere")
+        raise RunLeaseLost(f"Run {lease.run_id} was stopped or is continued elsewhere", lease.run_id)
 
 
 async def forget(session: AsyncSession, run_id: Any) -> None:
