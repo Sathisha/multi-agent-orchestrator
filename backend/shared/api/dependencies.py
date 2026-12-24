@@ -95,6 +95,15 @@ async def _user_for(principal, db: AsyncSession):
     return owner
 
 
+async def has_permission(user, permission: str, db: AsyncSession) -> bool:
+    """Whether the user holds the permission. System admins hold every one."""
+    from ..services.rbac import RBACService
+
+    if getattr(user, "is_system_admin", False):
+        return True
+    return await RBACService(db).user_has_permission(user.id, permission)
+
+
 def permission_policy(read: Optional[str], write: Optional[str]):
     """Router dependency: ``read`` for GET/HEAD, ``write`` for other methods.
 
@@ -112,12 +121,7 @@ def permission_policy(read: Optional[str], write: Optional[str]):
         if needed is None:
             return principal
 
-        user = await _user_for(principal, db)
-        if getattr(user, "is_system_admin", False):
-            return principal
-
-        from ..services.rbac import RBACService
-        if await RBACService(db).user_has_permission(user.id, needed):
+        if await has_permission(await _user_for(principal, db), needed, db):
             return principal
 
         raise HTTPException(

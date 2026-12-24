@@ -16,28 +16,6 @@ export interface HealthCheckResult {
   }
 }
 
-export interface PerformanceSummary {
-  timestamp: string
-  overall_health: string
-  metrics: {
-    system?: {
-      cpu_percent: number
-      memory_percent: number
-      disk_percent: number
-    }
-    database?: {
-      query_time_ms: number
-      active_connections: number
-      pool_size: number
-    }
-    cache?: {
-      ping_time_ms: number
-      used_memory_mb: number
-      connected_clients: number
-    }
-  }
-}
-
 export interface Alert {
   type: string
   severity: string
@@ -68,9 +46,6 @@ export interface DashboardStats {
 
 export const getHealthStatus = (): Promise<HealthCheckResult> =>
   api.get('/api/v1/monitoring/health') as Promise<HealthCheckResult>
-
-export const getPerformanceSummary = (): Promise<PerformanceSummary> =>
-  api.get('/api/v1/monitoring/performance/summary') as Promise<PerformanceSummary>
 
 export const getAlerts = (): Promise<{ alerts: Alert[], count: number }> =>
   api.get('/api/v1/monitoring/alerts') as Promise<{ alerts: Alert[], count: number }>

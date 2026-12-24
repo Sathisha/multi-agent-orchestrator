@@ -12,12 +12,13 @@ export const getRAGSources = (): Promise<RAGSource[]> =>
 export const addWebsiteSource = (data: CreateWebsiteSourceRequest): Promise<RAGSource> =>
     api.post('/api/v1/rag/sources/website', { body: data })
 
-export const uploadPDFSource = async (file: File, name?: string): Promise<RAGSource> => {
+export const uploadPDFSource = async (file: File, name?: string, isPublic = false): Promise<RAGSource> => {
     const formData = new FormData()
     formData.append('file', file)
     if (name) {
         formData.append('name', name)
     }
+    formData.append('is_public', String(isPublic))
     const response = await apiClient.post<RAGSource>('/rag/sources/pdf', formData, {
         headers: {
             'Content-Type': 'multipart/form-data'

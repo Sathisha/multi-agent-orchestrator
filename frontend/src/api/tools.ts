@@ -7,7 +7,6 @@ export type Tool = Schemas['ToolResponse']
 export type CreateToolRequest = Schemas['ToolRequest']
 export type UpdateToolRequest = Schemas['ToolUpdateRequest']
 export type ToolExecutionResponse = Schemas['ToolExecutionResponse']
-export type MCPServer = Schemas['MCPServerResponse']
 
 export const getTools = (): Promise<Tool[]> =>
     api.get('/api/v1/tools')
@@ -41,6 +40,3 @@ export const executeTool = (
 
 export const getToolTemplates = (): Promise<any[]> =>
     api.get('/api/v1/tools/templates/') as Promise<any[]>
-
-export const getMCPServers = (): Promise<MCPServer[]> =>
-    api.get('/api/v1/mcp-servers/')

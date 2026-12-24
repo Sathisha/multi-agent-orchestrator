@@ -114,6 +114,8 @@ A tool can be marked **Needs approval** (tool page, or `requires_approval: true`
 - **Approved:** the tool runs once with the arguments shown, and the agent continues with the result.
 - **Rejected or expired:** the tool does not run; the agent is told so (with the reason) and finishes its answer.
 
+A waiting run can also be stopped: **Stop** on the workflow page or in the test window, `POST /api/v1/chains/executions/{id}/cancel`, or `POST /api/v1/agent-executor/executions/{id}/stop` for an agent run. Its open requests then leave the **Waiting** list with status `cancelled`. The same happens to the requests of parallel branches when a workflow run ends without them, for example because another step was rejected.
+
 Users with `tool.approve` see how many approvals are waiting as a badge on the **Approvals** icon in the navigation bar, on every page. It refreshes every 30 seconds while the browser tab is visible.
 
 This works for agent runs, workflow (chain) runs, chat and the MCP server. In a workflow the agent node waits, other branches carry on, and the workflow waits once nothing else can run; in chat the answer is posted to the conversation after the decision. Paused runs are stored in the database (`tool_approvals`), so they survive a restart; the backend checks every 30 minutes for decisions whose run never picked up again and for calls past their deadline.
@@ -156,6 +158,25 @@ A field named like a key of the data that reached the step starts with that valu
 Answer over the API with `POST /api/v1/tool-approvals/{id}/approve` and `{"values": {"name": answer}}`. A field left out keeps its default, `null` clears it, and answers that don't fit get a 422 while the step keeps waiting.
 
 The step passes its input on with the answers added under their names, so edges can route on them, and `approval` as above with `answers` in it. An agent reads only the `message` (or `input`) of its data when there is one, so the other answers are added below that message for the next agent. The answers are stored with the request and in the run's results; the audit log keeps only their SHA-256 hash.
+
+## Step timeouts and retries
+
+An agent step in a workflow can have its own time limit and be tried again when it fails. Set them under **Advanced Settings** in the workflow editor's step panel, or in the node's `config`:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `timeout` | none | Seconds one attempt may take. Empty or `0` means no limit of its own. Time spent waiting for a person's approval doesn't count; the clock starts again after the decision. |
+| `retryAttempts` | `0` | How often the step is tried again after it failed or timed out, 0 to 5. |
+| `retryDelay` | `1` | Seconds to wait before each new attempt, 0 to 60. |
+
+- **The whole run is limited to 300 seconds**, which includes every attempt and delay.
+- **Tool calls are not repeated.** A new attempt carries on after the last tool call instead of starting the step again. If the timeout cut off a tool call, the agent is told that its result was lost and that it may have taken effect, as after a [restart](#runs-and-restarts). The agent can still decide to call the tool again.
+- **Every attempt counts towards the budgets** (tokens and cost, of the step and of the workflow). A model call cut off by the timeout is the exception: it returned no usage, so it is not counted, although the provider may bill it.
+- **Not tried again:** steps blocked by guardrails or out of budget, and errors that would come back every time (credentials refused, a request the model rejects as invalid, a model without tool calling for an agent with tools).
+- After a restart the step goes on with the attempt it was at.
+- If the last attempt fails too, the workflow goes on as it does for any failed step: the next step gets `{"error": true, "error_message": ..., "status": "failed"}`, which an edge condition can route on.
+
+Each new attempt adds a `node_retry` entry to the run's log.
 
 ## Runs and restarts
 

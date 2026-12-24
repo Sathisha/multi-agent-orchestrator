@@ -30,6 +30,7 @@ from shared.services.model_router import (
     unpriced_models,
     workflow_unpriced_message,
 )
+from shared.services.step_limits import StepLimitsError, parse_step_limits
 
 from opentelemetry.trace import Status, StatusCode
 
@@ -46,6 +47,14 @@ CONDITION_OPERATOR_ALIASES = {
     "starts_with": "startswith",
     "ends_with": "endswith",
 }
+
+
+# What a run's model_override may set. Budgets, tools and other settings of the agents and
+# steps are not up to whoever starts the run. api_base is sent by the UI and not used.
+MODEL_OVERRIDE_KEYS = frozenset({
+    "llm_provider", "model_name", "fallback_model", "temperature", "max_tokens", "api_base",
+})
+MODEL_OVERRIDE_VARIABLE = "_model_override"
 
 
 class ChainValidationError(Exception):
@@ -224,6 +233,10 @@ class ChainOrchestratorService(BaseService):
             # Validate agent references exist
             agent_nodes = [n for n in nodes if n.node_type == ChainNodeType.AGENT]
             for node in agent_nodes:
+                try:
+                    parse_step_limits(node.config)
+                except StepLimitsError as e:
+                    errors.append(f"Agent node {node.node_id}: {e}")
                 if not node.agent_id:
                     errors.append(f"Agent node {node.node_id} has no agent_id")
                 else:
@@ -450,6 +463,15 @@ class ChainOrchestratorService(BaseService):
 
         ``chat_session_id`` is where the reply goes if a restart interrupts a chat's run.
         """
+        if variables and MODEL_OVERRIDE_VARIABLE in variables:
+            raise ChainValidationError(f"The variable {MODEL_OVERRIDE_VARIABLE} is reserved; use model_override")
+        not_allowed = sorted(set(model_override or {}) - MODEL_OVERRIDE_KEYS)
+        if not_allowed:
+            raise ChainValidationError(
+                f"model_override can't set {', '.join(not_allowed)}. "
+                f"It takes {', '.join(sorted(MODEL_OVERRIDE_KEYS - {'api_base'}))}"
+            )
+
         # Validate chain first
         validation_result = await self.validate_chain(session, chain_id, model_override)
         if not validation_result.is_valid:
@@ -458,9 +480,9 @@ class ChainOrchestratorService(BaseService):
             )
         
         # Prepare variables, injecting model override if present
-        exec_variables = variables or {}
+        exec_variables = dict(variables or {})
         if model_override:
-            exec_variables['_model_override'] = model_override
+            exec_variables[MODEL_OVERRIDE_VARIABLE] = model_override
 
         # Create execution record
         execution = ChainExecution(
@@ -689,6 +711,11 @@ class ChainOrchestratorService(BaseService):
             )
             execution.error_message = str(e)
             execution.error_details = {'exception_type': type(e).__name__}
+            # Other branches may still wait for a person.
+            from shared.services.tool_approval import ToolApprovalService
+            await ToolApprovalService(session).close_requests(
+                "The workflow run ended", chain_execution_id=execution.id
+            )
             # Includes calls of steps that were still running, e.g. after a timeout.
             self._save_spend(execution, spend)
             execution.completed_at = datetime.now(timezone.utc)
@@ -1440,6 +1467,8 @@ class ChainOrchestratorService(BaseService):
         chain continues in _resume_approval_node once someone decides."""
         from shared.services.tool_approval import ToolApprovalService, approval_summary
 
+        # Not for a run that was cancelled or ended meanwhile: nobody would close the request.
+        await run_recovery.fence(session, run_recovery.held(context.get('execution_id')))
         config = node.config or {}
         asks_input = node.node_type == ChainNodeType.INPUT
         approval = None
@@ -1595,7 +1624,7 @@ class ChainOrchestratorService(BaseService):
         logger.debug(f"[CHAIN] Agent node input_data: {input_data}")
         
         # Check for model override in variables
-        model_override = context.get('variables', {}).get('_model_override')
+        model_override = context.get('variables', {}).get(MODEL_OVERRIDE_VARIABLE)
         
         # Prepare execution config
         execution_config = node.config or {}
@@ -1604,6 +1633,7 @@ class ChainOrchestratorService(BaseService):
             execution_config = {**execution_config, **model_override}
             logger.info(f"[CHAIN] Applying model override to agent execution: {model_override}")
 
+        lease = run_recovery.held(context.get('execution_id'))
         saved = None
         if context.get('interrupted'):
             saved = await run_recovery.step_checkpoint(session, context['execution_id'], node.node_id)
@@ -1618,10 +1648,47 @@ class ChainOrchestratorService(BaseService):
                 chain_execution_id=context.get('execution_id'),
                 chain_node_id=node.node_id,
                 workflow_spend=context.get('spend'),
+                step_timeout_seconds=parse_step_limits(node.config).timeout_seconds,
             )
+        execution_result = await self._retry_failed_step(session, node, context, lease, execution_result)
         self._record_node_usage(context, node.node_id, execution_result)
         self._stop_if_over_budget(context.get('spend'), execution_result)
         return self._agent_node_output(node, agent, execution_result)
+
+    async def _retry_failed_step(self, session: AsyncSession, node: ChainNode, context: Dict[str, Any],
+                                 lease: Optional[run_recovery.Lease],
+                                 result: AgentExecutionResult) -> AgentExecutionResult:
+        """Repeat a failed agent step as often as its ``retryAttempts`` allow, and return the last result.
+
+        Not repeated: steps stopped by guardrails, waiting for approval, out of
+        budget or set up wrong. ``lease`` is the workflow run's, taken before the
+        first attempt, so a run that ended meanwhile isn't carried on.
+        """
+        limits = parse_step_limits(node.config)
+        if limits.retries == 0 or lease is None:
+            return result
+        while getattr(result.status, "value", result.status) == ExecutionStatus.FAILED.value:
+            # The attempt count is part of the state, so a restart doesn't start it again.
+            saved = await run_recovery.step_checkpoint(session, lease.run_id, node.node_id) or {}
+            state = saved.get("retry")
+            if not state:
+                break
+            attempt = state["context"].get("attempt", 1)
+            if attempt > limits.retries:
+                break
+            message = (
+                f"Node {node.label} failed (attempt {attempt} of {limits.retries + 1}): {result.error_message}. "
+                f"Trying again in {limits.retry_delay_seconds:g} s"
+            )
+            logger.warning(f"[CHAIN] {message}")
+            await self._log_execution_event(session, lease.run_id, node.node_id, "node_retry", message, "WARNING")
+            await session.commit()
+            await asyncio.sleep(limits.retry_delay_seconds)
+            state = {**state, "context": {
+                **state["context"], "attempt": attempt + 1, "step_timeout_seconds": limits.timeout_seconds,
+            }}
+            result = await AgentExecutorService(session).retry_step(state, lease, context.get('spend'))
+        return result
 
     @staticmethod
     async def _continue_agent_step(executor: AgentExecutorService, saved: Dict[str, Any],
@@ -1641,6 +1708,7 @@ class ChainOrchestratorService(BaseService):
             approval.resumed_at = datetime.now(timezone.utc)
             await session.commit()
         spend = (context or {}).get('spend')
+        lease = run_recovery.held((context or {}).get('execution_id'))
         saved = None
         if context and context.get('interrupted'):
             saved = await run_recovery.step_checkpoint(session, context['execution_id'], node.node_id)
@@ -1652,6 +1720,7 @@ class ChainOrchestratorService(BaseService):
                 approval.resume_state or {}, workflow_spend=spend
             )
         if context is not None:
+            execution_result = await self._retry_failed_step(session, node, context, lease, execution_result)
             self._record_node_usage(context, node.node_id, execution_result)
         self._stop_if_over_budget(spend, execution_result)
         return self._agent_node_output(node, agent, execution_result)
@@ -1958,16 +2027,30 @@ class ChainOrchestratorService(BaseService):
         session: AsyncSession,
         execution_id: UUID
     ):
-        """Cancel a running execution."""
+        """Cancel an execution that is running or waits for a person."""
+        from sqlalchemy import update as sa_update
+        from shared.services.chat_response import post_chat_followup
+        from shared.services.tool_approval import ToolApprovalService
+
+        # Conditional, so that a decision made at the same moment either finds the
+        # run cancelled or has it running again, which is then stopped like any other.
+        paused = await session.execute(
+            sa_update(ChainExecution)
+            .where(ChainExecution.id == execution_id)
+            .where(ChainExecution.status == ChainExecutionStatus.AWAITING_APPROVAL.value)
+            .values(status=ChainExecutionStatus.CANCELLED.value)
+            .execution_options(synchronize_session=False)
+        )
+        was_paused = paused.rowcount == 1
         result = await session.execute(
-            select(ChainExecution).where(ChainExecution.id == execution_id)
+            select(ChainExecution).where(ChainExecution.id == execution_id).execution_options(populate_existing=True)
         )
         execution = result.scalar_one_or_none()
         
         if not execution:
             raise ValueError(f"Execution {execution_id} not found")
         
-        if execution.status != ChainExecutionStatus.RUNNING:
+        if not was_paused and execution.status != ChainExecutionStatus.RUNNING:
             raise ValueError(f"Execution {execution_id} is not running")
         
         # Without its lease the run stops at its next step and isn't resumed.
@@ -1980,8 +2063,9 @@ class ChainOrchestratorService(BaseService):
                 start_dt = start_dt.replace(tzinfo=timezone.utc)
             execution.duration_seconds = int((execution.completed_at - start_dt).total_seconds())
         
-        await session.commit()
-        
+        await ToolApprovalService(session).close_requests(
+            "The workflow run was cancelled", chain_execution_id=execution_id
+        )
         await self._log_execution_event(
             session,
             execution_id,
@@ -1990,5 +2074,9 @@ class ChainOrchestratorService(BaseService):
             "Execution cancelled by user",
             "WARNING"
         )
+        await session.commit()
+        if was_paused:
+            # A chat that said it is waiting; a running chat request answers for itself.
+            await post_chat_followup(session, execution)
         
         logger.info(f"Execution {execution_id} cancelled")

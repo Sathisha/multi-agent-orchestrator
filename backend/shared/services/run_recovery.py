@@ -76,14 +76,14 @@ def _uuid(value: Any) -> uuid.UUID:
     return value if isinstance(value, uuid.UUID) else uuid.UUID(str(value))
 
 
-def _clean(value: Any) -> Any:
+def drop_nul(value: Any) -> Any:
     """Drop NUL characters, which tool output may contain and JSONB rejects."""
     if isinstance(value, str):
         return value.replace("\x00", "")
     if isinstance(value, dict):
-        return {_clean(k): _clean(v) for k, v in value.items()}
+        return {drop_nul(k): drop_nul(v) for k, v in value.items()}
     if isinstance(value, list):
-        return [_clean(v) for v in value]
+        return [drop_nul(v) for v in value]
     return value
 
 
@@ -94,7 +94,7 @@ async def begin(session: AsyncSession, run_id: Any, kind: str, state: Optional[D
     """Lease a run that starts now. Takes effect with the caller's commit."""
     lease = Lease(_uuid(run_id), state=dict(state or {}))
     await session.execute(insert(RunCheckpoint).values(
-        run_id=lease.run_id, kind=kind, state=_clean(state or {}),
+        run_id=lease.run_id, kind=kind, state=drop_nul(state or {}),
         lease_token=lease.token, heartbeat_at=_now(), attempts=0, created_at=_now(),
     ))
     _held[lease.run_id] = lease
@@ -199,6 +199,8 @@ class AgentCheckpointer:
         self.run_id = _uuid(run_id)
         self.chain_execution_id = _uuid(chain_execution_id) if chain_execution_id else None
         self.chain_node_id = chain_node_id
+        # The run's last saved state: where a repeated workflow step carries on.
+        self.progress: Optional[Dict[str, Any]] = None
 
     @classmethod
     def for_run(cls, context: Any) -> Optional["AgentCheckpointer"]:
@@ -210,19 +212,23 @@ class AgentCheckpointer:
                    context.workflow_spend)
 
     async def save(self, session: AsyncSession, state: Dict[str, Any]) -> None:
+        self.progress = state
         await self._write(session, state)
         await session.commit()
 
-    async def finish(self, session: AsyncSession, result: Any) -> None:
+    async def finish(self, session: AsyncSession, result: Any, retry: Optional[Dict[str, Any]] = None) -> None:
         """Record the end (or pause) of the run. Commits with the caller.
 
         An agent step keeps its result until the workflow has stored it:
-        without that, a restart in between would run the step again.
+        without that, a restart in between would run the step again. ``retry``
+        is the state another attempt at a failed step starts from.
         """
         if self.chain_execution_id is None:
             await finish(session, self.lease)
         else:
-            await self._write(session, {"mode": "done", "result": result.model_dump(mode="json")})
+            await self._write(session, {
+                "mode": "done", "result": result.model_dump(mode="json"), **({"retry": retry} if retry else {}),
+            })
 
     async def _write(self, session: AsyncSession, state: Dict[str, Any]) -> None:
         await fence(session, self.lease)
@@ -232,17 +238,17 @@ class AgentCheckpointer:
             self.lease.state["spend"] = self.workflow_spend.to_dict()
             await session.execute(
                 update(RunCheckpoint).where(RunCheckpoint.run_id == self.lease.run_id)
-                .values(state=_clean(self.lease.state))
+                .values(state=drop_nul(self.lease.state))
                 .execution_options(synchronize_session=False)
             )
         written = await session.execute(
-            update(RunCheckpoint).where(RunCheckpoint.run_id == self.run_id).values(state=_clean(state))
+            update(RunCheckpoint).where(RunCheckpoint.run_id == self.run_id).values(state=drop_nul(state))
             .execution_options(synchronize_session=False)
         )
         if written.rowcount == 0:
             await session.execute(insert(RunCheckpoint).values(
                 run_id=self.run_id, kind=KIND_AGENT, chain_execution_id=self.chain_execution_id,
-                chain_node_id=self.chain_node_id, state=_clean(state), attempts=0, created_at=_now(),
+                chain_node_id=self.chain_node_id, state=drop_nul(state), attempts=0, created_at=_now(),
             ))
 
 
@@ -331,6 +337,11 @@ async def _carry_on(lease: Lease, kind: str, session_factory) -> None:
                 execution.error_message = reason
                 execution.completed_at = _now()
                 await finish(session, lease)
+                if kind == KIND_CHAIN:
+                    from .tool_approval import ToolApprovalService
+                    await ToolApprovalService(session).close_requests(
+                        "The workflow run ended", chain_execution_id=lease.run_id
+                    )
                 await session.commit()
                 if kind == KIND_CHAIN:
                     from .chat_response import post_chat_followup

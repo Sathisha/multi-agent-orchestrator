@@ -25,16 +25,17 @@ import {
   Language as NetworkIcon,
   SmartToy as RobotIcon,
 } from '@mui/icons-material';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   getHealthStatus,
-  getPerformanceSummary,
   getAlerts,
   getDashboardStats,
   getMetricsHistory,
   Alert as AlertType,
 } from '../api/monitoring';
 import MetricChart from '../components/charts/MetricChart';
+import { errorMessage } from '../utils/errors';
+import { alertColor, dismiss, type DismissedAlerts, visibleAlerts } from '../utils/monitoringAlerts';
 
 const POLLING_INTERVAL = 30000; // 30 seconds
 
@@ -81,7 +82,9 @@ const ResourceCard = ({
   color,
 }: {
   title: string;
-  value: number;
+  /** Undefined when it could not be read. */
+  value?: number;
+  /** '%' draws a bar; a plain count has none. */
   unit: string;
   icon: any;
   color: string;
@@ -97,7 +100,7 @@ const ResourceCard = ({
               {title}
             </Typography>
             <Typography variant="h4" sx={{ fontWeight: 'bold', my: 0.5 }}>
-              {value.toFixed(1)}
+              {value === undefined ? '-' : unit === '%' ? value.toFixed(1) : value}
               <Typography component="span" variant="body2" color="text.secondary" sx={{ ml: 0.5 }}>
                 {unit}
               </Typography>
@@ -116,9 +119,9 @@ const ResourceCard = ({
             <Icon sx={{ color: color }} />
           </Box>
         </Box>
-        <LinearProgress
+        {unit === '%' && <LinearProgress
           variant="determinate"
-          value={Math.min(value, 100)} // Ensure we don't exceed 100 for visual
+          value={Math.min(value ?? 0, 100)} // Ensure we don't exceed 100 for visual
           sx={{
             height: 6,
             borderRadius: 3,
@@ -127,7 +130,7 @@ const ResourceCard = ({
               bgcolor: color,
             },
           }}
-        />
+        />}
       </CardContent>
     </Card>
   );
@@ -135,18 +138,13 @@ const ResourceCard = ({
 
 const MonitoringWorkspace: React.FC = () => {
   const theme = useTheme();
+  const queryClient = useQueryClient();
 
   // --- Data Fetching ---
 
-  const { data: health, isLoading: healthLoading, refetch: refetchHealth } = useQuery({
+  const { data: health, isLoading: healthLoading, error: healthError } = useQuery({
     queryKey: ['health-status'],
     queryFn: getHealthStatus,
-    refetchInterval: POLLING_INTERVAL,
-  });
-
-  const { isLoading: perfLoading } = useQuery({
-    queryKey: ['performance-summary'],
-    queryFn: getPerformanceSummary,
     refetchInterval: POLLING_INTERVAL,
   });
 
@@ -179,87 +177,72 @@ const MonitoringWorkspace: React.FC = () => {
     refetchInterval: 60000,
   });
 
+  const redisMemory = health?.health_checks?.redis?.details?.used_memory_mb;
   const systemResources = health?.health_checks?.system_resources?.details || {};
 
   // --- Alert Management ---
-  const [dismissedAlerts, setDismissedAlerts] = React.useState<Set<string>>(new Set());
-
-  // Deduplicate alerts - show only unique messages from recent alerts
-  const deduplicatedAlerts = React.useMemo(() => {
-    if (!alertsData?.alerts) return [];
-
-    const seen = new Map<string, AlertType>();
-
-    return alertsData.alerts
-      .filter(alert => {
-        // Skip dismissed alerts
-        const alertKey = `${alert.message}-${alert.timestamp}`;
-        if (dismissedAlerts.has(alertKey)) return false;
-
-        // Check if we've seen this message before
-        if (seen.has(alert.message)) {
-          return false; // Hide duplicates
-        }
-
-        seen.set(alert.message, alert);
-        return true;
-      })
-      .slice(0, 5); // Show max 5 alerts
-  }, [alertsData, dismissedAlerts]);
+  const [dismissedAlerts, setDismissedAlerts] = React.useState<DismissedAlerts>({});
+  const { shown: shownAlerts, hidden: hiddenAlerts } = React.useMemo(
+    () => visibleAlerts(alertsData?.alerts ?? [], dismissedAlerts),
+    [alertsData, dismissedAlerts],
+  );
 
   // Auto-dismiss alerts after 60 seconds
   React.useEffect(() => {
-    if (deduplicatedAlerts.length === 0) return;
-
-    const timer = setTimeout(() => {
-      setDismissedAlerts(prev => {
-        const newSet = new Set(prev);
-        deduplicatedAlerts.forEach(alert => {
-          newSet.add(`${alert.message}-${alert.timestamp}`);
-        });
-        return newSet;
-      });
-    }, 60000); // 60 seconds
-
+    if (shownAlerts.length === 0) return;
+    const timer = setTimeout(() => setDismissedAlerts(prev => dismiss(prev, shownAlerts)), 60000);
     return () => clearTimeout(timer);
-  }, [deduplicatedAlerts]);
+  }, [shownAlerts]);
+
+  const refreshAll = () => {
+    ['health-status', 'active-alerts', 'dashboard-stats', 'metrics-history'].forEach(
+      key => queryClient.invalidateQueries({ queryKey: [key] }),
+    );
+  };
 
   // --- Derived State ---
 
   const metrics = [
     {
       title: 'CPU Usage',
-      value: systemResources.cpu_percent || 0,
+      value: systemResources.cpu_percent,
       unit: '%',
       icon: PerformanceIcon,
       color: theme.palette.info.main,
     },
     {
       title: 'Memory Usage',
-      value: systemResources.memory_percent || 0,
+      value: systemResources.memory_percent,
       unit: '%',
       icon: MemoryIcon,
       color: theme.palette.secondary.main,
     },
     {
       title: 'Disk Usage',
-      value: systemResources.disk_percent || 0,
+      value: systemResources.disk_percent,
       unit: '%',
       icon: StorageIcon,
       color: theme.palette.warning.main,
     },
     {
       title: 'Active Agents',
-      value: dashboardStats?.agents?.active || 0,
+      value: dashboardStats?.agents?.active,
       unit: '',
       icon: RobotIcon,
       color: theme.palette.success.main,
     }
   ];
 
-  const overallStatus = health?.overall_status || 'unknown';
+  const overallStatus = healthError ? 'unknown' : health?.overall_status || 'unknown';
 
-  if (healthLoading || perfLoading) {
+  // Everything outside the backend that the overall status depends on
+  const serviceChecks = [health?.health_checks?.external_services, health?.health_checks?.llm_providers];
+  const services: [string, string][] = serviceChecks.flatMap(check =>
+    Object.entries(check?.details ?? {}).map(([name, service]: [string, any]): [string, string] => [name, service?.status]));
+  const servicesStatus = ['unhealthy', 'degraded', 'healthy'].find(
+    status => serviceChecks.some(check => check?.status === status)) || 'Unknown';
+
+  if (healthLoading) {
     return (
       <Box sx={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: '100%' }}>
         <CircularProgress />
@@ -282,14 +265,14 @@ const MonitoringWorkspace: React.FC = () => {
         </Box>
         <Box sx={{ display: 'flex', gap: 2, alignItems: 'center' }}>
           <Tooltip title="Refresh Data">
-            <IconButton onClick={() => refetchHealth()}>
+            <IconButton aria-label="Refresh Data" onClick={refreshAll}>
               <RefreshIcon />
             </IconButton>
           </Tooltip>
           <Chip
             icon={overallStatus === 'healthy' ? <HealthyIcon /> : <WarningIcon />}
             label={`System Status: ${overallStatus.toUpperCase()}`}
-            color={overallStatus === 'healthy' ? 'success' : 'error'}
+            color={overallStatus === 'healthy' ? 'success' : overallStatus === 'unhealthy' ? 'error' : 'warning'}
             variant="outlined"
             sx={{ fontWeight: 'bold' }}
           />
@@ -297,29 +280,27 @@ const MonitoringWorkspace: React.FC = () => {
       </Box>
 
       {/* Alerts Section - Only active if there are alerts */}
-      {deduplicatedAlerts.length > 0 && (
+      {healthError && (
+        <Alert severity="error" sx={{ mb: 4 }}>{errorMessage(healthError, 'Could not load the system status')}</Alert>
+      )}
+      {shownAlerts.length > 0 && (
         <Box sx={{ mb: 4 }}>
-          {deduplicatedAlerts.map((alert: AlertType) => (
+          {shownAlerts.map((alert: AlertType) => (
             <Alert
               key={`${alert.message}-${alert.timestamp}`}
-              severity={alert.severity as any}
+              severity={alertColor(alert.severity)}
               sx={{ mb: 1 }}
-              onClose={() => {
-                const alertKey = `${alert.message}-${alert.timestamp}`;
-                setDismissedAlerts(prev => new Set(prev).add(alertKey));
-              }}
-              action={
-                <Typography variant="caption" sx={{ mr: 2 }}>
-                  {new Date(alert.timestamp).toLocaleTimeString()}
-                </Typography>
-              }
+              onClose={() => setDismissedAlerts(prev => dismiss(prev, [alert]))}
             >
               {alert.message}
+              <Typography component="span" variant="caption" sx={{ ml: 2 }}>
+                {new Date(alert.timestamp).toLocaleTimeString()}
+              </Typography>
             </Alert>
           ))}
-          {alertsData?.alerts && alertsData.alerts.length > deduplicatedAlerts.length && (
+          {hiddenAlerts > 0 && (
             <Typography variant="caption" color="text.secondary" sx={{ display: 'block', ml: 2, mt: 1 }}>
-              ({alertsData.alerts.length - deduplicatedAlerts.length} duplicate alerts hidden)
+              ({hiddenAlerts} more {hiddenAlerts === 1 ? 'alert' : 'alerts'} hidden)
             </Typography>
           )}
         </Box>
@@ -396,13 +377,13 @@ const MonitoringWorkspace: React.FC = () => {
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
                   <Typography variant="body2" color="text.secondary">Pool Size</Typography>
                   <Typography variant="body2" fontWeight="medium">
-                    {health?.health_checks?.database?.details?.pool_size || '-'}
+                    {health?.health_checks?.database?.details?.pool_size ?? '-'}
                   </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                   <Typography variant="body2" color="text.secondary">Active Connections</Typography>
                   <Typography variant="body2" fontWeight="medium">
-                    {health?.health_checks?.database?.details?.checked_out_connections || '-'}
+                    {health?.health_checks?.database?.details?.checked_out_connections ?? '-'}
                   </Typography>
                 </Box>
               </CardContent>
@@ -420,13 +401,13 @@ const MonitoringWorkspace: React.FC = () => {
                 <Box sx={{ display: 'flex', justifyContent: 'space-between', mb: 1 }}>
                   <Typography variant="body2" color="text.secondary">Memory Used</Typography>
                   <Typography variant="body2" fontWeight="medium">
-                    {health?.health_checks?.redis?.details?.used_memory_human || '-'}
+                    {redisMemory === undefined ? '-' : `${redisMemory} MB`}
                   </Typography>
                 </Box>
                 <Box sx={{ display: 'flex', justifyContent: 'space-between' }}>
                   <Typography variant="body2" color="text.secondary">Connected Clients</Typography>
                   <Typography variant="body2" fontWeight="medium">
-                    {health?.health_checks?.redis?.details?.connected_clients || '-'}
+                    {health?.health_checks?.redis?.details?.connected_clients ?? '-'}
                   </Typography>
                 </Box>
               </CardContent>
@@ -439,18 +420,16 @@ const MonitoringWorkspace: React.FC = () => {
                   <NetworkIcon sx={{ mr: 1, color: theme.palette.warning.main }} />
                   <Typography variant="subtitle1" fontWeight="bold">Services</Typography>
                   <Box sx={{ flexGrow: 1 }} />
-                  <StatusChip status={health?.health_checks?.external_services?.status || 'Unknown'} />
+                  <StatusChip status={servicesStatus} />
                 </Box>
-                {health?.health_checks?.external_services?.details &&
-                  Object.entries(health.health_checks.external_services.details).map(([service, status]: [string, any]) => (
-                    <Box key={service} sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
-                      <Typography variant="body2" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
-                        {service}
-                      </Typography>
-                      <StatusChip status={status ? 'UP' : 'DOWN'} />
-                    </Box>
-                  ))
-                }
+                {services.map(([service, status]) => (
+                  <Box key={service} sx={{ display: 'flex', justifyContent: 'space-between', mb: 0.5 }}>
+                    <Typography variant="body2" color="text.secondary" sx={{ textTransform: 'capitalize' }}>
+                      {service}
+                    </Typography>
+                    <StatusChip status={status === 'healthy' ? 'UP' : 'DOWN'} />
+                  </Box>
+                ))}
               </CardContent>
             </Card>
           </Box>

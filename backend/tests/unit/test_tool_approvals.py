@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from shared.config.settings import get_settings
 from shared.models.agent import Agent, AgentExecution, AgentStatus, AgentType
 from shared.models.audit import AuditLog
-from shared.models.chain import Chain, ChainEdge, ChainExecution, ChainNode, ChainNodeType, ChainStatus
+from shared.models.chain import Chain, ChainEdge, ChainExecution, ChainExecutionLog, ChainNode, ChainNodeType, ChainStatus
 from shared.models.chat import ChatMessage, ChatSession
 from shared.models.tool_approval import ToolApproval, arguments_hash
 from shared.schemas.step_input import StepInputError, check_answers, parse_fields, prefill
@@ -297,6 +297,32 @@ async def test_agent_run_pauses_then_continues_after_approval(approval_env, fact
         assert sorted(events) == ["tool_approval_decided", "tool_approval_requested"]
 
 
+async def test_nul_characters_do_not_reach_the_database(approval_env, factory, monkeypatch):
+    """PostgreSQL's JSONB rejects them. The approved call must still be recognised."""
+    from shared.services.agent_executor import AgentExecutorService
+
+    async def execute_tool(self, user_id, tool_id, inputs, context=None, timeout_override=None):
+        FakeRegistry.calls.append(inputs)
+        return {"status": "success", "outputs": {"raw": "a\x00b", "list": ["\x00c"]}}
+
+    monkeypatch.setattr(FakeRegistry, "execute_tool", execute_tool)
+    monkeypatch.setitem(globals(), "_delete_call", lambda original=_delete_call: original(path="/tmp/\x00x"))
+    async with factory() as session:
+        agent = await _agent(session)
+        result = await AgentExecutorService(session).execute_agent(str(agent.id), {"message": "go"})
+        approval_id = uuid.UUID(result.output_data["approval"]["id"])
+        await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+    await resume_run(approval_id)
+
+    assert FakeRegistry.calls == [{"path": "/tmp/x"}]  # what the reviewer saw
+    async with factory() as session:
+        approval = await session.get(ToolApproval, approval_id)
+        assert approval.arguments == {"path": "/tmp/x"}
+        assert "\\u0000" not in json.dumps(approval.resume_state)
+        assert '"raw": "ab"' in json.dumps(approval.result) and "u0000" not in json.dumps(approval.result)
+        assert (await session.get(AgentExecution, uuid.UUID(result.execution_id))).status == "completed"
+
+
 async def test_rejected_call_does_not_run(approval_env, factory):
     from shared.services.agent_executor import AgentExecutorService
 
@@ -335,6 +361,38 @@ async def test_decisions_are_final_and_self_approval_can_be_off(approval_env, fa
         await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
         with pytest.raises(ApprovalConflict):
             await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=False)
+
+
+async def test_a_restarted_run_belongs_to_whoever_restarted_it(approval_env, factory, monkeypatch):
+    """Otherwise its starter could approve their own calls with self-approval off."""
+    from fastapi import HTTPException
+
+    from shared.api.agent_executor import restart_execution
+    from shared.services.agent_executor import AgentExecutorService, lifecycle_manager
+
+    monkeypatch.setattr("shared.services.agent_executor.AsyncSessionLocal", factory)
+    monkeypatch.setattr(approval_env.tool_approval, "allow_self_approval", False)
+    starter, restarter = SimpleNamespace(id=uuid.uuid4()), SimpleNamespace(id=uuid.uuid4())
+    async with factory() as session:
+        agent = await _agent(session)
+        first = await AgentExecutorService(session).execute_agent(
+            str(agent.id), {"message": "delete"}, user_id=str(starter.id)
+        )
+        response = await restart_execution(uuid.UUID(first.execution_id), session, restarter)
+        await lifecycle_manager.execution_tasks[response.execution_id]
+
+    async with factory() as session:
+        run = await session.get(AgentExecution, uuid.UUID(response.execution_id))
+        assert (run.status, run.created_by) == ("awaiting_approval", restarter.id)
+        approval_id = uuid.UUID(run.output_data["approval"]["id"])
+        with pytest.raises(ApprovalForbidden):
+            await ToolApprovalService(session).decide(approval_id, restarter, approve=True)
+
+        (await session.get(Agent, agent.id)).is_deleted = True
+        await session.commit()
+        with pytest.raises(HTTPException) as refused:
+            await restart_execution(uuid.UUID(first.execution_id), session, restarter)
+        assert refused.value.status_code == 400
 
 
 async def test_overdue_calls_expire(approval_env, factory):
@@ -837,3 +895,120 @@ async def test_expiry_does_not_overwrite_a_decision(approval_env, factory):
         await ToolApprovalService(listing)._expire_if_overdue(stale)
     async with factory() as session:
         assert (await session.get(ToolApproval, approval_id)).status == "approved"
+# ------------------------------------------------------------------ runs that end while they wait
+
+
+async def test_waiting_workflow_run_can_be_cancelled(approval_env, factory):
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    execution_id, approval_id = await _run_to_step(factory)
+    async with factory() as session:
+        chain_id = (await session.get(ChainExecution, execution_id)).chain_id
+        chat = ChatSession(user_id=uuid.uuid4(), chain_id=chain_id)
+        session.add(chat)
+        await session.flush()
+        session.add(ChatMessage(session_id=chat.id, role="assistant", content="Waiting", execution_id=execution_id))
+        await session.commit()
+        await ChainOrchestratorService(session_maker=factory).cancel_execution(session, execution_id)
+
+    async with factory() as session:
+        execution = await session.get(ChainExecution, execution_id)
+        assert execution.status == "cancelled" and execution.completed_at is not None
+        approval = await session.get(ToolApproval, approval_id)
+        assert (approval.status, approval.decision_reason) == ("cancelled", "The workflow run was cancelled")
+        with pytest.raises(ApprovalConflict):
+            await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+        events = (await session.execute(select(ChainExecutionLog.event_type))).scalars().all()
+        assert "execution_cancelled" in events
+        messages = (await session.execute(select(ChatMessage.content))).scalars().all()
+        assert "This request was stopped." in messages
+        with pytest.raises(ValueError):
+            await ChainOrchestratorService(session_maker=factory).cancel_execution(session, execution_id)
+
+
+async def _two_steps(factory):
+    """A run that waits at two parallel approval steps."""
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    async with factory() as session:
+        chain = await _step_chain(
+            session, extra_nodes=[("other", ChainNodeType.APPROVAL, {})], extra_edges=[("e3", "start", "other", None)]
+        )
+        execution = await ChainOrchestratorService(session_maker=factory).execute_chain(session, chain.id, {"message": "x"})
+        return execution.id, *(uuid.UUID(execution.node_results[n]["approval"]["id"]) for n in ("check", "other"))
+
+
+async def test_a_rejection_closes_the_requests_of_other_branches(approval_env, factory):
+    execution_id, rejected, other = await _two_steps(factory)
+    await _decide_and_resume(factory, rejected, False)
+    async with factory() as session:
+        assert (await session.get(ChainExecution, execution_id)).status == "cancelled"
+        assert (await session.get(ToolApproval, rejected)).status == "rejected"
+        assert (await session.get(ToolApproval, other)).status == "cancelled"
+
+
+async def test_requests_left_open_by_ended_runs_are_closed_later(approval_env, factory):
+    ended_id, ended_approval = await _run_to_step(factory)
+    _, waiting_approval = await _run_to_step(factory)
+    async with factory() as session:
+        (await session.get(ChainExecution, ended_id)).status = "failed"
+        await session.commit()
+    await resume_decided_runs(factory)
+    async with factory() as session:
+        assert (await session.get(ToolApproval, ended_approval)).status == "cancelled"
+        assert (await session.get(ToolApproval, waiting_approval)).status == "pending"
+
+
+async def _waiting_agent_run(factory):
+    from shared.services.agent_executor import AgentExecutorService
+
+    async with factory() as session:
+        agent = await _agent(session)
+        result = await AgentExecutorService(session).execute_agent(str(agent.id), {"message": "delete"})
+    return result.execution_id, uuid.UUID(result.output_data["approval"]["id"])
+
+
+async def test_waiting_agent_run_can_be_stopped(approval_env, factory):
+    from shared.services.agent_executor import AgentExecutorService
+
+    execution_id, approval_id = await _waiting_agent_run(factory)
+    async with factory() as session:
+        assert await AgentExecutorService(session).stop_agent_execution(execution_id)
+        assert not await AgentExecutorService(session).stop_agent_execution(execution_id)
+    async with factory() as session:
+        assert (await session.get(AgentExecution, uuid.UUID(execution_id))).status == "cancelled"
+        assert (await session.get(ToolApproval, approval_id)).status == "cancelled"
+
+
+async def test_a_run_stopped_right_after_the_approval_does_not_run_the_tool(approval_env, factory):
+    from shared.services.agent_executor import AgentExecutorService
+
+    execution_id, approval_id = await _waiting_agent_run(factory)
+    async with factory() as session:
+        await ToolApprovalService(session).decide(approval_id, SimpleNamespace(id=uuid.uuid4()), approve=True)
+        assert await AgentExecutorService(session).stop_agent_execution(execution_id)
+    await resume_run(approval_id)
+    assert FakeRegistry.calls == []
+    async with factory() as session:
+        assert (await session.get(AgentExecution, uuid.UUID(execution_id))).status == "cancelled"
+
+
+async def test_cancelling_a_workflow_ends_its_waiting_agent_step(approval_env, factory):
+    from shared.services.agent_executor import AgentExecutorService
+    from shared.services.chain_orchestrator import ChainOrchestratorService
+
+    async with factory() as session:
+        agent = await _agent(session)
+        chain = Chain(name="Flow", status=ChainStatus.ACTIVE)
+        session.add(chain)
+        await session.flush()
+        session.add(ChainNode(chain_id=chain.id, node_id="a", node_type=ChainNodeType.AGENT, label="a",
+                              agent_id=agent.id, config={}))
+        await session.commit()
+        orchestrator = ChainOrchestratorService(session_maker=factory)
+        execution = await orchestrator.execute_chain(session, chain.id, {"message": "x"})
+        step_run = execution.node_results["a"]["agent_execution_id"]
+        assert not await AgentExecutorService(session).stop_agent_execution(step_run)  # only with its workflow
+        await orchestrator.cancel_execution(session, execution.id)
+    async with factory() as session:
+        assert (await session.get(AgentExecution, uuid.UUID(step_run))).status == "cancelled"

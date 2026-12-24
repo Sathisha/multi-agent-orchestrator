@@ -5,7 +5,7 @@ import { fireEvent, screen, waitFor } from '@testing-library/react'
 import { Route, Routes } from 'react-router-dom'
 
 import { renderWithProviders } from '../test/render'
-import { getChain, updateChain } from '../api/chains'
+import { cancelExecution, getChain, getChainExecutions, getExecutionStatus, updateChain } from '../api/chains'
 import ChainDetailWorkspace from './ChainDetailWorkspace'
 
 vi.mock('../api/chains', () => ({
@@ -14,6 +14,7 @@ vi.mock('../api/chains', () => ({
     validateChain: vi.fn(),
     getChainExecutions: vi.fn().mockResolvedValue([]),
     getExecutionStatus: vi.fn(),
+    cancelExecution: vi.fn().mockResolvedValue(undefined),
 }))
 vi.mock('../api/agents', () => ({ getAgents: vi.fn().mockResolvedValue([]) }))
 vi.mock('../hooks/usePermissions', () => ({ usePermissions: () => ({ hasPermission: () => true }) }))
@@ -62,5 +63,25 @@ describe('ChainDetailWorkspace cost budget', () => {
         const field = await open(null)
         fireEvent.change(field, { target: { value: '-1' } })
         expect((screen.getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(true)
+    })
+})
+
+describe('ChainDetailWorkspace waiting run', () => {
+    it('can be stopped', async () => {
+        vi.mocked(getChain).mockResolvedValue(chain(null) as any)
+        vi.mocked(getChainExecutions).mockResolvedValue([
+            { id: 'r1', status: 'awaiting_approval', created_at: '2026-12-01T10:00:00Z' },
+        ] as any)
+        vi.mocked(getExecutionStatus).mockResolvedValue({
+            execution_id: 'r1', status: 'awaiting_approval', completed_nodes: [], pending_approvals: [], progress_percentage: 0,
+        } as any)
+        renderWithProviders(
+            <Routes><Route path="/chains/:chainId" element={<ChainDetailWorkspace />} /></Routes>,
+            { route: '/chains/c1' },
+        )
+        fireEvent.click(await screen.findByRole('button', { name: 'History' }))
+        fireEvent.click(await screen.findByText('awaiting_approval'))
+        fireEvent.click(await screen.findByRole('button', { name: 'Stop run' }))
+        await waitFor(() => expect(vi.mocked(cancelExecution).mock.calls[0]?.[0]).toBe('r1'))
     })
 })

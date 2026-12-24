@@ -19,10 +19,7 @@
                 "label": "Safety Check",
                 "position_x": 300,
                 "position_y": 300,
-                "order_index": 1,
-                "config": {
-                    "timeout": 30
-                }
+                "order_index": 1
             },
             {
                 "node_id": "query_analyzer",
