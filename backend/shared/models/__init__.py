@@ -9,6 +9,7 @@ from shared.models.workflow import Workflow, WorkflowExecution
 from shared.models.tool import Tool, MCPServer
 from shared.models.mcp_oauth import MCPServerOAuth
 from shared.models.tool_approval import ToolApproval
+from shared.models.approval_alert import ApprovalAlert
 from shared.models.run_checkpoint import RunCheckpoint
 from shared.models.audit import AuditLog
 from shared.models.llm_model import LLMModel

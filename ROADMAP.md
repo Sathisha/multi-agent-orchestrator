@@ -18,6 +18,7 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 - Approval step for side-effecting tools: the run pauses until someone with `tool.approve` decides, with a timeout
 - Approval steps in workflows: a run pauses for a reviewer, then continues, stops or takes another branch
 - Input steps in workflows: a run pauses until someone fills in or edits the step's fields, and the answers go to the next steps
+- Alerts by email and webhook when something waits for approval or input, off by default ([docs/CONFIGURATION.md](docs/CONFIGURATION.md#alerts-outside-the-app))
 - Third-party container images pinned by digest in the compose files and Dockerfiles, kept current by Dependabot
 - Guardrails on every agent run and chain node: rule pre-filter plus Llama Guard or OpenAI moderation, fail closed, every decision audited; blocked runs shown in the UI. The published Ollama image pulls the guardrail model and the production compose passes the guardrail settings.
 - Every guardrail decision of a run listed in the agent test chat, the workflow test view and the workflow run history, from the audit log
@@ -50,10 +51,6 @@ The plan was: secure it, then shrink it, then modernise it. The first pass of al
 
 **Quality**
 - Widen the lint rules (ruff beyond pyflakes errors, ESLint `no-explicit-any`) as the code is cleaned up
-
-## 🧭 Later
-
-- Notifications outside the app (such as email) when something waits for approval or input
 
 ## 💡 Ideas
 
