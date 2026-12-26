@@ -49,7 +49,7 @@ dependencies = [
     # 2.x sends API version 2026-10-21, which rejects temperature on every model.
     # Agents on Claude 4.6 and earlier still use it, so stay on 1.x.
     "anthropic>=1.17,<2",
-    "google-genai>=1.30,<2",
+    "google-genai>=1.30,<4",
     # Memory, RAG and tools
     "numpy>=1.26",
     "chromadb>=1.0.15,<2",
