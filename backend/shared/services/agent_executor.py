@@ -196,9 +196,9 @@ class AgentLifecycleManager:
         # Shared state across all service instances
         self.active_executions: Dict[str, AgentExecutionContext] = {}
         self.execution_tasks: Dict[str, asyncio.Task] = {}
+        self.alerts_task: Optional[asyncio.Task] = None
         self.cleanup_task: Optional[asyncio.Task] = None
         self.recovery_task: Optional[asyncio.Task] = None
-        self.alerts_task: Optional[asyncio.Task] = None
         self.monitoring_enabled = True
     
     def get_executor(self, session: AsyncSession) -> 'AgentExecutorService':
@@ -206,15 +206,22 @@ class AgentLifecycleManager:
         return AgentExecutorService(session)
     
     async def start_monitoring(self):
+        if self.alerts_task is None and approval_alerts.enabled_channels():
+            self.alerts_task = asyncio.create_task(approval_alerts.run_alerts())
         if self.cleanup_task is None:
             self.cleanup_task = asyncio.create_task(self._monitoring_loop())
             logger.info("Started agent lifecycle monitoring")
         if self.recovery_task is None:
             self.recovery_task = asyncio.create_task(self._recovery_loop())
-        if self.alerts_task is None and approval_alerts.enabled_channels():
-            self.alerts_task = asyncio.create_task(approval_alerts.run_alerts())
     
     async def stop_monitoring(self):
+        if self.alerts_task:
+            self.alerts_task.cancel()
+            try:
+                await self.alerts_task
+            except asyncio.CancelledError:
+                pass
+            self.alerts_task = None
         if self.cleanup_task:
             self.cleanup_task.cancel()
             try:
@@ -230,13 +237,6 @@ class AgentLifecycleManager:
             except asyncio.CancelledError:
                 pass
             self.recovery_task = None
-        if self.alerts_task:
-            self.alerts_task.cancel()
-            try:
-                await self.alerts_task
-            except asyncio.CancelledError:
-                pass
-            self.alerts_task = None
         try:
             await run_recovery.release_all()
         except Exception as e:
