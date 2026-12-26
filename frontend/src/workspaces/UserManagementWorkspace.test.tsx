@@ -166,7 +166,7 @@ describe('UserManagementWorkspace creating', () => {
         const dialog = within(screen.getByRole('dialog'))
         type(dialog, 'Email', 'dee@example.com')
         type(dialog, 'Full Name', 'Dee')
-        type(dialog, 'Password', 'Passw0rd1')
+        type(dialog, 'Password', 'example-password-1')
         return dialog
     }
 
@@ -177,7 +177,7 @@ describe('UserManagementWorkspace creating', () => {
         fireEvent.click(dialog.getByRole('button', { name: 'Create', hidden: true }))
         await waitFor(() => expect(api.createUser).toHaveBeenCalled())
         expect(api.createUser.mock.calls[0][0]).toEqual({
-            email: 'dee@example.com', full_name: 'Dee', password: 'Passw0rd1', status: 'active', role_ids: ['r2'],
+            email: 'dee@example.com', full_name: 'Dee', password: 'example-password-1', status: 'active', role_ids: ['r2'],
         })
     })
 
