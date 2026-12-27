@@ -1,7 +1,7 @@
 # Image each tool call runs in. Started by the tool runner with no network
 # (unless the tool needs it), a read-only root, no capabilities and as
 # nobody (65534). Only the packages in sandbox-requirements.txt are available.
-FROM python:3.11-slim@sha256:d53230baf257e695b3d3096b8bfe47bb24ebde171eb74b9d3c5164cf017849cf
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f
 
 COPY sandbox-requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
