@@ -1,4 +1,4 @@
-FROM ollama/ollama:0.40.21@sha256:8079c3b9ed3c128e1eb2f5f59157f5ad895b7050eb8a9fcd4c06f496b282c3fd
+FROM ollama/ollama:0.40.25@sha256:d77166071334b4e4f1047054cbf9492e444b2d34dcd4b4dea571ef3aeeed896d
 
 # Basic metadata
 LABEL org.opencontainers.image.source=https://github.com/sathisha/multi-agent-orchestrator
